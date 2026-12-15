@@ -1,10 +1,8 @@
-
 name: Build and Release Gaggia Firmware
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,50 +10,86 @@ permissions:
 
 jobs:
   build:
-    name: Build All Hardware Configurations
+    name: Build All Hardware Configurations Offline
     runs-on: ubuntu-22.04
     timeout-minutes: 60
-
     env:
-      PLATFORMIO_SETTING_ENABLE_TELEMETRY: "no"
+      DEPENDENCY_TAG: build-4-1
+      DEPENDENCY_ARCHIVE: Gaggia-dependencies-linux-x86_64.tar.gz
+      PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.18'
 
       - name: Initialize build environment
         shell: bash
         run: |
+          set -euo pipefail
           echo "PLATFORMIO_CORE_DIR=$RUNNER_TEMP/pio-core" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/pio-core"
+          echo "SNAPSHOT_DIR=$RUNNER_TEMP/gaggia-snapshot" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/pio-core" "$RUNNER_TEMP/gaggia-snapshot"
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install PlatformIO
-        shell: bash
-        run: |
-          python -m venv "$RUNNER_TEMP/gaggia-venv"
-
-          source "$RUNNER_TEMP/gaggia-venv/bin/activate"
-
-          python -m pip install platformio==6.1.14
-
-          echo "$RUNNER_TEMP/gaggia-venv/bin" >> "$GITHUB_PATH"
-
-          pio --version
-
-      - name: Compile all firmware configurations
+      - name: Download frozen dependencies from Gaggia
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          gh release download "$DEPENDENCY_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$DEPENDENCY_ARCHIVE" \
+            --pattern SHA256SUMS.txt \
+            --dir "$SNAPSHOT_DIR"
 
+      - name: Verify and restore dependencies
+        env:
+          PINNED_SHA256: ${{ vars.GAGGIA_DEPENDENCY_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SNAPSHOT_DIR"
+          awk -v file="$DEPENDENCY_ARCHIVE" '$2 == file {print}' \
+            SHA256SUMS.txt > dependency.sha256
+          test "$(wc -l < dependency.sha256)" -eq 1
+          sha256sum --check dependency.sha256
+          if [[ -n "$PINNED_SHA256" ]]; then
+            printf '%s  %s\n' "$PINNED_SHA256" "$DEPENDENCY_ARCHIVE" | sha256sum --check
+          fi
+          mkdir -p extracted
+          tar -xzf "$DEPENDENCY_ARCHIVE" -C extracted
+          for DIR in packages platforms libdeps wheels; do
+            test -d "extracted/$DIR"
+          done
+          test -s extracted/PYTHON-DEPENDENCIES.txt
+          cp -a extracted/packages extracted/platforms "$PLATFORMIO_CORE_DIR/"
+          mkdir -p "$GITHUB_WORKSPACE/.pio"
+          cp -a extracted/libdeps "$GITHUB_WORKSPACE/.pio/"
+
+      - name: Install PlatformIO and compile all configurations offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/gaggia-offline.sh" <<'BASH'
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          echo 'Network interfaces in isolated build:'
+          ip link show
+          python -m venv "$RUNNER_TEMP/gaggia-venv"
+          export PATH="$RUNNER_TEMP/gaggia-venv/bin:$PATH"
+          python -m pip install --no-index --only-binary=:all: \
+            --find-links "$SNAPSHOT_DIR/extracted/wheels" \
+            -r "$SNAPSHOT_DIR/extracted/PYTHON-DEPENDENCIES.txt"
+          pio --version
           mkdir -p release
-
           for BUILD_ENV in \
             all-pcb-stlink \
             lego-stlink \
@@ -63,88 +97,53 @@ jobs:
             lego-forced-predictive-stlink \
             scales-calibration-stlink
           do
-            echo "========================================"
-            echo "Building: $BUILD_ENV"
-            echo "========================================"
-
+            echo "Offline build: $BUILD_ENV"
             pio run -e "$BUILD_ENV"
-
-            for EXT in bin elf hex map
-            do
+            for EXT in bin elf hex map; do
               FILE=".pio/build/$BUILD_ENV/firmware.$EXT"
-
-              if [ -f "$FILE" ]; then
+              if [[ -f "$FILE" ]]; then
                 cp "$FILE" "release/Gaggia-$BUILD_ENV.$EXT"
               fi
             done
-
             test -s "release/Gaggia-$BUILD_ENV.bin"
             test -s "release/Gaggia-$BUILD_ENV.elf"
-
-            echo "Successfully compiled $BUILD_ENV"
           done
+          pio pkg list > release/DEPENDENCIES.txt
+          python -m pip freeze > release/PYTHON-DEPENDENCIES.txt
+          BASH
+          sudo unshare --net -- /usr/sbin/runuser -u "$(id -un)" -- \
+            /usr/bin/env \
+            "HOME=$HOME" "PATH=$PATH" \
+            "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" \
+            "RUNNER_TEMP=$RUNNER_TEMP" \
+            "GITHUB_WORKSPACE=$GITHUB_WORKSPACE" \
+            "PLATFORMIO_CORE_DIR=$PLATFORMIO_CORE_DIR" \
+            "SNAPSHOT_DIR=$SNAPSHOT_DIR" \
+            PLATFORMIO_SETTING_ENABLE_TELEMETRY=no \
+            PIP_DISABLE_PIP_VERSION_CHECK=1 \
+            /bin/bash "$RUNNER_TEMP/gaggia-offline.sh"
 
-      - name: Include touchscreen firmware
+      - name: Include touchscreen firmware and provenance
         shell: bash
         run: |
+          set -euo pipefail
           cp ./*.tft release/
           cp scales-calibration/*.tft release/
-
-      - name: Record dependency versions
-        shell: bash
-        run: |
-          mkdir -p snapshot
-
-          pio pkg list > release/DEPENDENCIES.txt
-
-          python -m pip freeze \
-            > release/PYTHON-DEPENDENCIES.txt
-
           git rev-parse HEAD > release/VERSION.txt
-
-          cp release/*DEPENDENCIES.txt snapshot/
-
-      - name: Preserve PlatformIO dependencies
-        shell: bash
-        run: |
-          cp -a "$PLATFORMIO_CORE_DIR/packages" \
-            snapshot/packages
-
-          cp -a "$PLATFORMIO_CORE_DIR/platforms" \
-            snapshot/platforms
-
-          cp -a .pio/libdeps snapshot/libdeps
-
-      - name: Preserve Python dependencies
-        shell: bash
-        run: |
-          mkdir -p snapshot/wheels
-
-          python -m pip wheel \
-            --wheel-dir snapshot/wheels \
-            -r release/PYTHON-DEPENDENCIES.txt
-
-      - name: Create dependency archive
-        shell: bash
-        run: |
-          tar -czf \
-            release/Gaggia-dependencies-linux-x86_64.tar.gz \
-            -C snapshot .
-
-          ls -lh release/
-
-      - name: Generate SHA256 checksums
-        shell: bash
-        run: |
+          {
+            echo "Dependency source: $GITHUB_REPOSITORY"
+            echo "Dependency release: $DEPENDENCY_TAG"
+            cat "$SNAPSHOT_DIR/dependency.sha256"
+            echo 'Compilation: network isolated'
+          } > release/DEPENDENCY-SOURCE.txt
           cd release
           sha256sum * > SHA256SUMS.txt
 
-      - name: Upload all build artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload all firmware artifacts
+        uses: actions/upload-artifact@v6
         with:
           name: Gaggia-firmware-${{ github.run_number }}-${{ github.run_attempt }}
           path: release/
-          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 
@@ -153,24 +152,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
+          set -euo pipefail
           TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           SHORT_SHA=$(git rev-parse --short HEAD)
-
           gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Gaggia $TAG ($SHORT_SHA)" \
-            --notes "Automatically compiled Gaggia STM32 BlackPill firmware. Includes all five hardware configurations, touchscreen firmware, dependency archive and SHA256 checksums. Hardware testing required." \
-            --prerelease
+            --notes "All five firmware configurations compiled offline using dependencies from $DEPENDENCY_TAG. Hardware testing required." \
+            --draft --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
       - name: Build summary
         shell: bash
         run: |
-          echo "## Gaggia Firmware Build Successful" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "All five hardware configurations compiled." >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Firmware and dependencies published to GitHub Releases." >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          ls -lh release/ >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo '## Gaggia offline build successful'
+            echo "Frozen dependency release: $DEPENDENCY_TAG"
+            echo 'All five configurations compiled with networking disabled.'
+            echo 'Firmware published to GitHub Releases.'
+            echo '```'
+            ls -lh release/
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
