@@ -17,23 +17,25 @@ jobs:
     timeout-minutes: 60
 
     env:
-      PLATFORMIO_CORE_DIR: ${{ runner.temp }}/pio-core
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: "no"
 
     steps:
-      # Checkout firmware source
       - name: Checkout source code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # Install Python
+      - name: Initialize build environment
+        shell: bash
+        run: |
+          echo "PLATFORMIO_CORE_DIR=$RUNNER_TEMP/pio-core" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/pio-core"
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      # Create an isolated build environment
       - name: Install PlatformIO
         shell: bash
         run: |
@@ -47,7 +49,6 @@ jobs:
 
           pio --version
 
-      # Compile every BlackPill configuration
       - name: Compile all firmware configurations
         shell: bash
         run: |
@@ -83,14 +84,12 @@ jobs:
             echo "Successfully compiled $BUILD_ENV"
           done
 
-      # Include existing display firmware
       - name: Include touchscreen firmware
         shell: bash
         run: |
           cp ./*.tft release/
           cp scales-calibration/*.tft release/
 
-      # Record exact dependency versions
       - name: Record dependency versions
         shell: bash
         run: |
@@ -105,7 +104,6 @@ jobs:
 
           cp release/*DEPENDENCIES.txt snapshot/
 
-      # Preserve compiler, framework and libraries
       - name: Preserve PlatformIO dependencies
         shell: bash
         run: |
@@ -117,7 +115,6 @@ jobs:
 
           cp -a .pio/libdeps snapshot/libdeps
 
-      # Preserve Python packages for future offline use
       - name: Preserve Python dependencies
         shell: bash
         run: |
@@ -127,7 +124,6 @@ jobs:
             --wheel-dir snapshot/wheels \
             -r release/PYTHON-DEPENDENCIES.txt
 
-      # Create complete dependency archive
       - name: Create dependency archive
         shell: bash
         run: |
@@ -137,14 +133,12 @@ jobs:
 
           ls -lh release/
 
-      # Generate integrity checksums
       - name: Generate SHA256 checksums
         shell: bash
         run: |
           cd release
           sha256sum * > SHA256SUMS.txt
 
-      # Preserve artifacts in GitHub Actions
       - name: Upload all build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -154,7 +148,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Automatically publish firmware release
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
