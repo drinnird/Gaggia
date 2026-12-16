@@ -1,0 +1,59 @@
+#pragma once
+#include <cstdint>
+#include <cmath>
+#include "../control/ControlPrimitives.h"
+namespace gaggia::target {
+// Input-only switch interpretation: a held switch at boot cannot authorize
+// a mode. Immediate release, debounced press, conflict requires all release.
+// Actual operating-state policy belongs to the controller, not this decoder.
+enum class Selection : uint8_t { None, Brew, Steam, HotWater };
+class LocalInputs {
+public:
+    explicit LocalInputs(uint64_t debounceUs):duration_(debounceUs){}
+    Selection sample(uint64_t now,bool brew,bool steam,bool water){
+        if(!duration_ || (haveTime_&&now<last_)){clockFault_=true;return clear();}
+        last_=now;haveTime_=true;
+        if(clockFault_)return clear();
+        const unsigned mask=(brew?1u:0u)|(steam?2u:0u)|(water?4u:0u);
+        if(mask!=0&&mask!=1&&mask!=2&&mask!=4){released_=false;candidateValid_=false;candidate_=0;since_=now;return clear();}
+        if(mask!=candidate_||!candidateValid_){candidate_=mask;since_=now;candidateValid_=true;}
+        if(!mask){if(now-since_>=duration_)released_=true;return clear();}
+        if(active_!=Selection::None && mask!=activeMask_){released_=false;return clear();}
+        if(active_!=Selection::None)return active_;
+        if(!released_||now-since_<duration_)return clear();
+        released_=false;activeMask_=mask;
+        active_=mask==1?Selection::Brew:mask==2?Selection::Steam:Selection::HotWater;
+        return active_;
+    }
+    bool clockFault()const{return clockFault_;}
+private:
+    Selection clear(){active_=Selection::None;activeMask_=0;return active_;}
+    const uint64_t duration_;
+    uint64_t last_=0,since_=0;
+    unsigned candidate_=0,activeMask_=0;
+    bool haveTime_=false,clockFault_=false,released_=false,candidateValid_=false;
+    Selection active_=Selection::None;
+};
+// Value-only mailbox payload: valid or invalid samples must both be published.
+// Sequence zero is reserved; one monotonic sequence per producer lifetime.
+struct SamplePublication { uint64_t sequence=0; control::Sample sample{}; };
+class SampleReceiver {
+public:
+    control::Sample consume(uint64_t now,const SamplePublication& pub){
+        if(fault_)return {};
+        if((haveTime_&&now<lastNow_) || !pub.sequence || pub.sequence<lastSequence_){fault_=true;return {};}
+        lastNow_=now;haveTime_=true;
+        if(pub.sequence==lastSequence_)return accepted_;
+        lastSequence_=pub.sequence;
+        if(pub.sample.valid && (pub.sample.time>now || (haveSampleTime_&&pub.sample.time<lastSampleTime_))){fault_=true;return {};}
+        if(pub.sample.valid){lastSampleTime_=pub.sample.time;haveSampleTime_=true;}
+        accepted_=pub.sample.valid&&std::isfinite(pub.sample.value)?pub.sample:control::Sample{};
+        return accepted_;
+    }
+    bool fault()const{return fault_;}
+private:
+    bool fault_=false,haveTime_=false,haveSampleTime_=false;
+    uint64_t lastNow_=0,lastSequence_=0,lastSampleTime_=0;
+    control::Sample accepted_{};
+};
+}

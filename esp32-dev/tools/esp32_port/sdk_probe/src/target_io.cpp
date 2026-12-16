@@ -1,0 +1,77 @@
+// Target compilation candidate ONLY. None of these functions are invoked by
+// the probe. Do not flash on a machine. No pump, heater or valve output access.
+#include <Arduino.h>
+#include <driver/i2c.h>
+#include <driver/gpio.h>
+#include <driver/uart.h>
+#include <esp_timer.h>
+#include "../../target/Acquisition.h"
+#include "../../control/NextionIntake.h"
+#include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
+namespace gaggia::target {
+using namespace rev_b;
+// One worker owns the entire I2C bus. No Wire or concurrent clients. Each
+// transfer has an SDK timeout; the caller independently rejects late samples.
+class EspAdsBus {
+public:
+    bool begin(){
+        i2c_config_t c{};c.mode=I2C_MODE_MASTER;c.sda_io_num=PIN_I2C_SDA;c.scl_io_num=PIN_I2C_SCL;
+        c.sda_pullup_en=GPIO_PULLUP_DISABLE;c.scl_pullup_en=GPIO_PULLUP_DISABLE;c.master.clk_speed=100000;
+        if(i2c_param_config(I2C_NUM_0,&c)!=ESP_OK)return false;
+        return i2c_driver_install(I2C_NUM_0,I2C_MODE_MASTER,0,0,0)==ESP_OK;
+    }
+    uint64_t now()const{return static_cast<uint64_t>(esp_timer_get_time());}
+    bool writeRegister(uint8_t reg,uint16_t val){
+        const uint8_t bytes[]={reg,static_cast<uint8_t>(val>>8),static_cast<uint8_t>(val)};
+        return i2c_master_write_to_device(I2C_NUM_0,AdsAddress,bytes,sizeof(bytes),waitTicks())==ESP_OK;
+    }
+    bool readRegister(uint8_t reg,uint16_t& val){
+        uint8_t bytes[2]{};
+        if(i2c_master_write_read_device(I2C_NUM_0,AdsAddress,&reg,1,bytes,2,waitTicks())!=ESP_OK)return false;
+        val=static_cast<uint16_t>((static_cast<unsigned>(bytes[0])<<8)|bytes[1]);return true;
+    }
+private:
+    // Candidate worker timeout. Actual scheduling and bus timing unqualified.
+    static TickType_t waitTicks(){auto t=pdMS_TO_TICKS(3);return t?t:1;}
+};
+class EspThermoBus {
+public:
+    bool begin(){
+        // Explicit read-only software SPI. No MOSI/default SPI bus mapping.
+        const auto cs=static_cast<gpio_num_t>(PIN_THERMO_CS), clk=static_cast<gpio_num_t>(PIN_THERMO_CLK), data=static_cast<gpio_num_t>(PIN_THERMO_DO);
+        return gpio_set_level(cs,1)==ESP_OK&&gpio_set_level(clk,0)==ESP_OK&&
+            gpio_set_direction(data,GPIO_MODE_INPUT)==ESP_OK&&gpio_set_direction(clk,GPIO_MODE_OUTPUT)==ESP_OK&&gpio_set_direction(cs,GPIO_MODE_OUTPUT)==ESP_OK;
+    }
+    uint64_t now()const{return static_cast<uint64_t>(esp_timer_get_time());}
+    bool readWord(uint32_t& raw){
+        const auto cs=static_cast<gpio_num_t>(PIN_THERMO_CS), clk=static_cast<gpio_num_t>(PIN_THERMO_CLK), data=static_cast<gpio_num_t>(PIN_THERMO_DO);
+        raw=0;bool ok=gpio_set_level(cs,0)==ESP_OK;delayMicroseconds(2);
+        for(unsigned bit=0;bit<32&&ok;++bit){
+            ok=gpio_set_level(clk,1)==ESP_OK;delayMicroseconds(1);
+            raw=(raw<<1)|static_cast<uint32_t>(gpio_get_level(data));
+            ok=(gpio_set_level(clk,0)==ESP_OK)&&ok;delayMicroseconds(1);
+        }
+        return (gpio_set_level(cs,1)==ESP_OK)&&ok;
+    }
+};
+class EspDisplayRx {
+public:
+    bool begin(){
+        uart_config_t c{};c.baud_rate=115200;c.data_bits=UART_DATA_8_BITS;c.parity=UART_PARITY_DISABLE;c.stop_bits=UART_STOP_BITS_1;c.flow_ctrl=UART_HW_FLOWCTRL_DISABLE;c.source_clk=UART_SCLK_APB;
+        return uart_param_config(UART_NUM_2,&c)==ESP_OK&&uart_set_pin(UART_NUM_2,PIN_LCD_TX,PIN_LCD_RX,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE)==ESP_OK&&uart_driver_install(UART_NUM_2,256,0,0,nullptr,0)==ESP_OK;
+    }
+    int readByte(){uint8_t b=0;return uart_read_bytes(UART_NUM_2,&b,1,0)==1?b:-1;}
+};
+} // namespace
+// Force all candidate adapters to be linked in the SDK probe, but never run.
+// NO operational firmware. This symbol is retained via linker --undefined.
+extern "C" __attribute__((noinline)) unsigned gaggia_target_link_check(){
+    using namespace gaggia::target;
+    EspAdsBus ads;EspThermoBus thermo;EspDisplayRx lcd;
+    PressureWorker<EspAdsBus> worker(ads);gaggia::control::DisplayStartup startup;
+    unsigned result=0;
+    if(ads.begin()&&worker.configure(8000,2000))result+=worker.sample(8000).valid;
+    if(thermo.begin())result+=readTemperature(thermo,5000).valid;
+    if(lcd.begin()){startup.begin(ads.now(),1000000);result+=pollDisplay(lcd,startup,ads.now(),32);}
+    return result;
+}

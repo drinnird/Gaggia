@@ -1,0 +1,97 @@
+// Compile/link-only timer/GPIO shadow backend for Arduino-ESP32 2.0.17.
+// No GPIO25/26/27 access. Never called from setup or loop. NO deployment.
+// The callbacks are deliberately NOT IRAM-safe yet: no cache-off testing or
+// authorization of physical loads until a complete ISR call-graph audit.
+#include <Arduino.h>
+#include <driver/gpio.h>
+#include <driver/timer.h>
+#include <esp_intr_alloc.h>
+#include <esp_timer.h>
+#include "../../target/ShadowPump.h"
+#include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
+namespace gaggia::target {
+namespace {
+constexpr auto group=TIMER_GROUP_0;
+constexpr auto timer=TIMER_0;
+constexpr auto zero=static_cast<gpio_num_t>(rev_b::PIN_ZERO_CROSS);
+static ShadowPump shadow;
+static portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
+static bool attempted=false,ready=false; // one initiating task, Core 1 only
+uint64_t clockUs(){return static_cast<uint64_t>(esp_timer_get_time());}
+void zeroEdge(void*){
+    portENTER_CRITICAL_ISR(&mux);
+    shadow.edge(clockUs(),[](uint64_t width){
+        // The pending-ack model forbids overwriting a previous alarm.
+        if(timer_group_get_intr_status_in_isr(group)&(1u<<static_cast<unsigned>(timer)))return false;
+        const uint64_t count=timer_group_get_counter_value_in_isr(group,timer);
+        if(count>UINT64_MAX-width)return false;
+        timer_group_set_alarm_value_in_isr(group,timer,count+width);
+        timer_group_enable_alarm_in_isr(group,timer);
+        return true; // programmed, not yet proven to expire
+    });
+    portEXIT_CRITICAL_ISR(&mux);
+}
+bool alarmExpired(void*){
+    // The IDF 4.4 wrapper clears status before calling this function and
+    // disables the one-shot alarm afterwards if it was not reprogrammed.
+    portENTER_CRITICAL_ISR(&mux);
+    shadow.expired(clockUs());
+    portEXIT_CRITICAL_ISR(&mux);
+    return false;
+}
+// Never hold our mux while invoking task-context timer APIs, which may take
+// the IDF timer spinlock. Both callbacks are allocated on the initiating core.
+bool beginShadow(){
+    if(xPortGetCoreID()!=1||attempted||getApbFrequency()!=80000000u)return false;
+    attempted=true;
+    timer_config_t c{};
+    c.divider=80;c.counter_dir=TIMER_COUNT_UP;c.counter_en=TIMER_PAUSE;
+    c.alarm_en=TIMER_ALARM_DIS;c.auto_reload=TIMER_AUTORELOAD_DIS;c.intr_type=TIMER_INTR_LEVEL;
+    if(timer_init(group,timer,&c)!=ESP_OK)return false;
+    bool callback=false,service=false,handler=false;
+    auto fail=[&](){
+        if(handler){gpio_intr_disable(zero);gpio_isr_handler_remove(zero);}
+        if(service)gpio_uninstall_isr_service();
+        timer_pause(group,timer);
+        if(callback)timer_isr_callback_remove(group,timer);
+        timer_deinit(group,timer);
+        return false;
+    };
+    if(timer_set_counter_value(group,timer,0)!=ESP_OK)return fail();
+    if(timer_isr_callback_add(group,timer,alarmExpired,nullptr,ESP_INTR_FLAG_LEVEL1)!=ESP_OK)return fail();
+    callback=true;
+    if(!shadow.reset(clockUs())||timer_start(group,timer)!=ESP_OK)return fail();
+    gpio_config_t pin{};pin.pin_bit_mask=1ULL<<rev_b::PIN_ZERO_CROSS;pin.mode=GPIO_MODE_INPUT;
+    pin.pull_up_en=GPIO_PULLUP_DISABLE;pin.pull_down_en=GPIO_PULLDOWN_DISABLE;pin.intr_type=GPIO_INTR_DISABLE;
+    if(gpio_config(&pin)!=ESP_OK)return fail();
+    // Fail closed if a different service already owns GPIO interrupts.
+    if(gpio_install_isr_service(ESP_INTR_FLAG_LEVEL1)!=ESP_OK)return fail();
+    service=true;
+    if(gpio_isr_handler_add(zero,zeroEdge,nullptr)!=ESP_OK)return fail();
+    handler=true;
+    if(gpio_set_intr_type(zero,GPIO_INTR_NEGEDGE)!=ESP_OK||gpio_intr_enable(zero)!=ESP_OK)return fail();
+    ready=true;return true;
+}
+bool shadowCommand(unsigned demand,uint64_t lease){
+    if(!ready||xPortGetCoreID()!=1)return false;
+    portENTER_CRITICAL(&mux);
+    const bool ok=shadow.command(clockUs(),demand,lease);
+    portEXIT_CRITICAL(&mux);return ok;
+}
+ShadowStats snapshot(){
+    if(!ready||xPortGetCoreID()!=1)return {};
+    portENTER_CRITICAL(&mux);
+    shadow.poll(clockUs());const auto s=shadow.stats();
+    portEXIT_CRITICAL(&mux);return s;
+}
+}
+}
+// Retain actual target APIs for compilation and linking; never execute.
+extern "C" __attribute__((noinline)) unsigned gaggia_shadow_link_check(){
+    using namespace gaggia::target;
+    if(!beginShadow())return 0;
+    // No simulated pump demand from this anchor, even if called accidentally.
+    const auto ok=shadowCommand(0,0);
+    const auto s=snapshot();
+    return static_cast<unsigned>(ok)+s.rate+static_cast<unsigned>(s.callbacks);
+}

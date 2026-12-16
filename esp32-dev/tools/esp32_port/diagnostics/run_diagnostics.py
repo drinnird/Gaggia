@@ -60,11 +60,11 @@ class Diagnostic:
         bad = any(s['status'] not in ('PASS','SKIPPED') for s in self.steps)
         required = {'environment_python','environment_gcc','environment_git','source_integrity','host_regressions','scenario_compile','scenario_run'}
         if target:
-            required |= {'sdk_venv','sdk_install','sdk_version','sdk_compile','sdk_packages','sdk_outputs','sdk_python_packages'}
+            required |= {'sdk_venv','sdk_install','sdk_version','sdk_compile','sdk_packages','sdk_outputs','sdk_python_packages','sdk_link_symbols','sdk_link_anchor'}
         passed = {s['name'] for s in self.steps if s['status']=='PASS'}
         ok = not bad and required <= passed
         overall = 'PASS' if ok else 'FAIL'
-        report = {'format_version':1,'suite':'Gaggia WP04 automated diagnostics + integration scenarios','overall':overall,'scope':'host + compile-only ESP32 SDK probe' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
+        report = {'format_version':1,'suite':'Gaggia WP06 automated diagnostics + target shadow timer and input link candidates','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer and input candidates' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
         (self.out/'results.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
         lines = ['# Gaggia automated diagnostics',f'Overall: **{overall}**',f'Scope: {report["scope"]}', '', 'No physical machine testing, actual firmware execution, release or deployment was performed.', 'Legacy defect reproduction messages are expected within a passing host suite; candidate repairs are tested in disposable copies.', '', '| Stage | Status | Details |','|---|---|---|']
         for s in self.steps:
@@ -103,7 +103,7 @@ def main():
             rel=f.relative_to(DEV)
             if f.is_file() and not f.is_symlink() and not any(x in {'.git','.pio','__pycache__'} for x in rel.parts): manifest.append(f'{sha(f)}  {rel.as_posix()}')
         (out/'development-sha256.txt').write_text('\n'.join(manifest)+'\n')
-        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp04.py','--source',source],PORT,300)
+        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp06.py','--source',source],PORT,300)
         else: d.skip('host_regressions','Baseline mismatch: do not patch or characterize unreviewed sources')
         with tempfile.TemporaryDirectory(prefix='gaggia-diagnostics-') as tmp:
             tmp=Path(tmp); exe=tmp/'scenarios'
@@ -133,8 +133,19 @@ def main():
                         if f.is_file() and f.stat().st_size: outputs.append({'file':f.name,'bytes':f.stat().st_size,'sha256':sha(f)})
                     (out/'sdk-output-hashes.json').write_text(json.dumps(outputs,indent=2)+'\n')
                     d.record('sdk_outputs',built and len(outputs)==2,'Compile-only artifacts checked; binaries deliberately not included')
+                    elf=probe/'.pio/build'/e/'firmware.elf'
+                    nm=tmp/'pio-core/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
+                    if built and elf.is_file():
+                        sym_ok=d.run('sdk_link_symbols',[nm,'--defined-only',elf],HERE,30,env)
+                        anchors={'gaggia_target_link_check','gaggia_shadow_link_check','gaggia_inputs_link_check'}
+                        present={line.split()[-1] for line in (out/'sdk_link_symbols.txt').read_text().splitlines() if line.split()} if sym_ok else set()
+                        missing=anchors-present
+                        d.record('sdk_link_anchor',sym_ok and not missing,'Missing: '+', '.join(sorted(missing)) if missing else 'All three target entry points retained in ELF; never executed')
+                    else:
+                        d.skip('sdk_link_symbols','No successful target build')
+                        d.skip('sdk_link_anchor','No successful target build')
                 else:
-                    for n in ('sdk_version','sdk_python_packages','sdk_compile','sdk_packages','sdk_outputs'): d.skip(n,'PlatformIO setup failed')
+                    for n in ('sdk_version','sdk_python_packages','sdk_compile','sdk_packages','sdk_outputs','sdk_link_symbols','sdk_link_anchor'): d.skip(n,'PlatformIO setup failed')
             else:
                 d.skip('sdk_compile','Host-only mode requested; no SDK installed')
     except Exception:

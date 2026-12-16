@@ -1,0 +1,60 @@
+#pragma once
+#include "../control/ControlPrimitives.h"
+#include <array>
+// Single-owner worker candidates. No real-time task waits on these methods.
+namespace gaggia::target {
+using control::Sample;
+inline constexpr uint8_t AdsAddress=0x48;
+// AIN0 vs GND, +/-6.144 V, continuous, DR=4 (1600 SPS), comparator disabled.
+inline constexpr uint16_t AdsConfig=0xc083;
+// Bus methods return success only for a completed full transfer. now() is
+// monotonic microseconds. A late success is deliberately invalid.
+template<class Bus> class PressureWorker {
+public:
+    explicit PressureWorker(Bus& b):bus_(b){}
+    bool configure(uint64_t maxUs,uint64_t warmupUs){
+        configured_=false;
+        const auto start=bus_.now();
+        if(!maxUs||!warmupUs||!bus_.writeRegister(1,AdsConfig))return false;
+        uint16_t cfg=0;
+        if(!bus_.readRegister(1,cfg))return false;
+        const auto end=bus_.now();
+        if(end<start||end-start>=maxUs||end>UINT64_MAX-warmupUs||!matches(cfg))return false;
+        readyAt_=end+warmupUs;last_=end;configured_=true;return true;
+    }
+    Sample sample(uint64_t maxUs){
+        if(!configured_||!maxUs)return {};
+        const auto start=bus_.now();
+        if(start<last_){configured_=false;return {};}
+        if(start<readyAt_)return {};
+        uint16_t cfg=0, raw=0;
+        if(!bus_.readRegister(1,cfg)||!matches(cfg)||!bus_.readRegister(0,raw)){configured_=false;return {};}
+        const auto end=bus_.now();
+        if(end<start||end-start>=maxUs){configured_=false;return {};}
+        last_=end;
+        auto d=control::pressure1015(raw,true);
+        if(!d.valid){configured_=false;return {};}
+        return {d.value,start,true}; // transaction-start timestamp, not completion
+    }
+    bool configured()const{return configured_;}
+    static bool matches(uint16_t cfg){return (cfg&0x7fff)==(AdsConfig&0x7fff);}
+private:
+    Bus& bus_; bool configured_=false; uint64_t readyAt_=0,last_=0;
+};
+// The transport owns one read-only SPI device. Reject late results and faults.
+template<class Bus> Sample readTemperature(Bus& bus,uint64_t maxUs){
+    auto start=bus.now();uint32_t raw=0;
+    if(!maxUs||!bus.readWord(raw))return {};
+    auto end=bus.now();
+    if(end<start||end-start>=maxUs)return {};
+    auto d=control::temperature31855(raw,true);
+    return {d.value,start,d.valid};
+}
+// Explicit bounded RX polling for display startup. One owner and at most N bytes
+// per call, no waiting for a complete frame. Not a full Nextion protocol parser.
+template<class Uart,class Startup> unsigned pollDisplay(Uart& uart,Startup& startup,uint64_t now,unsigned budget){
+    startup.tick(now);unsigned n=0;
+    while(n<budget){int b=uart.readByte();if(b<0)break;startup.byte(now,static_cast<uint8_t>(b));++n;}
+    return n;
+}
+} // namespace

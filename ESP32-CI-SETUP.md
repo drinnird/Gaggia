@@ -1,8 +1,8 @@
-# Gaggia ESP32 automated diagnostic suite (WP04 + CI2)
+# Gaggia ESP32 automated diagnostic suite (WP06 + CI4)
 
 ## One-time setup (recommended: GitHub Actions)
 
-This ZIP is a repository-root overlay. It contains the cumulative WP04 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP04 GitHub Actions overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
+This ZIP is a repository-root overlay. It contains the cumulative WP06 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP05 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
 
 1. In your existing `drinnird/Gaggia` repository, create or select the branch **esp32-development**. Start from the verified build-5-1 commit `fa92ccacad4749b980c0c201c5eb3f32d8bfc025` if starting afresh. Do not use `main` or replace the existing production workflow. If using GitHub Desktop, select the branch before extracting the ZIP.
 2. Extract this ZIP into the root of that branch's local checkout, including the hidden `.github` directory. Allow replacement of the prior development overlay files. Commit the added/updated files and push to `esp32-development`. For example, if using a clean checkout with the desired branch selected:
@@ -10,7 +10,7 @@ This ZIP is a repository-root overlay. It contains the cumulative WP04 developme
    git branch --show-current
    # Must print esp32-development before continuing.
    git add esp32-dev .github/workflows/esp32-development.yml ESP32-CI-SETUP.md
-   git commit -m "Add automated ESP32 diagnostics and virtual scenarios"
+   git commit -m "Add WP06 ESP32 shadow timer and input candidates"
    git push -u origin esp32-development
    ```
 3. On GitHub, open **Actions > Gaggia ESP32 Automated Diagnostics** and open the latest run for the development branch. It starts automatically on a push. Once the run finishes, download the single artifact named `Gaggia-diagnostics-<run ID>-<attempt>` (GitHub downloads a ZIP). Upload the ZIP unchanged to the development conversation, whether the run is green or red. No individual tests need to be run or interpreted by the user.
@@ -22,9 +22,10 @@ If the artifact is missing (e.g. checkout/setup failure, job cancellation, or se
 ## What runs unattended
 
 - Verify 17 audited legacy source files and record their hashes, plus hashes of development files and toolchain versions.
-- Run all WP01-WP04 native regressions (GCC, Python, AddressSanitizer, UndefinedBehaviorSanitizer). Original defects are reproduced intentionally; candidate fixes are applied only in disposable source copies.
+- Run all WP01-WP06 native regressions (GCC, Python, AddressSanitizer, UndefinedBehaviorSanitizer). Original defects are reproduced intentionally; candidate fixes are applied only in disposable source copies.
 - Compile and execute 44 virtual-time integration scenarios: 11 scenarios at each of 50/60/100/120 zero-cross events per second. Includes local stop, stale sensor data, overrange pressure, controller stall, missing line events, failed timer arm, missing display, flash request during a session and invalid demand. These use current host models and synthetic safety policies; they are not physics simulation or actual ESP32/RTOS execution.
-- In an isolated temporary environment, install PlatformIO Core 6.1.18 and compile the existing ESP32 SDK probe using its pinned platform/framework/compiler configuration (Arduino-ESP32 2.0.17 candidate). This uses the actual target compiler but builds a compile-only, non-operational probe, not the full espresso controller. It records package lists and hashes of build outputs without including flashable binaries.
+- Run 121,200 shadow pump timing comparisons, 32 alarm fault/acknowledgement cases, local input and publication tests, and 40 additional virtual integration scenarios. Verify all three link anchors in the target ELF. No physical actuator access or target execution is performed.
+- In an isolated temporary environment, install PlatformIO Core 6.1.18 and compile and link the expanded ESP32 SDK probe, peripheral, shadow timer and input adapter candidates using its pinned platform/framework/compiler configuration (Arduino-ESP32 2.0.17 candidate). This uses the actual target compiler but builds a compile-only, non-operational probe, not the full espresso controller. It records package lists and hashes of build outputs without including flashable binaries.
 - Produce `SUMMARY.md`, `results.json`, per-stage logs, source and development hashes, environment context, and SDK package/output details. Attempt independent stages even if the baseline or host regressions fail. A failing required stage makes the job fail, but the report is still uploaded. No full environment dump or repository credentials are intentionally collected; review logs before sharing if using a custom environment with private package mirrors.
 
 The first SDK run requires internet access on the GitHub runner. It does not establish a fully frozen ESP32 dependency archive. Action major tags are not immutable SHA pins and transitive Python packages are recorded rather than completely locked; the production qualification pipeline must address these items later. The old STM32 offline dependency snapshot is not altered.

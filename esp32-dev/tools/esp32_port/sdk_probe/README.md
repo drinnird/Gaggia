@@ -1,6 +1,6 @@
 # ESP32 SDK compile-only compatibility probe
 
-Do not upload the generated binary. This is **not** D1 diagnostic firmware or a machine controller. The code checks the SDK and API declarations at compile time; it does not call actuator or peripheral initialization APIs. It does not prove timer interrupt safety, physical pin states, linker IRAM closure, or electrical compatibility.
+Do not upload the generated binary. This is **not** D1 diagnostic firmware or a machine controller. The code checks SDK API declarations and compiles/links candidate peripheral implementations. The probe setup and loop do not call actuator or peripheral initialization APIs. The candidate link entry point is retained but never invoked. It does not prove timer interrupt safety, physical pin states, linker IRAM closure, or electrical compatibility.
 
 The separate PlatformIO project avoids changing the repository's root configuration and existing five STM32 build targets. The candidate uses the same PlatformIO platform revision as the uploaded GaggiMate snapshot: espressif32 6.12.0, Arduino-ESP32 2.0.17, IDF 4.4.7. The official platform manifest declares framework `~3.20017.0` and Xtensa toolchain `8.4.0+2021r2-patch5`; the probe requests these exact package versions. The core-version check prevents accidental substitution of 3.x. Board `esp32dev` is a provisional generic WROOM configuration, not a confirmation of the owner's flash size or chip revision.
 
