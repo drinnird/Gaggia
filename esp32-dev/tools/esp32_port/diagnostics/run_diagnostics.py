@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Single unattended diagnostic entry point. Linux; no hardware or flashing."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+PORT = HERE.parent
+DEV = PORT.parents[1]
+
+def sha(p):
+    h = hashlib.sha256()
+    with p.open('rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+class Diagnostic:
+    def __init__(self, out):
+        self.out = out
+        self.steps = []
+    def run(self, name, command, cwd, timeout, env=None):
+        log = self.out / (name + '.txt')
+        start = time.monotonic()
+        code = None
+        status = 'ERROR'
+        print(f'Running {name}', flush=True)
+        with log.open('w', encoding='utf-8') as f:
+            f.write('Command: ' + repr([str(x) for x in command]) + '\n\n'); f.flush()
+            try:
+                with subprocess.Popen([str(x) for x in command], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT, start_new_session=True) as p:
+                    try:
+                        code = p.wait(timeout=timeout)
+                        status = 'PASS' if code == 0 else 'FAIL'
+                    except subprocess.TimeoutExpired:
+                        os.killpg(p.pid, signal.SIGKILL)
+                        code = p.wait()
+                        status = 'TIMEOUT'
+                        f.write(f'\nTimed out after {timeout} seconds.\n')
+            except OSError as exc:
+                f.write(f'\nExecution error: {exc}\n')
+        self.steps.append(dict(name=name,status=status,exit_code=code,seconds=round(time.monotonic()-start,2),log=log.name))
+        print(f'{name}: {status}', flush=True)
+        return status == 'PASS'
+    def skip(self,name,reason):
+        self.steps.append(dict(name=name,status='SKIPPED',reason=reason))
+    def record(self,name,ok,detail):
+        self.steps.append(dict(name=name,status='PASS' if ok else 'FAIL',detail=detail))
+    def finish(self, target):
+        bad = any(s['status'] not in ('PASS','SKIPPED') for s in self.steps)
+        required = {'environment_python','environment_gcc','environment_git','source_integrity','host_regressions','scenario_compile','scenario_run'}
+        if target:
+            required |= {'sdk_venv','sdk_install','sdk_version','sdk_compile','sdk_packages','sdk_outputs','sdk_python_packages'}
+        passed = {s['name'] for s in self.steps if s['status']=='PASS'}
+        ok = not bad and required <= passed
+        overall = 'PASS' if ok else 'FAIL'
+        report = {'format_version':1,'suite':'Gaggia WP04 automated diagnostics + integration scenarios','overall':overall,'scope':'host + compile-only ESP32 SDK probe' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
+        (self.out/'results.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
+        lines = ['# Gaggia automated diagnostics',f'Overall: **{overall}**',f'Scope: {report["scope"]}', '', 'No physical machine testing, actual firmware execution, release or deployment was performed.', 'Legacy defect reproduction messages are expected within a passing host suite; candidate repairs are tested in disposable copies.', '', '| Stage | Status | Details |','|---|---|---|']
+        for s in self.steps:
+            detail=s.get('log',s.get('reason',s.get('detail',''))).replace('|','/')
+            lines.append(f'| {s["name"]} | {s["status"]} | {detail} |')
+        (self.out/'SUMMARY.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
+        print('\n'.join(lines),flush=True)
+        return ok
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--source',required=True,type=Path,help='Root of verified legacy Gaggia checkout')
+    p.add_argument('--out',required=True,type=Path,help='New empty output directory outside source tree')
+    p.add_argument('--target',action='store_true',help='Install pinned candidate PlatformIO and compile SDK probe (network needed)')
+    a=p.parse_args(); source=a.source.resolve(); out=a.out.resolve()
+    archive=out.with_suffix('.zip') if not out.suffix else Path(str(out)+'.zip')
+    if out==source or source in out.parents or out.exists() or archive.exists():
+        p.error('--out and its corresponding ZIP must not exist and must be outside the source tree')
+    out.mkdir(parents=True); d=Diagnostic(out)
+    try:
+        (out/'context.json').write_text(json.dumps({'python':sys.version,'platform':platform.platform(),'machine':platform.machine(),'github_sha':os.environ.get('GITHUB_SHA'),'github_run_id':os.environ.get('GITHUB_RUN_ID'),'github_run_attempt':os.environ.get('GITHUB_RUN_ATTEMPT')},indent=2)+'\n')
+        d.run('environment_python',[sys.executable,'--version'],HERE,30)
+        d.run('environment_gcc',['g++','--version'],HERE,30)
+        d.run('environment_git',['git','--version'],HERE,30)
+        # Commit is supplementary: archive-based host runs need not have .git.
+        if (source/'.git').exists(): d.run('source_commit',['git','rev-parse','HEAD'],source,30)
+        checked=[]; ok=True
+        for line in (PORT/'source-sha256.txt').read_text().splitlines():
+            expected,rel=line.split('  ',1); f=source/rel
+            actual=sha(f) if f.is_file() else None
+            checked.append({'path':rel,'expected':expected,'actual':actual,'matches':expected==actual}); ok &= expected==actual
+        (out/'baseline-hashes.json').write_text(json.dumps(checked,indent=2)+'\n')
+        d.record('source_integrity',ok,f'{sum(x["matches"] for x in checked)}/{len(checked)} audited files match')
+        manifest=[]
+        for f in sorted(DEV.rglob('*')):
+            rel=f.relative_to(DEV)
+            if f.is_file() and not f.is_symlink() and not any(x in {'.git','.pio','__pycache__'} for x in rel.parts): manifest.append(f'{sha(f)}  {rel.as_posix()}')
+        (out/'development-sha256.txt').write_text('\n'.join(manifest)+'\n')
+        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp04.py','--source',source],PORT,300)
+        else: d.skip('host_regressions','Baseline mismatch: do not patch or characterize unreviewed sources')
+        with tempfile.TemporaryDirectory(prefix='gaggia-diagnostics-') as tmp:
+            tmp=Path(tmp); exe=tmp/'scenarios'
+            built=d.run('scenario_compile',['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',HERE/'test_scenarios.cpp','-o',exe],HERE,120)
+            if built: d.run('scenario_run',[exe],HERE,120)
+            else: d.skip('scenario_run','Scenario compile failed')
+            if a.target:
+                # Separate isolated environment. No serial device, upload target,
+                # release credentials or production platformio.ini involved.
+                env=os.environ.copy(); env['PLATFORMIO_CORE_DIR']=str(tmp/'pio-core'); env['PLATFORMIO_SETTING_ENABLE_TELEMETRY']='no'; env['PIP_DISABLE_PIP_VERSION_CHECK']='1'
+                venv=tmp/'venv'; py=venv/'bin/python'; pio=venv/'bin/pio'
+                ready=d.run('sdk_venv',[sys.executable,'-m','venv',venv],HERE,60,env)
+                installed=ready and d.run('sdk_install',[py,'-m','pip','install','platformio==6.1.18'],HERE,360,env)
+                if not ready: d.skip('sdk_install','Virtual environment failed')
+                if installed:
+                    d.run('sdk_version',[pio,'--version'],HERE,30,env)
+                    d.run('sdk_python_packages',[py,'-m','pip','freeze'],HERE,30,env)
+                    # Build in a disposable copy retaining original relative includes.
+                    import shutil
+                    staged=tmp/'esp32-dev'; shutil.copytree(DEV,staged,ignore=shutil.ignore_patterns('.pio','__pycache__','.git'))
+                    probe=staged/'tools/esp32_port/sdk_probe'; e='esp32-wroom-sdk-probe'
+                    built=d.run('sdk_compile',[pio,'run','-d',probe,'-e',e],HERE,900,env)
+                    d.run('sdk_packages',[pio,'pkg','list','-d',probe,'-e',e],HERE,60,env)
+                    outputs=[]
+                    for ext in ('elf','bin'):
+                        f=probe/'.pio/build'/e/('firmware.'+ext)
+                        if f.is_file() and f.stat().st_size: outputs.append({'file':f.name,'bytes':f.stat().st_size,'sha256':sha(f)})
+                    (out/'sdk-output-hashes.json').write_text(json.dumps(outputs,indent=2)+'\n')
+                    d.record('sdk_outputs',built and len(outputs)==2,'Compile-only artifacts checked; binaries deliberately not included')
+                else:
+                    for n in ('sdk_version','sdk_python_packages','sdk_compile','sdk_packages','sdk_outputs'): d.skip(n,'PlatformIO setup failed')
+            else:
+                d.skip('sdk_compile','Host-only mode requested; no SDK installed')
+    except Exception:
+        (out/'runner-error.txt').write_text(traceback.format_exc())
+        d.record('runner_error',False,'See runner-error.txt')
+    ok=d.finish(a.target)
+    with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(out.iterdir()):
+            if f.is_file(): z.write(f,f.name)
+    print(f'Diagnostic archive: {archive}',flush=True)
+    return 0 if ok else 1
+
+if __name__=='__main__': sys.exit(main())

@@ -1,0 +1,2 @@
+5f76a8e35c9e35c44802e1e7585dff5ffc9dec063a381f7e1efd83d5baae7dce  hardware/ESP32-Adapter/Rev-A/pin-map.csv
+c99b36197f85ef66b27b145feb7d47822e38cace7be0cdfd8516828f26290aba  hardware/ESP32-Adapter/Rev-B/pin-map.csv

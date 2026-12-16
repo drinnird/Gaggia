@@ -1,0 +1,46 @@
+# Gaggia ESP32 automated diagnostic suite (WP04 + CI2)
+
+## One-time setup (recommended: GitHub Actions)
+
+This ZIP is a repository-root overlay. It contains the cumulative WP04 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP04 GitHub Actions overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
+
+1. In your existing `drinnird/Gaggia` repository, create or select the branch **esp32-development**. Start from the verified build-5-1 commit `fa92ccacad4749b980c0c201c5eb3f32d8bfc025` if starting afresh. Do not use `main` or replace the existing production workflow. If using GitHub Desktop, select the branch before extracting the ZIP.
+2. Extract this ZIP into the root of that branch's local checkout, including the hidden `.github` directory. Allow replacement of the prior development overlay files. Commit the added/updated files and push to `esp32-development`. For example, if using a clean checkout with the desired branch selected:
+   ```sh
+   git branch --show-current
+   # Must print esp32-development before continuing.
+   git add esp32-dev .github/workflows/esp32-development.yml ESP32-CI-SETUP.md
+   git commit -m "Add automated ESP32 diagnostics and virtual scenarios"
+   git push -u origin esp32-development
+   ```
+3. On GitHub, open **Actions > Gaggia ESP32 Automated Diagnostics** and open the latest run for the development branch. It starts automatically on a push. Once the run finishes, download the single artifact named `Gaggia-diagnostics-<run ID>-<attempt>` (GitHub downloads a ZIP). Upload the ZIP unchanged to the development conversation, whether the run is green or red. No individual tests need to be run or interpreted by the user.
+
+The workflow runs only on the development branch, has read-only repository permissions, does not publish releases, and does not flash hardware. The original main-branch offline release pipeline is left unchanged. Do not manually dispatch the production STM32 workflow on the development branch. GitHub requires a manually dispatched workflow to exist on the default branch; the push trigger is therefore the primary entry point.
+
+If the artifact is missing (e.g. checkout/setup failure, job cancellation, or service outage), download the GitHub Actions run log archive instead. If Actions is disabled, enable it in the repository settings. The workflow retains reports for 30 days and does not cancel earlier runs automatically. Hosted Actions usage is subject to GitHub account limits.
+
+## What runs unattended
+
+- Verify 17 audited legacy source files and record their hashes, plus hashes of development files and toolchain versions.
+- Run all WP01-WP04 native regressions (GCC, Python, AddressSanitizer, UndefinedBehaviorSanitizer). Original defects are reproduced intentionally; candidate fixes are applied only in disposable source copies.
+- Compile and execute 44 virtual-time integration scenarios: 11 scenarios at each of 50/60/100/120 zero-cross events per second. Includes local stop, stale sensor data, overrange pressure, controller stall, missing line events, failed timer arm, missing display, flash request during a session and invalid demand. These use current host models and synthetic safety policies; they are not physics simulation or actual ESP32/RTOS execution.
+- In an isolated temporary environment, install PlatformIO Core 6.1.18 and compile the existing ESP32 SDK probe using its pinned platform/framework/compiler configuration (Arduino-ESP32 2.0.17 candidate). This uses the actual target compiler but builds a compile-only, non-operational probe, not the full espresso controller. It records package lists and hashes of build outputs without including flashable binaries.
+- Produce `SUMMARY.md`, `results.json`, per-stage logs, source and development hashes, environment context, and SDK package/output details. Attempt independent stages even if the baseline or host regressions fail. A failing required stage makes the job fail, but the report is still uploaded. No full environment dump or repository credentials are intentionally collected; review logs before sharing if using a custom environment with private package mirrors.
+
+The first SDK run requires internet access on the GitHub runner. It does not establish a fully frozen ESP32 dependency archive. Action major tags are not immutable SHA pins and transitive Python packages are recorded rather than completely locked; the production qualification pipeline must address these items later. The old STM32 offline dependency snapshot is not altered.
+
+## Optional local alternative (Linux only)
+
+For a Linux system with Python 3, Git, GCC/G++ and sanitizer runtimes already installed, the same runner works without GitHub or PlatformIO for host tests:
+
+```sh
+python3 esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py --source . --out /tmp/gaggia-diagnostics-local
+```
+
+The output directory and matching ZIP must not exist; choose a new name for each run. The script creates `/tmp/gaggia-diagnostics-local.zip` even on a normal test failure. Add `--target` only if you also want the runner to acquire and run the ESP32 SDK in a temporary environment (requires Python venv support and network access). No installation into the system Python or manual test interpretation is required. The GitHub Actions route is preferred if you don't have Linux tools installed.
+
+## Qualification boundaries
+
+A PASS means only that the stages listed as required passed. It is not proof of physical safety, actual machine behavior, networking isolation, or electrical timing. Future stages will add full target compilation and automated software-in-the-loop tests as those modules become available. Bench and actual machine qualification remain mandatory before an operational build can be released. Do not flash the SDK probe. No live machine or physical ESP32 was used in development of this overlay.
+
+Reference documentation: https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts and https://docs.platformio.org/en/latest/integration/ci/github-actions.html

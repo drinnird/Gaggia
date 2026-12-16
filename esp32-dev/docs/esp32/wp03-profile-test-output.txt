@@ -1,0 +1,21 @@
+test_exact_numeric_intake (test_preflight.Tests.test_exact_numeric_intake) ... ok
+test_no_semantic_approval (test_preflight.Tests.test_no_semantic_approval) ... ok
+test_reject (test_preflight.Tests.test_reject) ... ok
+test_string_delimiters (test_preflight.Tests.test_string_delimiters) ... ok
+test_valid (test_preflight.Tests.test_valid) ... ok
+test_exact_decimal (test_gen3_preview.PreviewTests.test_exact_decimal) ... ok
+test_extended_preserved (test_gen3_preview.PreviewTests.test_extended_preserved) ... ok
+test_invalid_types_and_ranges (test_gen3_preview.PreviewTests.test_invalid_types_and_ranges) ... ok
+test_minimal_documented_shape (test_gen3_preview.PreviewTests.test_minimal_documented_shape) ... ok
+test_mixed_and_zero (test_gen3_preview.PreviewTests.test_mixed_and_zero) ... ok
+test_policy_not_profile_controlled (test_gen3_preview.PreviewTests.test_policy_not_profile_controlled) ... ok
+test_screen_all_numeric_fields (test_gen3_preview.PreviewTests.test_screen_all_numeric_fields) ... ok
+test_seeded_mutations (test_gen3_preview.PreviewTests.test_seeded_mutations) ... ok
+test_text_remains_data (test_gen3_preview.PreviewTests.test_text_remains_data) ... ok
+test_unknown_fields_at_each_level (test_gen3_preview.PreviewTests.test_unknown_fields_at_each_level) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.057s
+
+OK
+Seeded mutation cases: 11 preview-only, 2989 rejected; zero executable

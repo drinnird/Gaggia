@@ -1,0 +1,41 @@
+name: Gaggia ESP32 Automated Diagnostics
+on:
+  push:
+    branches: [esp32-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esp32-diagnostics-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/esp32-development'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.18'
+      - name: Run native regressions, virtual scenarios and SDK probe
+        run: |
+          python -u esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py --source "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/gaggia-diagnostics" --target
+      - name: Publish summary
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/gaggia-diagnostics/SUMMARY.md"; then
+            cat "$RUNNER_TEMP/gaggia-diagnostics/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Diagnostics did not start. Download the Actions run logs.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload single diagnostics archive (including failed tests)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-diagnostics/
+          if-no-files-found: warn
+          retention-days: 30
