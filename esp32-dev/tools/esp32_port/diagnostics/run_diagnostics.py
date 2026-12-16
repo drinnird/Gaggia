@@ -64,7 +64,7 @@ class Diagnostic:
         passed = {s['name'] for s in self.steps if s['status']=='PASS'}
         ok = not bad and required <= passed
         overall = 'PASS' if ok else 'FAIL'
-        report = {'format_version':1,'suite':'Gaggia WP07 automated diagnostics + session and acquisition link candidates','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session and worker candidates' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
+        report = {'format_version':1,'suite':'Gaggia WP08 automated diagnostics + phase tracking and two-switch policy','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session and worker candidates' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
         (self.out/'results.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
         lines = ['# Gaggia automated diagnostics',f'Overall: **{overall}**',f'Scope: {report["scope"]}', '', 'No physical machine testing, actual firmware execution, release or deployment was performed.', 'Legacy defect reproduction messages are expected within a passing host suite; candidate repairs are tested in disposable copies.', '', '| Stage | Status | Details |','|---|---|---|']
         for s in self.steps:
@@ -103,7 +103,7 @@ def main():
             rel=f.relative_to(DEV)
             if f.is_file() and not f.is_symlink() and not any(x in {'.git','.pio','__pycache__'} for x in rel.parts): manifest.append(f'{sha(f)}  {rel.as_posix()}')
         (out/'development-sha256.txt').write_text('\n'.join(manifest)+'\n')
-        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp07.py','--source',source],PORT,300)
+        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp08.py','--source',source],PORT,300)
         else: d.skip('host_regressions','Baseline mismatch: do not patch or characterize unreviewed sources')
         with tempfile.TemporaryDirectory(prefix='gaggia-diagnostics-') as tmp:
             tmp=Path(tmp); exe=tmp/'scenarios'

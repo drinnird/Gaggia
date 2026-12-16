@@ -7,14 +7,26 @@ namespace gaggia::target {
 // a mode. Immediate release, debounced press, conflict requires all release.
 // Actual operating-state policy belongs to the controller, not this decoder.
 enum class Selection : uint8_t { None, Brew, Steam, HotWater };
+enum class SwitchLayout : uint8_t { BrewSteam, BrewSteamWater };
+// Power is not a GPIO mode input. Keep GPIO4 optional for other machines.
+constexpr unsigned switchMask(SwitchLayout layout,bool brew,bool steam,bool water){
+    return (brew?1u:0u)|(steam?2u:0u)|((layout==SwitchLayout::BrewSteamWater&&water)?4u:0u);
+}
+enum class ReleaseNotice : uint8_t { None, Brew, Steam, Both, Water, All, ShotComplete };
+constexpr ReleaseNotice releaseNotice(unsigned mask,bool shotComplete){
+    return mask==0?ReleaseNotice::None:mask==1?(shotComplete?ReleaseNotice::ShotComplete:ReleaseNotice::Brew):mask==2?ReleaseNotice::Steam:mask==3?ReleaseNotice::Both:mask==4?ReleaseNotice::Water:ReleaseNotice::All;
+}
+inline const char* noticeText(ReleaseNotice n){
+    switch(n){case ReleaseNotice::Brew:return "Turn brew switch OFF";case ReleaseNotice::Steam:return "Turn steam switch OFF";case ReleaseNotice::Both:return "Turn both switches OFF";case ReleaseNotice::Water:return "Turn water switch OFF";case ReleaseNotice::All:return "Turn all switches OFF";case ReleaseNotice::ShotComplete:return "Shot complete - brew OFF";default:return "";}
+}
 class LocalInputs {
 public:
-    explicit LocalInputs(uint64_t debounceUs):duration_(debounceUs){}
+    explicit LocalInputs(uint64_t debounceUs,SwitchLayout layout=SwitchLayout::BrewSteam):duration_(debounceUs),layout_(layout){}
     Selection sample(uint64_t now,bool brew,bool steam,bool water){
         if(!duration_ || (haveTime_&&now<last_)){clockFault_=true;return clear();}
         last_=now;haveTime_=true;
         if(clockFault_)return clear();
-        const unsigned mask=(brew?1u:0u)|(steam?2u:0u)|(water?4u:0u);
+        const unsigned mask=switchMask(layout_,brew,steam,water);
         if(mask!=0&&mask!=1&&mask!=2&&mask!=4){released_=false;candidateValid_=false;candidate_=0;since_=now;return clear();}
         if(mask!=candidate_||!candidateValid_){candidate_=mask;since_=now;candidateValid_=true;}
         if(!mask){if(now-since_>=duration_)released_=true;return clear();}
@@ -29,6 +41,7 @@ public:
 private:
     Selection clear(){active_=Selection::None;activeMask_=0;return active_;}
     const uint64_t duration_;
+    const SwitchLayout layout_;
     uint64_t last_=0,since_=0;
     unsigned candidate_=0,activeMask_=0;
     bool haveTime_=false,clockFault_=false,released_=false,candidateValid_=false;

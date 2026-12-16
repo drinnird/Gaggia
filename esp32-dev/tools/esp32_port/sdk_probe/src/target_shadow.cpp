@@ -78,6 +78,12 @@ bool shadowCommand(unsigned demand,uint64_t lease){
     const bool ok=shadow.command(clockUs(),demand,lease);
     portEXIT_CRITICAL(&mux);return ok;
 }
+uint64_t takeShadowCount(){
+    if(!ready||xPortGetCoreID()!=1)return 0;
+    portENTER_CRITICAL(&mux);
+    const auto count=shadow.takeCount();
+    portEXIT_CRITICAL(&mux);return count;
+}
 ShadowStats snapshot(){
     if(!ready||xPortGetCoreID()!=1)return {};
     portENTER_CRITICAL(&mux);
@@ -93,5 +99,5 @@ extern "C" __attribute__((noinline)) unsigned gaggia_shadow_link_check(){
     // No simulated pump demand from this anchor, even if called accidentally.
     const auto ok=shadowCommand(0,0);
     const auto s=snapshot();
-    return static_cast<unsigned>(ok)+s.rate+static_cast<unsigned>(s.callbacks);
+    return static_cast<unsigned>(ok)+s.rate+static_cast<unsigned>(s.callbacks)+static_cast<unsigned>(takeShadowCount());
 }

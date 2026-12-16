@@ -2,8 +2,9 @@
 // Review candidate. The gate is a software observation only. No actuator sink.
 // All calls must be serialized by one owner or an external critical section.
 #include "../psm/PumpTimingModel.h"
+#include "LinePhase.h"
 namespace gaggia::target {
-enum class ShadowFault { None, Clock, AlarmArm, AlarmLate, UnexpectedAlarm, Model };
+enum class ShadowFault { None, Clock, AlarmArm, AlarmLate, UnexpectedAlarm, Model, PhaseLost };
 struct ShadowStats {
     uint64_t arms=0, callbacks=0, maxLateUs=0, activations=0;
     unsigned rate=0;
@@ -25,6 +26,7 @@ public:
         if(rate_) {
             model_.advance(now);
             if(model_.fault()!=simulation::Fault::None) trip(ShadowFault::Model);
+            else if(phase_.overdue(now)) trip(ShadowFault::PhaseLost);
         }
         // A 250 us grace is a DIAGNOSTIC threshold only; not qualified gate jitter.
         if(pending_ && now>deadline_ && now-deadline_>250) trip(ShadowFault::AlarmLate);
@@ -46,12 +48,13 @@ public:
         if(fault_!=ShadowFault::None) return;
         if(!rate_) {
             const auto q=qualifier_.edge(now);
-            if(q && simulation::timingFor(q,timing_) && model_.configure(q,now))rate_=q;
+            if(q && simulation::timingFor(q,timing_) && model_.configure(q,now) && phase_.begin(now,timing_.nominalUs))rate_=q;
             return;
         }
         // An early noise event while a real timer is pending cannot rearm it.
         // A valid following edge must be later than the expiry deadline.
-        if(pending_)return;
+        if(pending_||!phase_.accepts(now))return;
+        if(!phase_.commit(now)){trip(ShadowFault::PhaseLost);return;}
         auto next=model_;
         const auto d=next.edge(now);
         if(d.gate) {
@@ -79,6 +82,7 @@ public:
     uint64_t takeCount(){return model_.takeCount();}
 private:
     void trip(ShadowFault f){if(fault_==ShadowFault::None)fault_=f;if(rate_)model_.stop(last_);}
+    LinePhase phase_;
     simulation::FrequencyQualifier qualifier_;
     simulation::PumpTimingModel model_;
     simulation::LineTiming timing_{};

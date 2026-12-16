@@ -4,7 +4,7 @@
 #include <limits>
 using namespace gaggia::target;
 int main(){
-    LocalInputs a(20);
+    LocalInputs a(20,SwitchLayout::BrewSteamWater);
     assert(a.sample(0,true,false,false)==Selection::None);
     assert(a.sample(100,true,false,false)==Selection::None); // boot held
     assert(a.sample(101,false,false,false)==Selection::None);
