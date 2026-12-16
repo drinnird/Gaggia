@@ -42,12 +42,18 @@ public:
 private:
     LocalInputs decoder_{20000}; // provisional debounce; not production qualified
 };
-}
+ }
+// Mailbox API for future acquisition tasks; exactly one producer per sensor.
+bool initSensorMailboxes(){return pressure.begin()&&temperature.begin();}
+bool publishPressure(const SamplePublication& p){return pressure.publish(p);}
+bool publishTemperature(const SamplePublication& p){return temperature.publish(p);}
+bool peekPressure(SamplePublication& p){return pressure.peek(p);}
+bool peekTemperature(SamplePublication& p){return temperature.peek(p);}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_inputs_link_check(){
     using namespace gaggia::target;
     // This anchor is never called. No switch can authorize an output.
-    if(!pressure.begin()||!temperature.begin())return 0;
+    if(!initSensorMailboxes())return 0;
     SamplePublication msg{1,{0,0,false}}, received;
     if(!pressure.publish(msg)||!temperature.publish(msg)||!pressure.peek(received)||!temperature.peek(msg))return 0;
     SampleReceiver rx;const auto now=static_cast<uint64_t>(esp_timer_get_time());

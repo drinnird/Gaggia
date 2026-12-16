@@ -6,6 +6,7 @@
 #include <driver/uart.h>
 #include <esp_timer.h>
 #include "../../target/Acquisition.h"
+#include "../../target/SensorSchedule.h"
 #include "../../control/NextionIntake.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
@@ -74,4 +75,34 @@ extern "C" __attribute__((noinline)) unsigned gaggia_target_link_check(){
     if(thermo.begin())result+=readTemperature(thermo,5000).valid;
     if(lcd.begin()){startup.begin(ads.now(),1000000);result+=pollDisplay(lcd,startup,ads.now(),32);}
     return result;
+}
+
+namespace gaggia::target {
+bool initSensorMailboxes();
+bool publishPressure(const SamplePublication&);
+bool publishTemperature(const SamplePublication&);
+// A step per independently scheduled worker. No actual tasks launched by probe.
+// Failed startup remains invalid; retry and bus recovery need qualification.
+class AcquisitionSteps {
+public:
+    bool beginPressure(){pressureReady_=ads_.begin();return pSchedule_.start(ads_.now(),10000);}
+    bool beginTemperature(){tempReady_=thermo_.begin();return tSchedule_.start(thermo_.now(),70000);}
+    bool pressureStep(){return pSchedule_.poll(ads_.now(),[&](){
+        if(!pressureReady_)return Sample{};
+        if(!worker_.configured()){worker_.configure(8000,2000);return Sample{};}
+        return worker_.sample(8000);
+    },publishPressure);}
+    bool temperatureStep(){return tSchedule_.poll(thermo_.now(),[&](){return tempReady_?readTemperature(thermo_,5000):Sample{};},publishTemperature);}
+private:
+    EspAdsBus ads_;EspThermoBus thermo_;PressureWorker<EspAdsBus> worker_{ads_};
+    SensorSchedule pSchedule_,tSchedule_;bool pressureReady_=false,tempReady_=false;
+};
+}
+extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
+    using namespace gaggia::target;
+    if(!initSensorMailboxes())return 0;
+    AcquisitionSteps s;unsigned n=0;
+    if(s.beginPressure())n+=s.pressureStep();
+    if(s.beginTemperature())n+=s.temperatureStep();
+    return n;
 }
