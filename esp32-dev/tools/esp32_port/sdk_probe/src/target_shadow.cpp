@@ -213,6 +213,7 @@ bool peekTemperature(SamplePublication&);
 bool initRuntimeInputs();
 MachineInput readRuntimeInputs(uint64_t);
 bool publishTelemetry(const LiveTelemetry&);
+void consumeProfileSelection(MachineShadow&,const MachineInput&);
 
 // Candidate single-owner task step: actual mailbox intake and shadow commit.
 // No task creation, watchdog registration or physical actuation in the probe.
@@ -227,6 +228,7 @@ public:
             input.pressure=haveP?pressure_.consume(now,p):control::Sample{};
             input.temperature=haveT?temperature_.consume(now,t):control::Sample{};
             input.inputFault|=pressure_.fault()||temperature_.fault();
+            consumeProfileSelection(machine,input); // rejection never aborts a shot
             const bool committed=machineTransaction(machine,input,false);
             publishTelemetry(telemetry_.capture(clockUs(),machine.view(),input,machine.estimate(),machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected())); // telemetry only
             return committed;

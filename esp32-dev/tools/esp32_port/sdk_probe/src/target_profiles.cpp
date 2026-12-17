@@ -1,6 +1,8 @@
 // Compile-only native recipe repository. No storage mount, network, task
 // launch or physical outputs. The probe never calls this anchor.
 #include "../../target/ProfileLibrary.h"
+#include "../../target/ProfileSelection.h"
+#include "../../target/ProfileCatalog.h"
 #include "../../target/MachineShadow.h"
 #include "../../target/ProfileSlotIo.h"
 #include <LittleFS.h>
@@ -8,8 +10,25 @@ namespace {
 using namespace gaggia::target;
 constexpr PhaseLimits limits{12,12,100,200,180000};
 ProfileLibrary bank(limits);
+ProfileSelection selection;
 ProfileJournal journal(limits);
 ProfileSlotIo slots("/littlefs/gaggia-a.bin","/littlefs/gaggia-b.bin");
+}
+namespace gaggia::target {
+// Trusted service-owner endpoints only; external authentication not installed.
+uint32_t profileCatalogGeneration(){return bank.generation();}
+ProfileResult readProfileCatalog(uint32_t generation,size_t offset,CatalogPage& out){return catalogPage(bank,generation,offset,out);}
+ProfileResult readProfileDetail(uint32_t generation,uint32_t id,uint32_t revision,ProfileRecord& out){return profileDetail(bank,generation,id,revision,out);}
+
+ProfileResult submitRecipeSelection(uint32_t generation,uint32_t id,uint32_t revision,uint32_t& ticket){return selection.submit(bank,generation,id,revision,ticket);}
+ProfileResult submitManualSelection(float flow,float restriction,uint32_t& ticket){return selection.submitManual(flow,restriction,ticket);}
+bool takeSelectionReceipt(SelectionReceipt& receipt){return selection.take(receipt);}
+void consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);}
+}
+extern "C" __attribute__((noinline)) unsigned gaggia_selection_link_check(uint32_t generation,uint32_t id,uint32_t revision,bool manual){
+    uint32_t ticket=0;SelectionReceipt receipt{};CatalogPage page{};ProfileRecord detail{};
+    const auto r=manual?gaggia::target::submitManualSelection(2,0,ticket):gaggia::target::submitRecipeSelection(generation,id,revision,ticket);
+    return unsigned(r)+unsigned(gaggia::target::takeSelectionReceipt(receipt))+unsigned(gaggia::target::readProfileCatalog(generation,0,page))+unsigned(gaggia::target::readProfileDetail(generation,id,revision,detail))+unsigned(gaggia::target::profileCatalogGeneration());
 }
 // Never invoked by the probe. Mount only before tasks/outputs; writes only
 // with a real controller grant. No auto-format. Integration still pending.
