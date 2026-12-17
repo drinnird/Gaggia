@@ -1,4 +1,5 @@
 #pragma once
+#include "../psm/TimingInline.h"
 #include <cstdint>
 namespace gaggia::target {
 // Shadow-only phase predictor. Provisional window, not measured detector jitter.
@@ -6,16 +7,16 @@ namespace gaggia::target {
 // edge without more signal information. Never move phase on a rejected edge.
 class LinePhase {
 public:
-    bool begin(uint64_t edge,uint64_t period){
+    GAGGIA_TIMING_INLINE bool begin(uint64_t edge,uint64_t period){
         valid_=false;
         if(period<1000||period>100000||edge>UINT64_MAX-period)return false;
-        period_=period; window_=period*6/100; next_=edge+period; valid_=true;return true;
+        period_=period; window_=static_cast<uint32_t>(period)*6u/100u; next_=edge+period; valid_=true;return true;
     }
-    bool overdue(uint64_t now)const{return valid_&&now>next_&&now-next_>window_;}
-    bool accepts(uint64_t now)const{
+    GAGGIA_TIMING_INLINE bool overdue(uint64_t now)const{return valid_&&now>next_&&now-next_>window_;}
+    GAGGIA_TIMING_INLINE bool accepts(uint64_t now)const{
         return valid_&&(now>=next_?now-next_<=window_:next_-now<=window_);
     }
-    bool commit(uint64_t now){
+    GAGGIA_TIMING_INLINE bool commit(uint64_t now){
         if(!accepts(now))return false;
         // Correct only half of observed phase error; avoid tracking each jitter
         // excursion as a new origin. Arithmetic is checked near clock overflow.

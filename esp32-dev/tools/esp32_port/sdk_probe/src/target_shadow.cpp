@@ -1,12 +1,13 @@
 // Compile/link-only timer/GPIO shadow backend for Arduino-ESP32 2.0.17.
 // No GPIO25/26/27 access. Never called from setup or loop. NO deployment.
-// The callbacks are deliberately NOT IRAM-safe yet: no cache-off testing or
-// authorization of physical loads until a complete ISR call-graph audit.
+// IRAM placement candidate only: registration remains non-IRAM until the
+// complete driver, literal, data and cache-off execution audit is qualified.
 #include <Arduino.h>
 #include <driver/gpio.h>
 #include <driver/timer.h>
 #include <esp_intr_alloc.h>
 #include <esp_timer.h>
+#include <esp_attr.h>
 #include "../../target/ShadowPump.h"
 #include "../../target/PumpRegulation.h"
 #include "../../target/BrewControl.h"
@@ -22,21 +23,24 @@ constexpr auto zero=static_cast<gpio_num_t>(rev_b::PIN_ZERO_CROSS);
 static ShadowPump shadow;
 static portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
 static bool attempted=false,ready=false; // one initiating task, Core 1 only
-uint64_t clockUs(){return static_cast<uint64_t>(esp_timer_get_time());}
-void zeroEdge(void*){
-    portENTER_CRITICAL_ISR(&mux);
-    shadow.edge(clockUs(),[](uint64_t width){
-        // The pending-ack model forbids overwriting a previous alarm.
+GAGGIA_TIMING_INLINE uint64_t clockUs(){return static_cast<uint64_t>(esp_timer_get_time());}
+struct ArmShadowTimer {
+    GAGGIA_TIMING_INLINE bool operator()(uint64_t width) const {
+        // Do not overwrite an unacknowledged timer alarm.
         if(timer_group_get_intr_status_in_isr(group)&(1u<<static_cast<unsigned>(timer)))return false;
         const uint64_t count=timer_group_get_counter_value_in_isr(group,timer);
         if(count>UINT64_MAX-width)return false;
         timer_group_set_alarm_value_in_isr(group,timer,count+width);
         timer_group_enable_alarm_in_isr(group,timer);
-        return true; // programmed, not yet proven to expire
-    });
+        return true;
+    }
+};
+void IRAM_ATTR __attribute__((noinline)) zeroEdge(void*){
+    portENTER_CRITICAL_ISR(&mux);
+    shadow.edge(clockUs(),ArmShadowTimer{});
     portEXIT_CRITICAL_ISR(&mux);
 }
-bool alarmExpired(void*){
+bool IRAM_ATTR __attribute__((noinline)) alarmExpired(void*){
     // The IDF 4.4 wrapper clears status before calling this function and
     // disables the one-shot alarm afterwards if it was not reprogrammed.
     portENTER_CRITICAL_ISR(&mux);

@@ -1,4 +1,5 @@
 #pragma once
+#include "TimingInline.h"
 #include <cstdint>
 
 // Host-testable modulation decision model ONLY. No GPIO or timer operations.
@@ -12,20 +13,20 @@ struct PsmDecision {
 class PsmCore {
 public:
     // Retain legacy initial divider counter (1) for trace comparison.
-    bool configure(unsigned divider) {
+    GAGGIA_TIMING_INLINE bool configure(unsigned divider) {
         if (divider != 1 && divider != 2) return false;
         divider_ = divider; phase_ = 1; accumulator_ = 0;
         demand_ = 0; enabled_ = false; return true;
     }
-    void setDemand(unsigned demand) {
+    GAGGIA_TIMING_INLINE void setDemand(unsigned demand) {
         demand_ = demand > 100 ? 100 : demand;
         // Intentional safety difference from both references: zero demand
         // invalidates the held decision even between divided edges.
         if (demand_ == 0) enabled_ = false;
     }
-    void suppressHeldDecision() { enabled_=false; }
-    void shiftPhase() { if (phase_ < 255) ++phase_; }
-    PsmDecision acceptedEdge() {
+    GAGGIA_TIMING_INLINE void suppressHeldDecision() { enabled_=false; }
+    GAGGIA_TIMING_INLINE void shiftPhase() { if (phase_ < 255) ++phase_; }
+    GAGGIA_TIMING_INLINE PsmDecision acceptedEdge() {
         bool counted = false;
         if (phase_ >= divider_ - 1) {
             phase_ -= divider_ - 1;

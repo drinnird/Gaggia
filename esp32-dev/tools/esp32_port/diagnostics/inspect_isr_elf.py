@@ -49,7 +49,7 @@ def functions(disassembly):
     return funcs
 
 
-def report(table, disassembly, max_functions=250):
+def report(table, disassembly, max_functions=250, require_project_iram=False):
     sect = sections(table)
     funcs = functions(disassembly)
     roots = [addr for addr, f in funcs.items() if ('zeroEdgeEPv' in f['name'] or 'alarmExpiredEPv' in f['name'])]
@@ -58,6 +58,7 @@ def report(table, disassembly, max_functions=250):
     lines = ['STATIC EVIDENCE ONLY: NOT IRAM QUALIFICATION.',
              'Direct calls/tail jumps are inventoried; indirect calls, literals, data, ROM behavior, driver dispatch and cache-off timing require separate audit.',
              'No physical gate is enabled. A successful inventory must not be interpreted as ISR approval.', '']
+    placement_errors = []
     for root in roots:
         lines.append(f'Root {funcs[root]["name"]} at 0x{root:x}')
         visited = set(); queue = collections.deque([root]); flash = 0; unresolved = 0
@@ -70,6 +71,8 @@ def report(table, disassembly, max_functions=250):
             if f is None:
                 lines.append(f'  UNKNOWN destination 0x{addr:x}'); unresolved += 1; continue
             section = sect.get(f['name'], 'UNKNOWN')
+            if (addr == root or 'gaggia' in f['name']) and 'iram' not in section:
+                placement_errors.append(f'{f["name"]}: {section}')
             if 'flash' in section:
                 flash += 1
             lines.append(f'  {addr:08x} {section} {f["name"]}')
@@ -79,16 +82,23 @@ def report(table, disassembly, max_functions=250):
             for site in f['unresolved']:
                 lines.append('    UNRESOLVED ' + ' '.join(site)); unresolved += 1
         lines.append(f'  Summary: {len(visited)} addresses, {flash} flash-section functions, {unresolved} unresolved sites/destinations; traversal truncated={bool(queue)}')
+        if queue:
+            placement_errors.append('Traversal truncated')
         lines.append('')
+    lines.append('Project direct-call IRAM placement: ' + ('FAIL' if placement_errors else 'PASS'))
+    lines.extend('  ' + x for x in sorted(set(placement_errors)))
+    if require_project_iram and placement_errors:
+        print('\n'.join(lines))
+        raise ValueError('Project ISR placement gate failed (not a cache-off safety test)')
     return '\n'.join(lines)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('objdump'); p.add_argument('elf'); a = p.parse_args()
+    p.add_argument('objdump'); p.add_argument('elf'); p.add_argument('--require-project-iram', action='store_true'); a = p.parse_args()
     def run(flag):
         return subprocess.run([a.objdump, flag, a.elf], check=True, stdout=subprocess.PIPE, text=True, errors='replace', timeout=45).stdout
-    print(report(run('-t'), run('-d')))
+    print(report(run('-t'), run('-d'), require_project_iram=a.require_project_iram))
 
 
 if __name__ == '__main__':

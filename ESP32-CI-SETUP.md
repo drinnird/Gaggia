@@ -1,8 +1,8 @@
-# Gaggia ESP32 automated diagnostic suite (WP16)
+# Gaggia ESP32 automated diagnostic suite (WP17)
 
 ## One-time setup (recommended: GitHub Actions)
 
-This ZIP is a repository-root overlay. It contains the cumulative WP16 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP15 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
+This ZIP is a repository-root overlay. It contains the cumulative WP17 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP16 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
 
 1. In your existing `drinnird/Gaggia` repository, create or select the branch **esp32-development**. Start from the verified build-5-1 commit `fa92ccacad4749b980c0c201c5eb3f32d8bfc025` if starting afresh. Do not use `main` or replace the existing production workflow. If using GitHub Desktop, select the branch before extracting the ZIP.
 2. Extract this ZIP into the root of that branch's local checkout, including the hidden `.github` directory. Allow replacement of the prior development overlay files. Commit the added/updated files and push to `esp32-development`. For example, if using a clean checkout with the desired branch selected:
@@ -10,7 +10,7 @@ This ZIP is a repository-root overlay. It contains the cumulative WP16 developme
    git branch --show-current
    # Must print esp32-development before continuing.
    git add esp32-dev .github/workflows/esp32-development.yml ESP32-CI-SETUP.md
-   git commit -m "Add WP16 quiet pressure management shadow candidate"
+   git commit -m "Add WP17 ISR placement shadow candidate"
    git push -u origin esp32-development
    ```
 3. On GitHub, open **Actions > Gaggia ESP32 Automated Diagnostics** and open the latest run for the development branch. It starts automatically on a push. Once the run finishes, download the single artifact named `Gaggia-diagnostics-<run ID>-<attempt>` (GitHub downloads a ZIP). Upload the ZIP unchanged to the development conversation, whether the run is green or red. No individual tests need to be run or interpreted by the user.
@@ -24,7 +24,7 @@ If the artifact is missing (e.g. checkout/setup failure, job cancellation, or se
 WP13 machine integration and WP14 relief/display/runtime gates are required in addition to the legacy behavioral gate. WP14 includes scheduled sensor-mailbox consumption, physical brew/steam input sampling, latest machine-state publication and a nonblocking popup UART step. No tasks launch from the SDK probe; no watchdog is installed or physical actuator driven.
 
 - Verify 23 audited legacy source files and record their hashes, plus hashes of development files and toolchain versions.
-- Run all cumulative WP01-WP16 native regressions (GCC, Python, AddressSanitizer, UndefinedBehaviorSanitizer). Original defects are reproduced intentionally; candidate fixes are applied only in disposable source copies.
+- Run all cumulative WP01-WP17 native regressions (GCC, Python, AddressSanitizer, UndefinedBehaviorSanitizer). Original defects are reproduced intentionally; candidate fixes are applied only in disposable source copies.
 - Compile and execute 44 virtual-time integration scenarios: 11 scenarios at each of 50/60/100/120 zero-cross events per second. Includes local stop, stale sensor data, overrange pressure, controller stall, missing line events, failed timer arm, missing display, flash request during a session and invalid demand. These use current host models and synthetic safety policies; they are not physics simulation or actual ESP32/RTOS execution.
 - Run 121,200 shadow pump timing comparisons, 32 alarm fault/acknowledgement cases, local input and publication tests, and 40 additional virtual integration scenarios. Run 36,000 paired noise/valid-edge scenarios, 20,000 varying-demand comparisons and two-switch notice checks. Run WP09 comparisons against the patched legacy pump code and 960 flow windows, WP10 predictive detector comparisons, consecutive shadow extractions, snapshot/commit checks and fault injections. Verify all thirteen link anchors in the target ELF. Collect an advisory static ELF ISR call-site inventory; a passing inventory stage means the tool ran, not IRAM qualification. No physical actuator access or target execution is performed.
 - Run WP11 original phase comparisons, multi-phase shadow extraction transactions, and revised routine-fill and thermal planner tests. No Gen3 recipe execution or physical thermal/fill authorization.
@@ -52,3 +52,5 @@ A PASS means only that the stages listed as required passed. It is not proof of 
 Reference documentation: https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts and https://docs.platformio.org/en/latest/integration/ci/github-actions.html
 
 WP16 extends the mandatory adaptive_pressure_regressions and machine_integration stages with quiet routine retry exhaustion, manually relieved pressure traces, high-pressure-only warning and separate bounded guard retries. The runtime default remains legacy; do not deploy or copy fixture values to a machine.
+
+WP17 adds the required `timing_placement_regressions` stage and makes the existing ELF inventory reject flash-resident project ISR roots or directly resolved project callees. It does not certify indirect calls, data placement or cache-off operation. Interrupt registrations remain non-IRAM; no physical output is enabled.

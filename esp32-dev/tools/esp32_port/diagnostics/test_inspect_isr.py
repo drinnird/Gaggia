@@ -23,6 +23,22 @@ class AuditTests(unittest.TestCase):
         self.assertIn('UNKNOWN destination 0x40090000',text)
         self.assertIn('NOT IRAM QUALIFICATION',text)
         self.assertIn('UNRESOLVED 400d0020 callx8 a3',text)
+    def test_project_gate(self):
+        table = """40080000 l F .iram0.text 00000020 _zeroEdgeEPv
+40080020 l F .iram0.text 00000020 _alarmExpiredEPv
+400d0010 g F .flash.text 00000020 _ZN6gaggia6helperEv"""
+        disasm = """40080000 <_zeroEdgeEPv>:
+ 40080000: 000025 call8 400d0010 <_ZN6gaggia6helperEv>
+40080020 <_alarmExpiredEPv>:
+ 40080020: 0000e0 callx8 a3
+400d0010 <_ZN6gaggia6helperEv>:
+ 400d0010: 000000 nop
+"""
+        self.assertIn('Project direct-call IRAM placement: FAIL', report(table, disasm))
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError): report(table, disasm, require_project_iram=True)
+        self.assertIn('Project direct-call IRAM placement: PASS', report(table.replace('.flash.text','.iram0.text'),disasm,require_project_iram=True))
     def test_missing_roots(self):
         with self.assertRaises(ValueError): report('', '')
 

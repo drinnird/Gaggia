@@ -1,4 +1,5 @@
 #pragma once
+#include "../psm/TimingInline.h"
 // Review candidate. The gate is a software observation only. No actuator sink.
 // All calls must be serialized by one owner or an external critical section.
 #include "../psm/PumpTimingModel.h"
@@ -17,11 +18,11 @@ class ShadowPump {
 public:
     // A separate acknowledgement is required for every hardware alarm.
     // A new arm is not allowed to overwrite a pending callback, even after OFF.
-    bool reset(uint64_t now) {
+    GAGGIA_TIMING_INLINE bool reset(uint64_t now) {
         if(pending_ || (haveTime_ && now<last_)) return false;
         *this=ShadowPump{}; haveTime_=true; last_=now; return true;
     }
-    void poll(uint64_t now) {
+    GAGGIA_TIMING_INLINE void poll(uint64_t now) {
         if(haveTime_ && now<last_) { trip(ShadowFault::Clock); return; }
         haveTime_=true; last_=now;
         if(rate_) {
@@ -32,7 +33,7 @@ public:
         // A 250 us grace is a DIAGNOSTIC threshold only; not qualified gate jitter.
         if(pending_ && now>deadline_ && now-deadline_>250) trip(ShadowFault::AlarmLate);
     }
-    bool command(uint64_t now,unsigned demand,uint64_t leaseUs) {
+    GAGGIA_TIMING_INLINE bool command(uint64_t now,unsigned demand,uint64_t leaseUs) {
         poll(now);
         if(!demand) { if(rate_)model_.stop(last_); return fault_==ShadowFault::None; }
         if(fault_!=ShadowFault::None||!rate_||demand>100||!leaseUs||leaseUs>30000) {
@@ -44,7 +45,7 @@ public:
         }
         return true;
     }
-    template<class Arm> void edge(uint64_t now,Arm&& arm) {
+    template<class Arm> GAGGIA_TIMING_INLINE void edge(uint64_t now,Arm&& arm) {
         poll(now);
         if(fault_!=ShadowFault::None) return;
         if(!rate_) {
@@ -68,7 +69,7 @@ public:
         model_=next;
         if(model_.fault()!=simulation::Fault::None)trip(ShadowFault::Model);
     }
-    void expired(uint64_t now) {
+    GAGGIA_TIMING_INLINE void expired(uint64_t now) {
         poll(now);
         if(!pending_) { trip(ShadowFault::UnexpectedAlarm); return; }
         pending_=false; ++callbacks_;
@@ -78,12 +79,12 @@ public:
         if(late>maxLate_)maxLate_=late;
         model_.timerExpired(now,generation_);
     }
-    ShadowStats stats() const {
+    GAGGIA_TIMING_INLINE ShadowStats stats() const {
         return {arms_,callbacks_,maxLate_,model_.totalCount(),rate_,pending_,model_.gate(),fault_,model_.fault(),leaseSkipped_};
     }
-    uint64_t takeCount(){return model_.takeCount();}
+    GAGGIA_TIMING_INLINE uint64_t takeCount(){return model_.takeCount();}
 private:
-    void trip(ShadowFault f){if(fault_==ShadowFault::None)fault_=f;if(rate_)model_.stop(last_);}
+    GAGGIA_TIMING_INLINE void trip(ShadowFault f){if(fault_==ShadowFault::None)fault_=f;if(rate_)model_.stop(last_);}
     LinePhase phase_;
     simulation::FrequencyQualifier qualifier_;
     simulation::PumpTimingModel model_;
