@@ -33,6 +33,19 @@ static void routes(){
     auto r=call("/api/v1/telemetry");assert(r.status==200&&r.length==std::strlen(out));std::cout<<out<<'\n';
     r=call("/api/v1/shot");assert(r.status==200);std::cout<<out<<'\n';
     for(uint64_t i=0;i<150;i+=16){r=call("/api/v1/shot/1/"+std::to_string(i));assert(r.status==200&&r.length==std::strlen(out));std::cout<<out<<'\n';}
+    // Full and empty pages: exact capacity, terminator and closing suffix
+    // truncation, no partial JSON published, and no write beyond capacity.
+    for(const char* path:{"/api/v1/shot/1/0","/api/v1/shot/1/150"}){
+        const auto full=call(path);assert(full.status==200);
+        const std::string expected(out,full.length);
+        for(size_t cap:{size_t(1),full.length-2,full.length-1,full.length,full.length+1,full.length+2}){
+            std::memset(out,0x5a,sizeof out);const auto result=call(path,M::Get,{},cap);
+            if(cap<=full.length)assert(result.status==507&&result.length==0&&out[0]==0);
+            else assert(result.status==200&&result.length==full.length&&std::string(out)==expected);
+            assert(out[cap]==0x5a);
+        }
+    }
+    std::cout<<"12 exact-fit and truncation checks for full/empty pages passed, with boundary canaries.\n";
     assert(call("/api/v1/shot/1/150").status==200&&std::string(out).find("\"points\":[]")!=std::string::npos);assert(call("/api/v1/shot/1/151").status==409);assert(call("/api/v1/shot/2/0").status==409);
     for(auto bad:{"/api/v1/shot/0/0","/api/v1/shot/01/0","/api/v1/shot/1/00","/api/v1/shot/1/-1","/api/v1/shot/1/","/api/v1/shot/1/0/1","/api/v1/shot/18446744073709551616/0","/api/v1/shot/1/18446744073709551616","/api/v1/shot/1/0?x=1"})assert(call(bad).status==404);
     assert(call("/api/v1/telemetry",M::Get,"x").status==400);assert(call("/api/v1/shot/1/0",M::Get,{},16).status==507&&!out[0]);assert(call("/api/v1/telemetry",M::Post).status==403);

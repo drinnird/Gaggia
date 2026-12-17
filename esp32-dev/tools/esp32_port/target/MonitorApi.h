@@ -6,6 +6,9 @@
 #include "ProfileApi.h"
 #include "TelemetryJson.h"
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
 namespace gaggia::target {
 constexpr size_t TracePageCapacity=16;
 struct TracePage {TraceSummary summary{};uint64_t first=0;size_t count=0;std::array<TracePoint,TracePageCapacity> points{};};
@@ -69,18 +72,33 @@ private:
     static bool number(std::string_view s,uint64_t& result){result=0;if(s.empty()||s.size()>20||(s.size()>1&&s.front()=='0'))return false;for(char c:s){if(c<'0'||c>'9'||result>(UINT64_MAX-unsigned(c-'0'))/10)return false;result=result*10+unsigned(c-'0');}return true;}
     struct Writer {
         char* out;size_t cap,pos=0;bool ok=true;
-        template<class... A> void add(const char* format,A... args){if(!ok)return;const int n=std::snprintf(out+pos,cap-pos,format,args...);if(n<0||size_t(n)>=cap-pos){ok=false;out[0]=0;return;}pos+=size_t(n);}
+        void fail(){ok=false;out[0]=0;}
+        // Literal/data append never interprets its input as a printf format.
+        void append(std::string_view text){
+            if(!ok)return;
+            if(text.size()>=cap-pos){fail();return;}
+            std::memcpy(out+pos,text.data(),text.size());pos+=text.size();out[pos]=0;
+        }
+        // Compiler checks the format and argument types at every call site.
+        void format(const char* fmt,...) __attribute__((format(printf,2,3))){
+            if(!ok)return;
+            va_list args;va_start(args,fmt);
+            const int n=std::vsnprintf(out+pos,cap-pos,fmt,args);
+            va_end(args);
+            if(n<0||size_t(n)>=cap-pos){fail();return;}
+            pos+=size_t(n);
+        }
     };
     static unsigned long long u(uint64_t v){return static_cast<unsigned long long>(v);}
     static bool pageJson(const TracePage& p,char* out,size_t cap){
-        Writer w{out,cap};w.add("{\"schema\":1,\"shot_id\":\"%llu\",\"first_ordinal\":\"%llu\",\"next_ordinal\":\"%llu\",\"available_end\":\"%llu\",\"points\":[",u(p.summary.id),u(p.first),u(p.first+p.count),u(p.summary.discarded+p.summary.count));
+        Writer w{out,cap};w.format("{\"schema\":1,\"shot_id\":\"%llu\",\"first_ordinal\":\"%llu\",\"next_ordinal\":\"%llu\",\"available_end\":\"%llu\",\"points\":[",u(p.summary.id),u(p.first),u(p.first+p.count),u(p.summary.discarded+p.summary.count));
         for(size_t i=0;i<p.count;++i){const auto& s=p.points[i];char pressure[24],temp[24],flow[24],weight[24],water[24],pump[24],phase[8]="null";
             jsonNumber(pressure,s.flags&TracePressure,s.pressure);jsonNumber(temp,s.flags&TraceTemp,s.temp);
             const bool e=s.flags&TraceEstimate;jsonNumber(flow,e&&s.flow>=0,s.flow);jsonNumber(weight,e,s.weight);jsonNumber(water,e&&s.water>=0,s.water);
             jsonNumber(pump,(s.flags&TraceDemand)&&s.pump<=100,float(s.pump));if(s.phase!=255)std::snprintf(phase,sizeof phase,"%u",unsigned(s.phase));
-            w.add("%s{\"elapsed_us\":%llu,\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"phase_index\":%s,\"gap_before\":%s}",i?",":"",u(s.elapsedUs),pressure,temp,flow,weight,water,pump,phase,(s.flags&TraceGap)?"true":"false");
+            w.format("%s{\"elapsed_us\":%llu,\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"phase_index\":%s,\"gap_before\":%s}",i?",":"",u(s.elapsedUs),pressure,temp,flow,weight,water,pump,phase,(s.flags&TraceGap)?"true":"false");
         }
-        w.add("]}");return w.ok;
+        w.append("]}");return w.ok;
     }
     const MonitorSources sources_;
 };

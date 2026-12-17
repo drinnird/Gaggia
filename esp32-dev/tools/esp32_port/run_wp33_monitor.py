@@ -3,7 +3,7 @@ import json,pathlib,subprocess,tempfile
 HERE=pathlib.Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory(prefix='gaggia-wp33-') as tmp:
     exe=pathlib.Path(tmp)/'monitor-test'
-    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-pthread','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_monitor_api.cpp'),'-o',str(exe)],check=True)
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-Wformat','-Wformat-security','-pthread','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_monitor_api.cpp'),'-o',str(exe)],check=True)
     output=subprocess.run([str(exe)],check=True,timeout=60,text=True,stdout=subprocess.PIPE).stdout
     def reject(x):raise ValueError(x)
     docs=[json.loads(line,parse_constant=reject) for line in output.splitlines() if line.startswith('{')]
