@@ -115,3 +115,6 @@ extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsi
     if(operation!=0)return 400;
     profileApi.pollSelection();const auto result=headerApi.handle(verifiedTls,headers,count,method,path,body,now,output,capacity);written=result.length;return result.status;
 }
+
+// Trusted local-auth adapter only; not an HTTP-accessible issuance route.
+namespace gaggia::target { WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }

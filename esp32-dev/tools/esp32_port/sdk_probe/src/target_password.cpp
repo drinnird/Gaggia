@@ -1,0 +1,50 @@
+// Compile-only target HMAC and credential-verification fixture. Never started
+// by setup/loop. No RF startup, HTTP endpoint, storage or actuator authority.
+#include <mbedtls/md.h>
+#include <esp_system.h>
+#include <esp_wifi.h>
+#include "../../target/HttpRequestFrame.h"
+namespace gaggia::target { WebSessions& profileWebSessionsForLocalAuth(); HeaderAuthenticatedProfileApi& profileHeadersForTransport(); }
+namespace {
+class EspHmac {
+public:
+    EspHmac(){mbedtls_md_init(&ctx_);}~EspHmac(){end();}
+    EspHmac(const EspHmac&)=delete;EspHmac& operator=(const EspHmac&)=delete;
+    bool begin(const uint8_t* key,size_t n){end();const auto* info=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);if(!info||mbedtls_md_setup(&ctx_,info,1)!=0||mbedtls_md_hmac_starts(&ctx_,key,n)!=0){end();return false;}ready_=true;return true;}
+    bool sign(const uint8_t* data,size_t n,uint8_t* out){return ready_&&mbedtls_md_hmac_reset(&ctx_)==0&&mbedtls_md_hmac_update(&ctx_,data,n)==0&&mbedtls_md_hmac_finish(&ctx_,out)==0;}
+    void end(){mbedtls_md_free(&ctx_);mbedtls_md_init(&ctx_);ready_=false;}
+private:mbedtls_md_context_t ctx_{};bool ready_=false;
+};
+// Requires an associated station and a future Wi-Fi lifecycle owner that
+// prevents RF shutdown while generating tokens. Never falls back to the
+// unqualified boot RNG or enables an ADC entropy source during operation.
+bool associatedEntropy(void*,uint8_t* out,size_t n){wifi_ap_record_t ap{};if(!out||!n||esp_wifi_sta_get_ap_info(&ap)!=ESP_OK)return false;esp_fill_random(out,n);return true;}
+using namespace gaggia::target;
+// No default password or preinstalled verifier. Same authority as profile API.
+LocalPasswordProvision<EspHmac> provision;
+OwnerLogin<EspHmac>& localOwnerLogin(){static OwnerLogin<EspHmac> instance(profileWebSessionsForLocalAuth(),{"gaggia.local","https://gaggia.local",60000000,30000000,5});return instance;}
+}
+extern "C" __attribute__((noinline)) unsigned gaggia_password_link_check(unsigned op,uint64_t now,bool tls,std::string_view authority,std::string_view origin,std::string_view password,uint32_t& ticket,gaggia::target::PasswordRecord& record,gaggia::target::PasswordImage& image,gaggia::target::WebCredentials& credentials){
+    using namespace gaggia::target;
+    auto& ownerLogin=localOwnerLogin();
+    switch(op){
+    case 0:return provision.begin(password,PasswordRecord::MinRounds,associatedEntropy,nullptr)?202:503;
+    case 1:return unsigned(provision.step(PasswordJob<EspHmac>::MaxSlice));
+    case 2:return provision.take(record)&&encodePasswordRecord(record,image)?200:503;
+    case 3:return decodePasswordRecord(image.data(),image.size(),record)&&ownerLogin.installLocal(record)?204:400;
+    case 4:{auto r=ownerLogin.start(tls,authority,origin,password,now);ticket=r.ticket;return r.status;}
+    case 5:return ownerLogin.poll(ticket,now,PasswordJob<EspHmac>::MaxSlice,associatedEntropy,nullptr,credentials);
+    case 6:return ownerLogin.cancel(ticket)?204:404;
+    case 7:ownerLogin.clear();provision.cancel();return 204;
+    default:return 400;
+    }
+}
+
+// Never invoked by setup/loop. The future connection owner must hold the
+// frame, input buffer and internal ticket and close after one response.
+extern "C" __attribute__((noinline)) unsigned gaggia_http_frame_link_check(gaggia::target::HttpRequestFrame& frame,const char* bytes,size_t n,bool verifiedTls,uint64_t now,uint32_t& ticket,char* output,size_t capacity,size_t& written){
+    using namespace gaggia::target;written=0;ticket=0;const auto r=frame.advance(bytes,n);if(r.state==FrameState::Rejected)return r.status;if(r.state==FrameState::NeedMore)return 100;
+    FramedRequest request{};if(!frame.take(request))return 400;
+    if(request.path=="/api/v1/login"){auto result=startFramedLogin(localOwnerLogin(),verifiedTls,request,now);ticket=result.ticket;return result.status;}
+    auto result=handleFramedProfile(profileHeadersForTransport(),verifiedTls,request,now,output,capacity);written=result.length;return result.status;
+}
