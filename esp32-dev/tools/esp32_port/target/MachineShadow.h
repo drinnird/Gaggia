@@ -28,7 +28,7 @@ struct MachineView {
 };
 class MachineShadow {
 public:
-    explicit MachineShadow(MachineSettings settings):s_(settings),fill_(s_.fill,s_.policy),thermal_(s_.thermal),adaptive_(s_.adaptiveRelief){
+    explicit MachineShadow(MachineSettings settings):s_(settings),fill_(s_.fill,s_.policy),thermal_(s_.thermal),adaptive_(s_.adaptiveRelief),defaultBrewTemperature_(s_.thermal.brewTemp){
         brew_.emplace(s_.policy,s_.calibration,s_.flowPeriod,s_.maxFlowInterval,s_.phaseLimits);
         if(!s_.policy.valid()||!s_.thermal.valid()||!s_.fill.valid()||!s_.recoveryUs||s_.policy.maxLease>30000||!s_.flowPeriod||!s_.maxFlowInterval||!s_.calibration.valid()||!s_.adaptiveRelief.valid(s_.thermal.brewTemp,s_.policy.maxPressure))critical(MachineFault::Configuration);
     }
@@ -196,7 +196,15 @@ public:
     size_t phase()const{return brew_->phase();}
     bool manualSelected()const{return manual_;}
     // Controller owner only; UI never writes these values directly.
-    float idleTemperature()const{return loaded_&&!manual_&&recipe_.temperatureC!=-1?recipe_.temperatureC:s_.thermal.brewTemp;}
+    float defaultBrewTemperature()const{return defaultBrewTemperature_;}
+    // Called by the controller owner before tick, using this tick's raw inputs.
+    // No change to immutable machine safety policy, selected program or other state.
+    bool applyDefaultBrewTemperature(float target,const MachineInput& in){
+        if(view_.mode!=MachineMode::Idle||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault||brew_->state()!=SessionState::Ready)return false;
+        if(!temperatureOverrideValid(target,s_.phaseLimits)||target==-1||target<=s_.policy.minTemperature||target>=s_.policy.maxTemperature||target>=s_.thermal.steamTemp||!s_.adaptiveRelief.valid(target,s_.policy.maxPressure))return false;
+        defaultBrewTemperature_=target;return true;
+    }
+    float idleTemperature()const{return loaded_&&!manual_&&recipe_.temperatureC!=-1?recipe_.temperatureC:defaultBrewTemperature_;}
     float brewTemperature()const{
         const auto i=brew_->phase();
         return loaded_&&!manual_&&i<recipe_.count&&recipe_.phases[i].temperatureC!=-1?recipe_.phases[i].temperatureC:idleTemperature();
@@ -232,6 +240,7 @@ private:
     }
     IdleRelief relief_; ShotFilter reliefFilter_{.6f,.1f}; uint64_t reliefPressureTime_=0; bool haveReliefPressure_=false;
     const MachineSettings s_; StartupFill fill_; ThermalPlan thermal_; AdaptiveRelief adaptive_; std::optional<ProfileBrew> brew_;
+    float defaultBrewTemperature_;
     Program recipe_{}; BrewCommand manualCommand_{}; MachineView view_{};control::Sample lastPressure_{}; std::optional<uint64_t> recoverSince_;
     uint64_t last_=0;bool haveTime_=false,released_=false,fillActive_=false,loaded_=false,manual_=false,savePending_=false,brewBlocked_=false,completedShot_=false,steamLocked_=false;
 };

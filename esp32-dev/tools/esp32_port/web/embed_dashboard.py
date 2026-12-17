@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import base64, hashlib, pathlib, sys
 here=pathlib.Path(__file__).resolve().parent
-html=(here/'dashboard.html').read_text();css=(here/'dashboard.css').read_text();js=(here/'profile_editor.js').read_text()+'\n'+(here/'dashboard.js').read_text()
+html=(here/'dashboard.html').read_text();css=(here/'dashboard.css').read_text();js=(here/'profile_editor.js').read_text()+'\n'+(here/'machine_settings.js').read_text()+'\n'+(here/'dashboard.js').read_text()
 assert '</script' not in js.lower() and '</style' not in css.lower()
 assert html.count('/* CSS */')==html.count('/* JS */')==1
 html=html.replace('/* CSS */',css).replace('/* JS */',js)

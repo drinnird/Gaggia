@@ -13,7 +13,7 @@ csp=re.search(r'inline constexpr char DashboardCsp\[\]="([^"]+)";',asset)[1]
 html=html.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+csp.replace("; frame-ancestors 'none'",'')+'">',1)
 MOCK=r'''() => {
 const timer=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>timer(fn,ms===1000?30:ms,...args);
-const S=window.fixture={gen:0,next:1,records:[],favorites:[0,0,0,0,0],calls:[],pending:null,ticket:0,busy:0,max:0,selectionState:'busy',lost:false};window.confirm=()=>true;
+const S=window.fixture={gen:0,next:1,records:[],favorites:[0,0,0,0,0],calls:[],pending:null,ticket:0,busy:0,max:0,selectionState:'busy',lost:false,settingRev:1,settingDeci:930,settingPending:null,settingTicket:0,settingBusy:true};window.confirm=()=>true;
 const reply=(code,body)=>new Response(code===204?null:JSON.stringify(body),{status:code,headers:{'Content-Type':'application/json'}});
 window.fetch=async(path,o)=>{const method=o.method||'GET',headers=o.headers||{};S.calls.push({path,method,body:o.body===undefined?null:typeof o.body==='string'?o.body:'[password]'});S.max=Math.max(S.max,++S.busy);try{
  await new Promise((resolve,reject)=>{if(o.signal.aborted)return reject(Error('cancelled'));o.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});timer(resolve,5)});
@@ -23,6 +23,12 @@ window.fetch=async(path,o)=>{const method=o.method||'GET',headers=o.headers||{};
  if(method!=='GET'&&headers['X-CSRF-Token']!=='b'.repeat(64))return reply(403,{});
  const a=path.split('/').slice(3);const [kind,g,id,rev]=a;
  if(kind==='logout')return reply(204,null);
+ if(kind==='settings'){
+   if(method==='GET'&&a.length===1)return reply(200,{revision:S.settingRev,brew_temperature_deci_c:S.settingDeci});
+   if(method==='PUT'&&Number(g)===S.settingRev&&!S.settingPending){S.settingPending={ticket:++S.settingTicket,deci:Number(o.body)};return reply(202,{ticket:S.settingTicket,state:'pending'})}
+   if(method==='GET'&&g==='receipt'&&S.settingPending&&Number(id)===S.settingPending.ticket){const x=S.settingPending;S.settingPending=null;if(!S.settingBusy&&x.deci!==S.settingDeci){S.settingDeci=x.deci;S.settingRev++}return reply(200,{ticket:x.ticket,state:S.settingBusy?'busy':'applied',revision:S.settingRev,brew_temperature_deci_c:S.settingDeci})}
+   return reply(409,{})
+ }
  if(kind==='community'&&g==='preview'){if(headers['Content-Type']!=='application/json')return reply(415,{});if(o.body.includes('duplicate'))return reply(400,{});return reply(200,{schema:1,executable:false,screening:'unsupported',profile_gaps:1,issues:0,phase_count:2,active_phases:1,temperature_token:'9.3e1',phases:[{type:'FLOW',skip:true,curve:'LINEAR',start_token:'0',end_token:'2.000',gaps:256,issues:8},{type:'MANUAL',skip:null,curve:null,start_token:null,end_token:null,gaps:32,issues:1}]})}
 
  if(kind==='telemetry')return reply(200,{schema:1,fresh:false});
@@ -66,5 +72,8 @@ with sync_playwright() as p:
     expect(page.locator('#saveProfile')).to_be_disabled();click('Save as new copy');ready(3);page.get_by_role('button',name='Delete',exact=True).last.click();ready(2);page.get_by_role('button',name='Delete',exact=True).last.click();ready(1)
     # An action queued and then hidden before dispatch is cancelled, not replayed.
     click('New native profile');page.get_by_label('Profile name',exact=True).fill('Hidden draft');page.get_by_label('End target (bar)',exact=True).fill('8');page.get_by_label('Phase time (ms; -1 disables, 0 is immediate)',exact=True).fill('25000');count=page.evaluate('fixture.calls.filter(x=>x.method!=="GET").length');page.evaluate("document.getElementById('saveProfile').click();Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))");expect(page.locator('#profileStatus')).to_contain_text('Unsent request cancelled');page.wait_for_timeout(100);assert page.evaluate('fixture.calls.filter(x=>x.method!=="GET").length')==count;page.evaluate("Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'))")
+    click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0');page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#settingsStatus')).to_contain_text('rejected: busy');assert page.evaluate('fixture.settingDeci')==930
+    page.evaluate('fixture.settingBusy=false');page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#settingsStatus')).to_contain_text('RAM-only');expect(page.locator('#currentDefault')).to_contain_text('94.5');assert page.evaluate('fixture.settingRev')==2
+    click('Live extraction');click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('94.5');
     assert page.evaluate('fixture.max')==1;assert not errors,errors;click('Sign out');expect(page.locator('#login')).to_be_visible();browser.close()
 print('Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. No actual target network.')

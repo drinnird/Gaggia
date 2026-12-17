@@ -5,12 +5,15 @@
 #include "../../target/ProfileCatalog.h"
 #include "../../target/MachineShadow.h"
 #include "../../target/ProfileSlotIo.h"
+#include "../../target/MachineSettingsApi.h"
 #include <LittleFS.h>
 namespace {
 using namespace gaggia::target;
 constexpr PhaseLimits limits{12,12,100,200,180000,85,98};
 ProfileLibrary bank(limits);
 ProfileSelection selection;
+BrewSettingsMailbox settingsMailbox;
+MachineSettingsApi settingsApi(settingsMailbox);
 ProfileJournal journal(limits);
 ProfileSlotIo slots("/littlefs/gaggia-a.bin","/littlefs/gaggia-b.bin");
 }
@@ -23,7 +26,7 @@ ProfileResult readProfileDetail(uint32_t generation,uint32_t id,uint32_t revisio
 ProfileResult submitRecipeSelection(uint32_t generation,uint32_t id,uint32_t revision,uint32_t& ticket){return selection.submit(bank,generation,id,revision,ticket);}
 ProfileResult submitManualSelection(float flow,float restriction,uint32_t& ticket){return selection.submitManual(flow,restriction,ticket);}
 bool takeSelectionReceipt(SelectionReceipt& receipt){return selection.take(receipt);}
-void consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);}
+void consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);settingsMailbox.consume(machine,input);}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_selection_link_check(uint32_t generation,uint32_t id,uint32_t revision,bool manual){
     uint32_t ticket=0;SelectionReceipt receipt{};CatalogPage page{};ProfileRecord detail{};
@@ -108,7 +111,7 @@ gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",9
 gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage});
 // Screening envelope from WP26 fixture, not hardware safety limits.
 gaggia::target::CommunityPreviewApi communityApi({80000,100000,12000,8000,180000,200000,100000,30000,5000});
-gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi,&monitorApi,&communityApi);
+gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi,&monitorApi,&communityApi,&settingsApi);
 gaggia::target::HeaderAuthenticatedProfileApi headerApi(authenticatedApi);
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsigned operation,uint64_t now,bool trustedWrite,gaggia::target::WebEntropy entropy,void* context,gaggia::target::WebCredentials& credentials,bool verifiedTls,const gaggia::target::WebHeader* headers,size_t count,gaggia::target::ApiMethod method,std::string_view path,std::string_view body,char* output,size_t capacity,size_t& written){
@@ -121,4 +124,4 @@ extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsi
 }
 
 // Trusted local-auth adapter only; not an HTTP-accessible issuance route.
-namespace gaggia::target { void pollProfileService(){profileApi.pollSelection();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }
+namespace gaggia::target { void pollProfileService(){profileApi.pollSelection();settingsApi.poll();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }

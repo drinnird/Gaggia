@@ -19,3 +19,5 @@ WP32 adds an explicit station owner, DHCP/link identity, reconnect backoff, sess
 WP35 extends the embedded monitor with structured native profile editing, import/export, favorites and controller receipts, preserving nonblocking one-request browser pacing. Adds a paired 30-second virtual interface-load regression; physical timing under interface load remains unqualified. See `WEB-PROFILE-EDITOR.md`.
 
 WP36 adds authenticated Gen 3 community JSON inspection in the browser, using the exact existing structural parser and compatibility gap inventory. Preview only, no native insertion, selection, or execution. See `WEB-COMMUNITY-PREVIEW.md`.
+
+WP39 adds a controller-owned, RAM-only default brew-temperature setting with a revision-checked mailbox, authenticated read/apply/receipt routes, and a browser settings view. No blocking work or storage operation in the controller path. See `docs/esp32/WP39_STATUS.md`.
