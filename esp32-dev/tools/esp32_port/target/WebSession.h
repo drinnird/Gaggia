@@ -2,7 +2,7 @@
 // Single service-owner session authority. No HTTP listener, credential verifier,
 // TLS termination, or actuator authority. Caller must verify TLS and reject
 // duplicate security headers. Policy strings must outlive this object.
-#include "ProfileApi.h"
+#include "MonitorApi.h"
 namespace gaggia::target {
 struct WebSessionPolicy {std::string_view authority{},origin{};uint64_t idleUs=0,absoluteUs=0,writeWindowUs=0;uint32_t writes=0;};
 struct WebToken {std::array<char,64> text{};std::string_view view()const{return {text.data(),text.size()};}};
@@ -74,8 +74,8 @@ private:
 };
 class AuthenticatedProfileApi {
 public:
-    AuthenticatedProfileApi(WebSessions& sessions,ProfileApi& api):sessions_(sessions),api_(api){}
-    ProfileApiReply handle(const WebRequestSecurity& sec,const ProfileApiRequest& req,uint64_t now,char* output,size_t capacity){VerifiedAccess access{};const auto status=sessions_.authorize(sec,req.method,now,access);if(status)return {status,0};return api_.handle(req,access,now,output,capacity);}
-private: WebSessions& sessions_;ProfileApi& api_;
+    AuthenticatedProfileApi(WebSessions& sessions,ProfileApi& api,const MonitorApi* monitor=nullptr):sessions_(sessions),api_(api),monitor_(monitor){}
+    ProfileApiReply handle(const WebRequestSecurity& sec,const ProfileApiRequest& req,uint64_t now,char* output,size_t capacity){VerifiedAccess access{};const auto status=sessions_.authorize(sec,req.method,now,access);if(status)return {status,0};if(monitor_&&MonitorApi::handles(req.path))return monitor_->handle(req,access,now,output,capacity);return api_.handle(req,access,now,output,capacity);}
+private: WebSessions& sessions_;ProfileApi& api_;const MonitorApi* monitor_;
 };
 }

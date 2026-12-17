@@ -51,12 +51,18 @@ struct SslEndpoint {
     void shutdown(){drop();if(client)SSL_free(client);client=nullptr;if(serverBio)BIO_free(serverBio);serverBio=nullptr;opened=false;}
     void prepare(bool host=true){assert(!server);if(client)SSL_free(client);client=nullptr;if(serverBio)BIO_free(serverBio);serverBio=nullptr;validHost=host;offered=true;}
 };
+static SharedTrace<32> monitorTrace;
+static LiveTelemetry monitorLive;
+static bool monitorSnapshot(LiveTelemetry& v){v=monitorLive;return true;}
+static bool monitorSummary(TraceSummary& s){return monitorTrace.summary(s);}
+static TraceRead monitorPage(uint64_t id,uint64_t ordinal,TracePage& p){return monitorTrace.page(id,ordinal,p);}
 static void realTls(const char* cert,const char* key){
+    monitorLive.committed=true;monitorLive.shotId=1;monitorLive.shotRunning=true;monitorLive.shotEnd=ShotEnd::Running;monitorLive.view.mode=MachineMode::Brew;monitorLive.pressure={9,0,true};monitorLive.pressureAge=500000;assert(monitorTrace.consume(0,monitorLive));
     using Ctx=std::unique_ptr<SSL_CTX,decltype(&SSL_CTX_free)>;Ctx s(SSL_CTX_new(TLS_server_method()),SSL_CTX_free),c(SSL_CTX_new(TLS_client_method()),SSL_CTX_free);assert(s&&c);
     for(auto* ctx:{s.get(),c.get()}){assert(SSL_CTX_set_min_proto_version(ctx,TLS1_2_VERSION)==1);assert(SSL_CTX_set_max_proto_version(ctx,TLS1_2_VERSION)==1);assert(SSL_CTX_set_cipher_list(ctx,"ECDHE-ECDSA-AES128-GCM-SHA256")==1);}
     assert(SSL_CTX_use_certificate_file(s.get(),cert,SSL_FILETYPE_PEM)==1);assert(SSL_CTX_use_PrivateKey_file(s.get(),key,SSL_FILETYPE_PEM)==1);assert(SSL_CTX_check_private_key(s.get())==1);assert(SSL_CTX_load_verify_locations(c.get(),cert,nullptr)==1);SSL_CTX_set_verify(c.get(),SSL_VERIFY_PEER,nullptr);
     Entropy entropy;PasswordRecord record{PasswordRecord::Version,rounds,{},{}};assert(Entropy::read(&entropy,record.salt.data(),record.salt.size()));record.digest=reference(password,record.salt,rounds);
-    WebSessions sessions(sessionPolicy);OwnerLogin<HostHmac> login(sessions,loginPolicy);assert(!login.ready());assert(login.installLocal(record)&&login.ready());const PhaseLimits limits{12,12,100,200,180000};ProfileLibrary bank(limits);ProfileSelection sel;ProfileApi api(bank,sel,limits,{100,1000000});AuthenticatedProfileApi auth(sessions,api);HeaderAuthenticatedProfileApi headers(auth);Conn connection(login,sessions,headers,{1000000,30000000,1000000},Entropy::read,&entropy);
+    WebSessions sessions(sessionPolicy);OwnerLogin<HostHmac> login(sessions,loginPolicy);assert(!login.ready());assert(login.installLocal(record)&&login.ready());const PhaseLimits limits{12,12,100,200,180000};ProfileLibrary bank(limits);ProfileSelection sel;ProfileApi api(bank,sel,limits,{100,1000000});MonitorApi monitor({monitorSnapshot,monitorSummary,monitorPage});AuthenticatedProfileApi auth(sessions,api,&monitor);HeaderAuthenticatedProfileApi headers(auth);Conn connection(login,sessions,headers,{1000000,30000000,1000000},Entropy::read,&entropy);
     SslEndpoint endpoint(s.get(),c.get());WebTransportPump<Conn,SslEndpoint> pump(connection,endpoint);HttpsLifecycle<decltype(pump),SslEndpoint> service(pump,endpoint,{1000000,1000000,10});uint64_t now=1;assert(service.start(now,true));
     auto exchange=[&](const std::string& req){now+=20;endpoint.prepare();assert(service.step(now,true));bool handshake=false,sent=false,closed=false;std::string response;
         for(unsigned i=0;i<20000;++i){++now;if(!handshake){ERR_clear_error();int r=SSL_do_handshake(endpoint.client);if(r==1){handshake=true;assert(SSL_get_verify_result(endpoint.client)==X509_V_OK);assert(std::string(SSL_get_version(endpoint.client))=="TLSv1.2");}else {if(!SslEndpoint::wait(endpoint.client,r)){std::cerr<<"client error "<<SSL_get_error(endpoint.client,r)<<" verify "<<SSL_get_verify_result(endpoint.client)<<" state "<<unsigned(service.state())<<"\n";ERR_print_errors_fp(stderr);assert(false);}}}
@@ -65,12 +71,16 @@ static void realTls(const char* cert,const char* key){
             assert(service.step(now,true));if(closed&&service.state()==HttpsState::Listening)break;
         }assert(handshake&&sent&&closed&&service.state()==HttpsState::Listening);return response;};
     auto noauth=exchange(wire("GET","/api/v1/catalog",""));assert(noauth.find("HTTP/1.1 401 ")==0);
+    auto noMonitor=exchange(wire("GET","/api/v1/telemetry",""));assert(noMonitor.find("HTTP/1.1 401 ")==0);
     auto response=exchange(wire("POST","/api/v1/login","Origin: https://gaggia.local\r\nContent-Type: application/octet-stream\r\nContent-Length: "+std::to_string(password.size())+"\r\n",password));assert(response.find("HTTP/1.1 201 ")==0);const auto body=response.substr(response.find("\r\n\r\n")+4);assert(body.size()==152);std::string token=body.substr(12,64),csrf=body.substr(86,64);assert(body=="{\"session\":\""+token+"\",\"csrf\":\""+csrf+"\"}");
     auto catalog=exchange(wire("GET","/api/v1/catalog","Authorization: Bearer "+token+"\r\n"));assert(catalog.find("HTTP/1.1 200 ")==0&&catalog.find("{\"generation\":0}")!=std::string::npos);
     std::array<char,16384> encoded{};NativeRecipe recipe{};assert(recipe.name.assign("TLS Double",10));recipe.program.count=1;recipe.program.phases[0].end=2;recipe.program.phases[0].stop.timeMs=30000;size_t length=0;assert(NativeProfileJson::encode(recipe,limits,encoded.data(),encoded.size(),length)==NativeJsonResult::Ok);
     auto created=exchange(wire("POST","/api/v1/profiles/0","Origin: https://gaggia.local\r\nAuthorization: Bearer "+token+"\r\nX-CSRF-Token: "+csrf+"\r\nContent-Type: application/json\r\nContent-Length: "+std::to_string(length)+"\r\n",{encoded.data(),length}));assert(created.find("HTTP/1.1 201 ")==0&&bank.count()==1);
-    auto logout=exchange(wire("POST","/api/v1/logout","Authorization: Bearer "+token+"\r\nOrigin: https://gaggia.local\r\nX-CSRF-Token: "+csrf+"\r\n"));assert(logout.find("HTTP/1.1 204 ")==0);assert(service.stats().completed==5);
+    auto live=exchange(wire("GET","/api/v1/telemetry","Authorization: Bearer "+token+"\r\n"));assert(live.find("HTTP/1.1 200 ")==0&&live.find("\"pressure_bar\":9.000")!=std::string::npos);
+    auto summary=exchange(wire("GET","/api/v1/shot","Authorization: Bearer "+token+"\r\n"));assert(summary.find("HTTP/1.1 200 ")==0&&summary.find("\"count\":1")!=std::string::npos);
+    auto page=exchange(wire("GET","/api/v1/shot/1/0","Authorization: Bearer "+token+"\r\n"));assert(page.find("HTTP/1.1 200 ")==0&&page.find("\"next_ordinal\":\"1\"")!=std::string::npos&&page.find("\"pressure_bar\":9.000")!=std::string::npos);
+    auto logout=exchange(wire("POST","/api/v1/logout","Authorization: Bearer "+token+"\r\nOrigin: https://gaggia.local\r\nX-CSRF-Token: "+csrf+"\r\n"));assert(logout.find("HTTP/1.1 204 ")==0);assert(service.stats().completed==9);
     now+=20;endpoint.prepare(false);assert(service.step(now,true));bool rejected=false;for(unsigned i=0;i<1000;++i){ERR_clear_error();int r=SSL_do_handshake(endpoint.client);if(r!=1&&!SslEndpoint::wait(endpoint.client,r)){assert(SSL_get_verify_result(endpoint.client)==X509_V_ERR_HOSTNAME_MISMATCH);rejected=true;break;}assert(r!=1);assert(service.step(++now,true));}assert(rejected);service.stop();assert(!endpoint.server);
-    std::cout<<"5 real OpenSSL TLS 1.2 exchanges over bounded memory BIOs (unauthorized read, login, authenticated catalog, profile creation, logout), close_notify and wrong hostname rejection passed.\n";
+    std::cout<<"9 real OpenSSL TLS 1.2 exchanges over bounded memory BIOs (unauthorized catalog and telemetry, login, authenticated catalog, profile creation, live telemetry, shot summary, trace page, logout), close_notify and wrong hostname rejection passed.\n";
 }
 int main(int argc,char** argv){assert(argc==3);lifecycleTests();realTls(argv[1],argv[2]);}

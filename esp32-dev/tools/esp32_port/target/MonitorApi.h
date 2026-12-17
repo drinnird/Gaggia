@@ -1,0 +1,87 @@
+#pragma once
+// Read-only monitoring. Neither source has a machine-command or storage path.
+// The trace is written by the display/recording service, not the controller.
+// A separate web service may take a bounded copy. No waiting or formatting
+// under the lock; on contention the recorder skips, and the reader may retry.
+#include "ProfileApi.h"
+#include "TelemetryJson.h"
+#include <atomic>
+namespace gaggia::target {
+constexpr size_t TracePageCapacity=16;
+struct TracePage {TraceSummary summary{};uint64_t first=0;size_t count=0;std::array<TracePoint,TracePageCapacity> points{};};
+enum class TraceRead:uint8_t {Ok,Busy,Missing,Conflict};
+template<size_t Capacity> class SharedTrace {
+    static_assert(std::atomic<uint32_t>::is_always_lock_free,"Require lock-free service try-lock");
+    struct Guard {
+        std::atomic<uint32_t>& flag;bool acquired;
+        explicit Guard(std::atomic<uint32_t>& f):flag(f),acquired(f.exchange(1,std::memory_order_acquire)==0){}
+        ~Guard(){if(acquired)flag.store(0,std::memory_order_release);}
+        Guard(const Guard&)=delete;Guard& operator=(const Guard&)=delete;
+    };
+public:
+    bool consume(uint64_t now,const LiveTelemetry& value){Guard g(flag_);if(!g.acquired)return false;trace_.consume(now,value);return true;}
+    bool summary(TraceSummary& out){Guard g(flag_);if(!g.acquired)return false;out=trace_.summary();return true;}
+    TraceRead page(uint64_t id,uint64_t ordinal,TracePage& out){
+        Guard g(flag_);if(!g.acquired)return TraceRead::Busy;
+        const auto s=trace_.summary();if(!id||!s.id)return TraceRead::Missing;
+        if(id!=s.id||ordinal<s.discarded||ordinal-s.discarded>s.count||s.discarded>UINT64_MAX-s.count)return TraceRead::Conflict;
+        TracePage copy{};copy.summary=s;copy.first=ordinal;copy.count=std::min<size_t>(TracePageCapacity,s.count-size_t(ordinal-s.discarded));
+        for(size_t i=0;i<copy.count;++i)if(!trace_.pointByOrdinal(id,ordinal+i,copy.points[i]))return TraceRead::Conflict;
+        out=copy;return TraceRead::Ok;
+    }
+private:
+    std::atomic<uint32_t> flag_{0};ShotTrace<Capacity> trace_;
+};
+struct MonitorSources {
+    bool (*live)(LiveTelemetry&)=nullptr;
+    bool (*summary)(TraceSummary&)=nullptr;
+    TraceRead (*page)(uint64_t,uint64_t,TracePage&)=nullptr;
+};
+class MonitorApi {
+public:
+    explicit MonitorApi(MonitorSources sources):sources_(sources){}
+    static bool handles(std::string_view path){return path=="/api/v1/telemetry"||path=="/api/v1/shot"||path.substr(0,13)=="/api/v1/shot/";}
+    ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* out,size_t cap)const{
+        if(!access.authenticated)return {401,0};
+        if(!access.read)return {403,0};
+        if(req.path.size()>ProfileApi::MaxPath)return {414,0};
+        if(!handles(req.path))return {404,0};
+        if(req.method!=ApiMethod::Get)return {405,0};
+        if(!req.body.empty())return {400,0};
+        if(!out||!cap)return {507,0};
+        out[0]=0;
+        if(req.path=="/api/v1/telemetry"){
+            LiveTelemetry v{};const bool have=sources_.live&&sources_.live(v);
+            return telemetryJson(now,have?&v:nullptr,out,cap)?ProfileApiReply{200,std::strlen(out)}:ProfileApiReply{507,0};
+        }
+        if(req.path=="/api/v1/shot"){
+            TraceSummary s{};if(!sources_.summary||!sources_.summary(s))return {503,0};
+            return traceSummaryJson(now,s,out,cap)?ProfileApiReply{200,std::strlen(out)}:ProfileApiReply{507,0};
+        }
+        auto cursor=req.path.substr(13);auto slash=cursor.find('/');uint64_t id=0,ordinal=0;
+        if(slash==std::string_view::npos||!number(cursor.substr(0,slash),id)||!id||!number(cursor.substr(slash+1),ordinal))return {404,0};
+        TracePage page{};if(!sources_.page)return {503,0};
+        switch(sources_.page(id,ordinal,page)){case TraceRead::Busy:return {503,0};case TraceRead::Missing:return {404,0};case TraceRead::Conflict:return {409,0};case TraceRead::Ok:break;}
+        if(page.summary.id!=id||page.first!=ordinal||page.count>TracePageCapacity||ordinal>UINT64_MAX-page.count||page.summary.discarded>UINT64_MAX-page.summary.count||ordinal<page.summary.discarded||ordinal-page.summary.discarded>page.summary.count||page.count>page.summary.count-size_t(ordinal-page.summary.discarded))return {500,0};
+        return pageJson(page,out,cap)?ProfileApiReply{200,std::strlen(out)}:ProfileApiReply{507,0};
+    }
+private:
+    static bool number(std::string_view s,uint64_t& result){result=0;if(s.empty()||s.size()>20||(s.size()>1&&s.front()=='0'))return false;for(char c:s){if(c<'0'||c>'9'||result>(UINT64_MAX-unsigned(c-'0'))/10)return false;result=result*10+unsigned(c-'0');}return true;}
+    struct Writer {
+        char* out;size_t cap,pos=0;bool ok=true;
+        template<class... A> void add(const char* format,A... args){if(!ok)return;const int n=std::snprintf(out+pos,cap-pos,format,args...);if(n<0||size_t(n)>=cap-pos){ok=false;out[0]=0;return;}pos+=size_t(n);}
+    };
+    static unsigned long long u(uint64_t v){return static_cast<unsigned long long>(v);}
+    static bool pageJson(const TracePage& p,char* out,size_t cap){
+        Writer w{out,cap};w.add("{\"schema\":1,\"shot_id\":\"%llu\",\"first_ordinal\":\"%llu\",\"next_ordinal\":\"%llu\",\"available_end\":\"%llu\",\"points\":[",u(p.summary.id),u(p.first),u(p.first+p.count),u(p.summary.discarded+p.summary.count));
+        for(size_t i=0;i<p.count;++i){const auto& s=p.points[i];char pressure[24],temp[24],flow[24],weight[24],water[24],pump[24],phase[8]="null";
+            jsonNumber(pressure,s.flags&TracePressure,s.pressure);jsonNumber(temp,s.flags&TraceTemp,s.temp);
+            const bool e=s.flags&TraceEstimate;jsonNumber(flow,e&&s.flow>=0,s.flow);jsonNumber(weight,e,s.weight);jsonNumber(water,e&&s.water>=0,s.water);
+            jsonNumber(pump,(s.flags&TraceDemand)&&s.pump<=100,float(s.pump));if(s.phase!=255)std::snprintf(phase,sizeof phase,"%u",unsigned(s.phase));
+            w.add("%s{\"elapsed_us\":%llu,\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"phase_index\":%s,\"gap_before\":%s}",i?",":"",u(s.elapsedUs),pressure,temp,flow,weight,water,pump,phase,(s.flags&TraceGap)?"true":"false");
+        }
+        w.add("]}");return w.ok;
+    }
+    const MonitorSources sources_;
+};
+}

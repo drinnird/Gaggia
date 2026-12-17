@@ -108,7 +108,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
 }
 
 #include "../../target/LiveDisplay.h"
-#include "../../target/TelemetryJson.h"
+#include "../../target/MonitorApi.h"
 // Compile-only UART TX adapter. UART FIFO writes are nonblocking; never call
 // this on the machine control task. No HMI command can authorize an actuator.
 namespace gaggia::target {
@@ -116,7 +116,7 @@ bool peekTelemetry(LiveTelemetry&);
 class DisplayStep {
 public:
     bool begin(){ready_=rx_.begin();return ready_;}
-    unsigned poll(ShotTrace<768>* trace=nullptr){
+    unsigned poll(SharedTrace<768>* trace=nullptr){
         LiveTelemetry view{};const bool have=peekTelemetry(view);
         const auto now=static_cast<uint64_t>(esp_timer_get_time());
         if(have&&trace)trace->consume(now,view);
@@ -142,22 +142,23 @@ namespace gaggia::target {
 static AcquisitionSteps ownedAcquisition;
 static DisplayStep ownedDisplay;
 // Single service-task owner, independent of UART initialization success.
-static ShotTrace<768> latestShot;
+static SharedTrace<768> latestShot;
 bool beginPressureTask(){return ownedAcquisition.beginPressure();}
 bool pressureTaskStep(){return ownedAcquisition.pressureStep();}
 bool beginTemperatureTask(){return ownedAcquisition.beginTemperature();}
 bool temperatureTaskStep(){return ownedAcquisition.temperatureStep();}
 bool beginDisplayTask(){ownedDisplay.begin();return true;}
 void displayTaskStep(){ownedDisplay.poll(&latestShot);}
-// These are service-owner-only accessors, NOT concurrent or HTTP APIs.
-TraceSummary shotTraceSummary(){return latestShot.summary();}
-bool shotTraceRow(uint64_t id,uint64_t ordinal,char* out,size_t cap){TracePoint p{};if(out&&cap)out[0]=0;return latestShot.pointByOrdinal(id,ordinal,p)&&traceCsv(p,out,cap);}
+// Service readers take only bounded copies; never wait on the controller.
+bool readShotSummary(TraceSummary& out){return latestShot.summary(out);}
+TraceRead readShotPage(uint64_t id,uint64_t ordinal,TracePage& out){return latestShot.page(id,ordinal,out);}
 }
 
 // Compile-only data-export anchor, never invoked by the probe.
 extern "C" __attribute__((noinline)) unsigned gaggia_trace_link_check(){
     using namespace gaggia::target;
-    char row[512]{};const auto s=shotTraceSummary();LiveTelemetry live{};
+    char row[512]{};TraceSummary s{};const bool summary=readShotSummary(s);TracePage page{};LiveTelemetry live{};
     const bool have=peekTelemetry(live);const auto now=static_cast<uint64_t>(esp_timer_get_time());
-    return unsigned(s.count)+unsigned(shotTraceRow(s.id,s.discarded,row,sizeof row))+unsigned(traceSummaryJson(now,s,row,sizeof row))+unsigned(telemetryJson(now,have?&live:nullptr,row,sizeof row));
+    const bool point=summary&&readShotPage(s.id,s.discarded,page)==TraceRead::Ok&&page.count;
+    return unsigned(s.count)+unsigned(point&&traceCsv(page.points[0],row,sizeof row))+unsigned(summary&&traceSummaryJson(now,s,row,sizeof row))+unsigned(telemetryJson(now,have?&live:nullptr,row,sizeof row));
 }

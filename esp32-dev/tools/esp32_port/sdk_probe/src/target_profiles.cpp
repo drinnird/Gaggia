@@ -102,9 +102,11 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(cons
 // never calls this anchor. The external adapter must supply trusted TLS and
 // verified credential issuance, never a request-controlled boolean.
 #include "../../target/WebHeaders.h"
+namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummary(TraceSummary&);TraceRead readShotPage(uint64_t,uint64_t,TracePage&);}
 namespace {
 gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
-gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi);
+gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage});
+gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi,&monitorApi);
 gaggia::target::HeaderAuthenticatedProfileApi headerApi(authenticatedApi);
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsigned operation,uint64_t now,bool trustedWrite,gaggia::target::WebEntropy entropy,void* context,gaggia::target::WebCredentials& credentials,bool verifiedTls,const gaggia::target::WebHeader* headers,size_t count,gaggia::target::ApiMethod method,std::string_view path,std::string_view body,char* output,size_t capacity,size_t& written){

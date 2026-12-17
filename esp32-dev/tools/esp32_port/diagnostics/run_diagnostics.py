@@ -58,13 +58,13 @@ class Diagnostic:
         self.steps.append(dict(name=name,status='PASS' if ok else 'FAIL',detail=detail))
     def finish(self, target):
         bad = any(s['status'] not in ('PASS','SKIPPED') for s in self.steps)
-        required = {'environment_python','environment_gcc','environment_git','source_integrity','host_regressions','legacy_behavior_regressions','machine_integration','runtime_display_regressions','adaptive_pressure_regressions','timing_placement_regressions','task_launch_regressions','live_display_regressions','shot_trace_regressions','profile_library_regressions','profile_journal_regressions','profile_selection_regressions','native_json_regressions','gen3_wire_preview_regressions','compat_editor_regressions','profile_api_regressions','web_session_regressions','web_password_regressions','web_connection_regressions','https_lifecycle_regressions','station_owner_regressions','scenario_compile','scenario_run'}
+        required = {'environment_python','environment_gcc','environment_git','source_integrity','host_regressions','legacy_behavior_regressions','machine_integration','runtime_display_regressions','adaptive_pressure_regressions','timing_placement_regressions','task_launch_regressions','live_display_regressions','shot_trace_regressions','profile_library_regressions','profile_journal_regressions','profile_selection_regressions','native_json_regressions','gen3_wire_preview_regressions','compat_editor_regressions','profile_api_regressions','web_session_regressions','web_password_regressions','web_connection_regressions','https_lifecycle_regressions','station_owner_regressions','monitor_api_regressions','partition_budget_regressions','scenario_compile','scenario_run'}
         if target:
-            required |= {'sdk_venv','sdk_install','sdk_version','sdk_compile','sdk_packages','sdk_outputs','sdk_python_packages','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory'}
+            required |= {'sdk_venv','sdk_install','sdk_version','sdk_compile','sdk_packages','sdk_outputs','sdk_python_packages','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory','sdk_partition_budget'}
         passed = {s['name'] for s in self.steps if s['status']=='PASS'}
         ok = not bad and required <= passed
         overall = 'PASS' if ok else 'FAIL'
-        report = {'format_version':1,'suite':'Gaggia WP32 automated diagnostics + mandatory legacy behavioral, machine, runtime and adaptive pressure gates','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session, worker, flow, brew, profile, thermal, integrated machine, pressure relief, runtime, popup, adaptive pressure and task launch and read-only live display and shot trace and native profile library and profile journal and selection and native JSON interchange and Gen3 wire preview, compatibility inventory, native editor, profile API and authenticated web session and owner password, HTTP framing and established TLS connection and station-bound HTTPS admission and station ownership shadow candidates' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
+        report = {'format_version':1,'suite':'Gaggia WP33 automated diagnostics + mandatory legacy behavioral, machine, runtime and adaptive pressure gates','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session, worker, flow, brew, profile, thermal, integrated machine, pressure relief, runtime, popup, adaptive pressure and task launch and read-only live display and shot trace and native profile library and profile journal and selection and native JSON interchange and Gen3 wire preview, compatibility inventory, native editor, profile API and authenticated web session and owner password, HTTP framing and established TLS connection and station-bound HTTPS admission and station ownership, authenticated read-only monitor and candidate partition budget' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
         (self.out/'results.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
         lines = ['# Gaggia automated diagnostics',f'Overall: **{overall}**',f'Scope: {report["scope"]}', '', 'No physical machine testing, actual firmware execution, release or deployment was performed.', 'Legacy defect reproduction messages are expected within a passing host suite; candidate repairs are tested in disposable copies.', '', '| Stage | Status | Details |','|---|---|---|']
         for s in self.steps:
@@ -145,6 +145,9 @@ def main():
         else: d.skip('https_lifecycle_regressions','Baseline mismatch')
         if ok: d.run('station_owner_regressions',[sys.executable,'-u','-B',PORT/'run_wp32_station.py'],PORT,120)
         else: d.skip('station_owner_regressions','Baseline mismatch')
+        if ok: d.run('monitor_api_regressions',[sys.executable,'-u','-B',PORT/'run_wp33_monitor.py'],PORT,180)
+        else: d.skip('monitor_api_regressions','Baseline mismatch')
+        d.run('partition_budget_regressions',[sys.executable,'-u','-B',HERE/'test_partition_budget.py'],HERE,60)
         with tempfile.TemporaryDirectory(prefix='gaggia-diagnostics-') as tmp:
             tmp=Path(tmp); exe=tmp/'scenarios'
             built=d.run('scenario_compile',['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',HERE/'test_scenarios.cpp','-o',exe],HERE,120)
@@ -181,14 +184,16 @@ def main():
                         present={line.split()[-1] for line in (out/'sdk_link_symbols.txt').read_text().splitlines() if line.split()} if sym_ok else set()
                         missing=anchors-present
                         d.record('sdk_link_anchor',sym_ok and not missing,'Missing: '+', '.join(sorted(missing)) if missing else 'All thirty target entry points retained in ELF; never executed')
+                        d.run('sdk_partition_budget',[sys.executable,'-B',HERE/'inspect_partition_budget.py','--csv',probe/'partitions_gaggia_4mb.csv','--partitions',elf.with_name('partitions.bin'),'--firmware',elf.with_name('firmware.bin'),'--compile-log',out/'sdk_compile.txt','--elf',elf,'--nm',nm,'--out',out/'sdk-partition-budget.json'],HERE,90,env)
                         objdump=nm.with_name('xtensa-esp32-elf-objdump')
                         d.run('sdk_isr_inventory',[sys.executable,'-B',HERE/'inspect_isr_elf.py',objdump,elf,'--require-project-iram','--evidence-dir',out],HERE,120,env)
                     else:
+                        d.skip('sdk_partition_budget','No successful target build')
                         d.skip('sdk_isr_inventory','No successful target build')
                         d.skip('sdk_link_symbols','No successful target build')
                         d.skip('sdk_link_anchor','No successful target build')
                 else:
-                    for n in ('sdk_version','sdk_python_packages','sdk_compile','sdk_packages','sdk_outputs','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory'): d.skip(n,'PlatformIO setup failed')
+                    for n in ('sdk_version','sdk_python_packages','sdk_compile','sdk_packages','sdk_outputs','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory','sdk_partition_budget'): d.skip(n,'PlatformIO setup failed')
             else:
                 d.skip('sdk_compile','Host-only mode requested; no SDK installed')
     except Exception:

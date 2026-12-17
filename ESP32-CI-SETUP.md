@@ -56,3 +56,5 @@ WP16 extends the mandatory adaptive_pressure_regressions and machine_integration
 WP17 adds the required `timing_placement_regressions` stage and makes the existing ELF inventory reject flash-resident project ISR roots or directly resolved project callees. It does not certify indirect calls, data placement or cache-off operation. Interrupt registrations remain non-IRAM; no physical output is enabled.
 
 WP27 adds the transport-neutral native profile API and mandatory `profile_api_regressions`. The target probe retains 23 anchors; no network listener or credentials are installed. See `esp32-dev/PROFILE-API.md`.
+
+WP33 adds `monitor_api_regressions`, `partition_budget_regressions`, and `sdk_partition_budget`. The isolated SDK probe uses a candidate 4 MiB dual-slot layout; the target check validates the generated partition binary and reports actual image headroom and size-bearing ELF symbols. This changes no production STM32 settings and must not be flashed. See `esp32-dev/WEB-MONITOR.md`.
