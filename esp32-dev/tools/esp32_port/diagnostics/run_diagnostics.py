@@ -152,7 +152,7 @@ def main():
                         missing=anchors-present
                         d.record('sdk_link_anchor',sym_ok and not missing,'Missing: '+', '.join(sorted(missing)) if missing else 'All thirteen target entry points retained in ELF; never executed')
                         objdump=nm.with_name('xtensa-esp32-elf-objdump')
-                        d.run('sdk_isr_inventory',[sys.executable,'-B',HERE/'inspect_isr_elf.py',objdump,elf,'--require-project-iram'],HERE,120,env)
+                        d.run('sdk_isr_inventory',[sys.executable,'-B',HERE/'inspect_isr_elf.py',objdump,elf,'--require-project-iram','--evidence-dir',out],HERE,120,env)
                     else:
                         d.skip('sdk_isr_inventory','No successful target build')
                         d.skip('sdk_link_symbols','No successful target build')
