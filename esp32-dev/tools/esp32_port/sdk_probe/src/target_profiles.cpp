@@ -73,3 +73,19 @@ extern "C" __attribute__((noinline)) unsigned gaggia_native_json_link_check(cons
     if(insert)return unsigned(insertNativeRecipe(bank,expected,recipe,newId));
     return unsigned(written);
 }
+// Native editor endpoint candidate. Transport/authentication is not present.
+// No remote start, selection, GPIO, or flash-write authority in this API.
+#include "../../target/ProfileEditor.h"
+extern "C" __attribute__((noinline)) unsigned gaggia_profile_editor_link_check(unsigned operation,uint32_t generation,uint32_t id,uint32_t revision,size_t slot,const char* input,size_t length,char* output,size_t capacity,size_t& written,gaggia::target::EditReceipt& receipt){
+    using namespace gaggia::target;
+    ProfileEditor editor(bank,limits);written=0;
+    switch(operation){
+    case 0:receipt=editor.create(generation,input,length);break;
+    case 1:receipt=editor.replace(generation,id,revision,input,length);break;
+    case 2:receipt=editor.erase(generation,id,revision);break;
+    case 3:receipt=editor.favorite(generation,slot,id);break;
+    case 4:receipt=editor.exportRecipe(generation,id,revision,output,capacity,written);break;
+    default:receipt={EditStatus::Invalid,bank.generation(),0,0};break;
+    }
+    return unsigned(receipt.status);
+}

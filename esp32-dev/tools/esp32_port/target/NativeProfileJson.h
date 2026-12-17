@@ -55,6 +55,7 @@ public:
     }
 private:
     friend class Gen3ProfilePreview;
+    friend class Gen3Compatibility;
     struct Reader{
         const char* p;size_t n,pos=0;
         void ws(){while(pos<n&&(p[pos]==' '||p[pos]=='\t'||p[pos]=='\r'||p[pos]=='\n'))++pos;}
