@@ -9,6 +9,8 @@
 #include <string_view>
 #include "../../target/StationOwner.h"
 #include "../../target/LocalDiscovery.h"
+#include "../../target/LocalEnrollment.h"
+namespace gaggia::target {bool enrollmentBeginKdf(std::string_view);PasswordWork enrollmentStepKdf();bool enrollmentInstallKdf();void enrollmentClearLogin();}
 extern "C" unsigned gaggia_https_listener_link_check(unsigned,uint64_t,bool,const uint8_t*,size_t,const uint8_t*,size_t);
 namespace {
 using namespace gaggia::target;
@@ -17,6 +19,7 @@ using namespace gaggia::target;
 class EspStation {
 public:
     bool prepared()const{return prepared_;}
+    bool available()const{return !prepared_&&!radioOwned_&&!wifiHandler_&&!ipHandler_&&WiFi.getMode()==WIFI_OFF;}
     bool prepare(std::string_view ssid,std::string_view password){
         if(prepared_||radioOwned_||wifiHandler_||ipHandler_||ssid.empty()||ssid.size()>32||password.size()<8||password.size()>63)return false;
         if(ssid.find('\0')!=std::string_view::npos||password.find('\0')!=std::string_view::npos)return false;
@@ -88,4 +91,51 @@ extern "C" __attribute__((noinline)) unsigned gaggia_station_owner_link_check(un
     if(op==4)return service.advertised()?1:0;
     if(op==5)return service.discoveryFailures();
     return 0;
+}
+
+// All operations must run in the same future service owner, never in an
+// ISR, control/sensor task, HTTP handler or automatic boot path.
+namespace {
+struct EspEnrollmentBackend {
+    bool acquire(){
+        if(acquired||owner.state()!=StationState::Disabled||!radio.available()||!gaggia_https_listener_link_check(5,0,false,nullptr,0,nullptr,0))return false;
+        acquired=true;enrollmentClearLogin();return true;
+    }
+    bool configureTls(const uint8_t* cert,size_t n,const uint8_t* key,size_t k){
+        tlsOwned=gaggia_https_listener_link_check(0,0,true,cert,n,key,k)!=0;return tlsOwned;
+    }
+    bool startRadio(uint64_t now,std::string_view ssid,std::string_view pass){
+        // Even a partially failed prepare can require another teardown attempt.
+        // EspStation::shutdown only releases resources it actually acquired.
+        radioOwned=true;
+        if(!radio.prepare(ssid,pass))return false;
+        return owner.start(now);
+    }
+    bool networkStep(uint64_t now,bool serviceAllowed){return owner.step(now,true,serviceAllowed);}
+    StationLink link()const{return owner.state()==StationState::Online?radio.link():StationLink{};}
+    bool beginKdf(std::string_view pass){return enrollmentBeginKdf(pass);}
+    PasswordWork stepKdf(){return enrollmentStepKdf();}
+    bool installKdf(){return enrollmentInstallKdf();}
+    void release(){
+        if(!acquired)return;
+        if(radioOwned){owner.stop();radioOwned=false;}
+        if(tlsOwned){(void)gaggia_https_listener_link_check(3,0,false,nullptr,0,nullptr,0);tlsOwned=false;}
+        enrollmentClearLogin();acquired=false;
+    }
+    bool acquired=false,tlsOwned=false,radioOwned=false;
+};
+EspEnrollmentBackend enrollmentBackend;
+LocalEnrollment<EspEnrollmentBackend> enrollment{enrollmentBackend,{60000000,180000000}};
+}
+// Compile-only local enrollment entry point. Existing raw fixture anchors
+// are alternatives for compile inspection, not concurrent runtime owners.
+extern "C" __attribute__((noinline)) unsigned gaggia_local_enrollment_link_check(unsigned op,uint64_t now,bool trustedLocal,bool allowNetwork,bool allowService,const gaggia::target::EnrollmentInput& input){
+    switch(op){
+    case 0:return enrollment.start(now,trustedLocal,allowNetwork,input)?1:0;
+    case 1:return enrollment.step(now,trustedLocal,allowNetwork,allowService)?1:0;
+    case 2:enrollment.stop();return 1;
+    case 3:return unsigned(enrollment.state());
+    case 4:return unsigned(enrollment.failure());
+    default:return 0;
+    }
 }

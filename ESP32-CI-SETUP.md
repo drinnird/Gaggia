@@ -65,3 +65,5 @@ The mandatory `dashboard_regressions` stage uses the GitHub runner's Node.js and
 WP35 is cumulative over WP34. The mandatory `browser_profile_regressions` stage adds Node.js native editor validation; the existing API and HTTPS tests expand virtual extraction-isolation and real host TLS coverage. Expected 43 diagnostic stages and 30 linked target anchors. The optional local Chromium DOM fixture is documented in `esp32-dev/WEB-PROFILE-EDITOR.md`; no manual test or physical deployment is required.
 
 WP36 adds mandatory `community_preview_regressions`, extends the real host TLS suite and the paired virtual machine-output workload. Expected target run: 44 required stages, 30 linked entry points. No new target entry point or physical startup is required; the existing authenticated path retains the preview implementation.
+
+WP37 adds mandatory `local_enrollment_regressions` and `gaggia_local_enrollment_link_check`. Expected target diagnostics: 45 stages and 31 retained entry points. The local commissioning coordinator is inert in the SDK probe. No network startup or physical deployment is authorized by compilation. See `esp32-dev/LOCAL-ENROLLMENT.md`.

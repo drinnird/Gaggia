@@ -24,6 +24,13 @@ using namespace gaggia::target;
 LocalPasswordProvision<EspHmac> provision;
 OwnerLogin<EspHmac>& localOwnerLogin(){static OwnerLogin<EspHmac> instance(profileWebSessionsForLocalAuth(),{"gaggia.local","https://gaggia.local",60000000,30000000,5});return instance;}
 }
+// Trusted local single-owner enrollment bridge. Not a web API.
+namespace gaggia::target {
+bool enrollmentBeginKdf(std::string_view password){return provision.begin(password,PasswordRecord::MinRounds,associatedEntropy,nullptr);}
+PasswordWork enrollmentStepKdf(){return provision.step(PasswordJob<EspHmac>::MaxSlice);}
+bool enrollmentInstallKdf(){PasswordRecord record{};const bool ok=provision.take(record)&&localOwnerLogin().installLocal(record)&&localOwnerLogin().ready();wipePasswordBytes(record.digest);wipePasswordBytes(record.salt);return ok;}
+void enrollmentClearLogin(){provision.cancel();localOwnerLogin().clear();}
+}
 extern "C" __attribute__((noinline)) unsigned gaggia_password_link_check(unsigned op,uint64_t now,bool tls,std::string_view authority,std::string_view origin,std::string_view password,uint32_t& ticket,gaggia::target::PasswordRecord& record,gaggia::target::PasswordImage& image,gaggia::target::WebCredentials& credentials){
     using namespace gaggia::target;
     auto& ownerLogin=localOwnerLogin();
@@ -100,6 +107,7 @@ struct EspHttpsFixture {
 // provides local DER credentials and explicit link permission. No RF startup.
 extern "C" __attribute__((noinline)) unsigned gaggia_https_listener_link_check(unsigned op,uint64_t now,bool permitted,const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen){
     static EspHttpsFixture* fixture=nullptr;
+    if(op==5)return fixture==nullptr; // exclusive local enrollment admission
     if(op==0){if(fixture||!permitted)return 0;auto* f=new(std::nothrow) EspHttpsFixture;if(!f)return 0;if(!f->endpoint.configure(cert,certLen,key,keyLen)){delete f;return 0;}fixture=f;return 1;}
     if(!fixture)return 0;
     if(op==1)return fixture->service.start(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());
