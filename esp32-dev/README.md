@@ -1,9 +1,11 @@
-# Gaggia ESP32 - WP20 cumulative development overlay
+# Gaggia ESP32 - WP21 cumulative development overlay
 
 **Not deployable machine firmware.** Retains all prior development candidates and mandatory legacy behavioral regression gates. No changes to legacy source or the STM32 production workflow. The ESP32 probe remains inert: task launch, timer, GPIO input, sensor and display functions are linked but never called. No physical actuator GPIO access. No imported profile can energize a machine.
 
-Extract over the existing `esp32-development` branch, commit and push, then upload the resulting GitHub diagnostic ZIP. See `../ESP32-CI-SETUP.md` for setup. No manual software tests or physical deployment needed. For Linux host-only tests, run `python3 tools/esp32_port/diagnostics/run_diagnostics.py --source /path/to/Gaggia-build-5-1 --out /tmp/gaggia-wp20-report` from this directory.
+Extract over the existing `esp32-development` branch, commit and push, then upload the resulting GitHub diagnostic ZIP. See `../ESP32-CI-SETUP.md` for setup. No manual software tests or physical deployment needed. For Linux host-only tests, run `python3 tools/esp32_port/diagnostics/run_diagnostics.py --source /path/to/Gaggia-build-5-1 --out /tmp/gaggia-wp21-report` from this directory.
 
 WP19 adds immutable timestamped read-only telemetry and a serialized nonblocking Nextion writer. The existing popup behavior is retained. Standard page reports select telemetry fields only; no inbound HMI action changes control. Full legacy HMI compatibility, real task timing, actuator qualification and Wi-Fi/web functionality are pending. Physical scales remain disabled; displayed shot weight is an estimate. See `docs/esp32/WP19_STATUS.md` for limitations and test scope.
 
 WP20 adds volatile bounded shot history, termination metadata, cursor-checked CSV rows and read-only JSON data encoders for future graphs. No server or physical actuation. See `docs/esp32/WP20_STATUS.md`.
+
+WP21 adds a native recipe library with revision-checked edits, favorite mapping, validated binary images and simulated two-slot recovery. No real flash writes, HMI editor or executable community import. See `docs/esp32/WP21_STATUS.md`.
