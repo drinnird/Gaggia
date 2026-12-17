@@ -106,6 +106,11 @@ public:
         scratch.limits_=limits_;if(!scratch.decode(in,n))return false;
         *this=scratch;return true;
     }
+    // Destructive validation on a dedicated scratch bank, never on live data.
+    bool inspectImage(const uint8_t* in,size_t n,uint32_t& generation){
+        if(!decode(in,n))return false;
+        generation=generation_;return true;
+    }
     enum class Recovery {None,First,Second,Conflict};
     // Boot-only A/B image selection. Actual flash I/O is not installed.
     Recovery recover(const uint8_t* a,size_t na,const uint8_t* b,size_t nb,ProfileLibrary& scratch){
