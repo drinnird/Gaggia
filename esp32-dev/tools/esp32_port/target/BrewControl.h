@@ -65,6 +65,7 @@ public:
     uint64_t maxPlanningUs()const{return policy_.maxControlGap;}
     SessionState state()const{return session_.state();}
     ShotEstimate estimate()const{return estimate_.estimate();}
+    control::Grant grant()const{return session_.grant();}
     control::Demand demand(uint64_t now)const{return session_.demandAt(now);}
 private:
     SessionCoordinator session_;const control::Policy policy_;PumpRegulation pump_;ShotEstimator estimate_;control::Periodic schedule_;uint64_t period_;float stopWeight_=0;control::Sample lastPressure_{};bool active_=false,pressureHeld_=false;

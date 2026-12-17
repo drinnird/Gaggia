@@ -10,3 +10,6 @@ with tempfile.TemporaryDirectory(prefix='gaggia-wp12-behavior-') as t:
     exe=t/'behavior'
     subprocess.run(['g++','-std=gnu++17','-O1','-g','-fno-fast-math','-fsanitize=address,undefined,float-cast-overflow','-fno-sanitize-recover=all','-no-pie','-I',str(HERE/'host/shims'),'-I',str(work/'src'),'-I',str(work/'src/peripherals'),'-I',str(work/'lib/Common'),str(HERE/'host/test_legacy_behavior.cpp'),str(work/'src/peripherals/pump.cpp'),str(work/'lib/Common/profiling_phases.cpp'),str(work/'lib/Common/utils.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True,timeout=120)
+    thermal=t/'thermal'
+    subprocess.run(['g++','-std=gnu++17','-O1','-g','-fno-fast-math','-fsanitize=address,undefined,float-cast-overflow','-fno-sanitize-recover=all','-no-pie','-DSINGLE_BOARD','-include',str(HERE/'host/thermal_gpio_shim.h'),'-I',str(HERE/'host/shims'),'-I',str(work/'src'),'-I',str(work/'lib/Common'),str(HERE/'host/test_legacy_thermal.cpp'),str(work/'src/functional/just_do_coffee.cpp'),str(work/'lib/Common/utils.cpp'),'-o',str(thermal)],check=True)
+    subprocess.run([str(thermal)],check=True,timeout=60)

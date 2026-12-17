@@ -5,6 +5,7 @@
 #include <freertos/queue.h>
 #include <type_traits>
 #include "../../target/LocalInputs.h"
+#include "../../target/MachineShadow.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
 namespace {
@@ -27,6 +28,7 @@ private:
 };
 static StaticLatest<SamplePublication> pressure;
 static StaticLatest<SamplePublication> temperature;
+static StaticLatest<MachineView> machineView;
 class EspSwitches {
 public:
     bool begin(){
@@ -36,12 +38,18 @@ public:
         return gpio_config(&c)==ESP_OK;
     }
     Selection sample(uint64_t now){
-        return decoder_.sample(now,!gpio_get_level(static_cast<gpio_num_t>(rev_b::PIN_BREW)),
-            !gpio_get_level(static_cast<gpio_num_t>(rev_b::PIN_STEAM)),false);
+        return read(now).selection;
+    }
+    MachineInput read(uint64_t now){
+        MachineInput in{};
+        in.brew=!gpio_get_level(static_cast<gpio_num_t>(rev_b::PIN_BREW));
+        in.steam=!gpio_get_level(static_cast<gpio_num_t>(rev_b::PIN_STEAM));
+        in.selection=decoder_.sample(now,in.brew,in.steam,false);in.inputFault=decoder_.clockFault();return in;
     }
 private:
     LocalInputs decoder_{20000,SwitchLayout::BrewSteam}; // provisional debounce; not production qualified
 };
+static EspSwitches runtimeSwitches;
  }
 // Mailbox API for future acquisition tasks; exactly one producer per sensor.
 bool initSensorMailboxes(){return pressure.begin()&&temperature.begin();}
@@ -49,6 +57,10 @@ bool publishPressure(const SamplePublication& p){return pressure.publish(p);}
 bool publishTemperature(const SamplePublication& p){return temperature.publish(p);}
 bool peekPressure(SamplePublication& p){return pressure.peek(p);}
 bool peekTemperature(SamplePublication& p){return temperature.peek(p);}
+bool initRuntimeInputs(){return runtimeSwitches.begin()&&machineView.begin();}
+MachineInput readRuntimeInputs(uint64_t now){return runtimeSwitches.read(now);}
+bool publishMachineView(const MachineView& v){return machineView.publish(v);}
+bool peekMachineView(MachineView& v){return machineView.peek(v);}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_inputs_link_check(){
     using namespace gaggia::target;

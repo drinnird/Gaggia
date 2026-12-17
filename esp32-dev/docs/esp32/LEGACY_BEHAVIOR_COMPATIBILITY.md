@@ -28,3 +28,7 @@ The intended legacy brewing, manual operation and machine behavior are the basel
 - End-to-end complete legacy profile translator and full UI behavior, Gen3 import execution and security, Nextion/network independence, long-profile capacity and time limits. Native test policies with 180s examples are not production defaults.
 
 Source reference: verified build-5-1 baseline, 21 SHA-256 audited original files. Do not change production STM32 source or workflow to make candidate tests pass. No physical deployment permitted by this package.
+
+### WP13 integration gate
+
+Machine integration is a separate required stage. The legacy gate also compiles original thermal source for steam, hot water and steady idle/brew demand comparisons. The machine coordinator permits idle heat without an operating switch, does not depend on network or display availability, and defers storage. Routine filling pauses on switch activation without resetting the remaining refill budget; genuine sensor/line fault still deauthorizes. A brew deliberately interrupted by a switch to hot water will not silently resume when steam is released; this is an explicit candidate behavioral difference requiring qualification. No arbitrary test timing/freshness limits are approved as production defaults. Full pulse-wave and predictive weight equivalence, real hardware accuracy, watchdog and fault recovery remain open.

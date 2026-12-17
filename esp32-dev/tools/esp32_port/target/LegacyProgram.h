@@ -96,6 +96,8 @@ public:
         });
         if(brew_.state()!=SessionState::Running)program_.end();
     }
+    template<class Pump> void tickManual(uint64_t now,SessionInput in,const BrewCommand& command,Pump& backend){program_.end();brew_.tick(now,in,command,backend);}
+    control::Grant grant()const{return brew_.grant();}
     template<class Pump> void abort(uint64_t now,Pump& backend){brew_.abort(now,backend);program_.end();}
     bool pressureHeld()const{return brew_.pressureHeld();}
     uint64_t maxPlanningUs()const{return brew_.maxPlanningUs();}

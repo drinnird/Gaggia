@@ -78,6 +78,7 @@ public:
     control::Access storageOwner()const{return storage_.owner();}
     bool heatAt(uint64_t now){return heater_.observe(now);}
     control::Demand demandAt(uint64_t now)const{return control::atTime(grant_,now);}
+    control::Grant grant()const{return grant_;}
     Selection mode()const{return mode_;}
 private:
     template<class Pump> bool quiescent(const Pump& pump)const{auto s=pump.stats();return !s.pending&&!s.logicalGate;}

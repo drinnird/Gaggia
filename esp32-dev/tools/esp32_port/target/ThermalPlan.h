@@ -11,6 +11,8 @@ struct ThermalSettings {
 };
 enum class ThermalMode {Off,Idle,Brew,Steam};
 struct HeatPlan {bool valid=false,heat=false;unsigned pump=0;bool steamTimedOut=false;};
+// Legacy hotWaterMode final demand, without its redundant ON-before-OFF write.
+inline HeatPlan hotWaterPlan(float temperature){return std::isfinite(temperature)?HeatPlan{true,temperature<105.f,80,false}:HeatPlan{};}
 class ThermalPlan {
 public:
     explicit ThermalPlan(ThermalSettings s):s_(s){}
@@ -79,15 +81,20 @@ public:
         const bool healthy=control::usable(temperature,now,policy_.maxTempAge,policy_.minTemperature,policy_.maxTemperature)&&control::usable(pressure,now,policy_.maxPressureAge,policy_.minPressure,policy_.maxPressure)&&pressure.value<=s_.maxPressure;
         if(state_==FillState::Filling&&!healthy)return fault();
         if(state_==FillState::Filling&&!line)return fault();
-        // Never resume a partially interrupted fill automatically: switch or
-        // page interruption ends the request, not a claim of a full boiler.
-        if(state_==FillState::Filling&&(!released||!home))return fault();
-        if(!healthy||!released||!home||!line){eligible_=false;return {state_,0,false};}
+        // A local switch during routine fill cancels the current pulse train.
+        // Wait for actual release, then allow remaining refill time only. A
+        // held switch never consumes fill time and cannot reset the budget.
+        if(state_==FillState::Filling&&!home)return fault();
+        if(!healthy||!released||!home||!line){
+            if(eligible_&&everFilling_){const auto elapsed=now-start_;used_=elapsed>=s_.timeoutUs-used_?s_.timeoutUs:used_+elapsed;}
+            eligible_=false;state_=FillState::Waiting;return {state_,0,false};
+        }
         if(temperature.value>s_.skipTemp)return finish(FillEnd::Warm);
         if(!eligible_){eligible_=true;start_=now;}
-        if(now-start_>=s_.timeoutUs)return finish(FillEnd::Timed);
-        if(now-start_<s_.waitUs)return {state_,0,false};
-        if(state_==FillState::Waiting){state_=FillState::Filling;fillAt_=now;previous_=pressure;return {state_,35,true};}
+        const auto elapsed=now-start_;
+        if(elapsed>=s_.timeoutUs-used_)return finish(FillEnd::Timed);
+        if(!everFilling_&&elapsed<s_.waitUs)return {state_,0,false};
+        if(state_==FillState::Waiting){state_=FillState::Filling;everFilling_=true;fillAt_=now;previous_=pressure;return {state_,35,true};}
         if(pressure.time<previous_.time||(pressure.time==previous_.time&&pressure.value!=previous_.value))return fault();
         if(pressure.time>previous_.time){const float delta=previous_.value-pressure.value;previous_=pressure;
             // Match the legacy strict > start+1s and stable delta. No minimum
@@ -99,6 +106,6 @@ public:
 private:
     FillPlan finish(FillEnd why){state_=FillState::Complete;reason_=why;return {state_,0,false,why};}
     FillPlan fault(){state_=FillState::Fault;return {state_,0,false};}
-    const FillSettings s_;const control::Policy policy_;FillState state_=FillState::Waiting;FillEnd reason_=FillEnd::None;bool started_=false,eligible_=false;uint64_t start_=0,last_=0,fillAt_=0;control::Sample previous_{};
+    const FillSettings s_;const control::Policy policy_;FillState state_=FillState::Waiting;FillEnd reason_=FillEnd::None;bool started_=false,eligible_=false,everFilling_=false;uint64_t start_=0,last_=0,fillAt_=0,used_=0;control::Sample previous_{};
 };
 }

@@ -35,8 +35,12 @@ int main(){
     StartupFill timed(fill,policy);tick(timed,0,30,0);assert(tick(timed,3000000,30,0).pump==35);
     for(uint64_t n=4000000;n<8000000;n+=10000)assert(tick(timed,n,30,(n%20000)?1.f:0.f).state==FillState::Filling);
     a=tick(timed,8000000,30,0);assert(a.state==FillState::Complete&&a.reason==FillEnd::Timed&&!a.pump&&!a.valve);
-    for(unsigned fault=0;fault<5;++fault){StartupFill x(fill,policy);tick(x,0,30,0);assert(tick(x,3000000,30,0).pump==35);uint64_t now=3010000;bool release=true,home=true,line=true;float p=0;uint64_t age=0;
+    for(unsigned fault=1;fault<5;++fault){StartupFill x(fill,policy);tick(x,0,30,0);assert(tick(x,3000000,30,0).pump==35);uint64_t now=3010000;bool release=true,home=true,line=true;float p=0;uint64_t age=0;
         switch(fault){case 0:release=false;break;case 1:home=false;break;case 2:line=false;break;case 3:p=5;break;case 4:age=40000;break;}
         auto b=tick(x,now,30,p,release,home,line,age);assert(b.state==FillState::Fault&&!b.pump&&!b.valve);assert(tick(x,now+1000,30,0).state==FillState::Fault);}
-    std::cout<<"PASS: thermal wave timing, steam thresholds and timeout/release, zero-rise routine fill, bounded normal timeout, held startup and five fault cases\n";
+    StartupFill paused(fill,policy);tick(paused,0,30,0);assert(tick(paused,3000000,30,0).pump==35);
+    assert(tick(paused,3500000,30,0,false).state==FillState::Waiting);assert(!tick(paused,20000000,30,0,false).pump);
+    assert(tick(paused,20005000,30,0).pump==35);assert(tick(paused,20505000,30,0,false).state==FillState::Waiting);
+    assert(tick(paused,30000000,30,0).pump==35);assert(tick(paused,34000000,30,0).reason==FillEnd::Timed);
+    std::cout<<"PASS: thermal wave timing, steam thresholds and timeout/release, zero-rise routine fill, bounded normal timeout, held startup, bounded interrupted fill and four fault cases\n";
 }

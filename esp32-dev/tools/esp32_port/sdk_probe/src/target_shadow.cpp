@@ -11,6 +11,7 @@
 #include "../../target/PumpRegulation.h"
 #include "../../target/BrewControl.h"
 #include "../../target/LegacyProgram.h"
+#include "../../target/MachineShadow.h"
 #include "../../target/ShadowTransaction.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
@@ -124,6 +125,21 @@ bool profileTransaction(ProfileBrew& brew,SessionInput input){
     if(!ok)brew.abort(captured,plan);
     return ok;
 }
+// Machine owner, Core 1 only. The same lock protects the pump transaction.
+// Heater/valve remain expiring logical grants; no physical sink is installed.
+bool machineTransaction(MachineShadow& machine,MachineInput input,bool storageWindow){
+    if(!ready||xPortGetCoreID()!=1)return false;
+    portENTER_CRITICAL(&mux);
+    const auto captured=clockUs();shadow.poll(captured);const auto observed=shadow.stats();
+    portEXIT_CRITICAL(&mux);
+    ShadowTransaction plan(captured,observed);
+    machine.tick(captured,input,plan,storageWindow);
+    portENTER_CRITICAL(&mux);
+    const auto at=clockUs();const bool ok=plan.commit(at,machine.maxPlanningUs(),shadow);
+    portEXIT_CRITICAL(&mux);
+    if(!ok)machine.rejectCommit(); // actual shadow pump was stopped by commit
+    return ok;
+}
 ShadowStats snapshot(){
     if(!ready||xPortGetCoreID()!=1)return {};
     portENTER_CRITICAL(&mux);
@@ -170,4 +186,51 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_link_check(){
     Program recipe{};recipe.count=2;recipe.phases[0].end=2;recipe.phases[0].stop.timeMs=1000;recipe.phases[1].meta.pressureMode=true;recipe.phases[1].end=6;
     if(!brew.load(recipe))return 0;
     return static_cast<unsigned>(profileTransaction(brew,{}));
+}
+
+// Compile-only anchor. No init, no task, no physical load.
+extern "C" __attribute__((noinline)) unsigned gaggia_machine_link_check(){
+    // Synthetic adaptive fixture for compile/link verification only. Runtime default remains legacy.
+    using namespace gaggia::target;
+    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000,{true,.7f,.4f,2.f,1.f,100.f,0.f,10000,12000,20000,2}};
+    MachineShadow machine(cfg);
+    Program p{};p.count=1;p.phases[0].end=2;p.phases[0].stop.timeMs=1000;
+    if(!machine.load(p))return 0;
+    return unsigned(machineTransaction(machine,{},false))+unsigned(machine.view().mode);
+}
+
+#include "../../target/RuntimeSchedule.h"
+namespace gaggia::target {
+bool peekPressure(SamplePublication&);
+bool peekTemperature(SamplePublication&);
+bool initRuntimeInputs();
+MachineInput readRuntimeInputs(uint64_t);
+bool publishMachineView(const MachineView&);
+// Candidate single-owner task step: actual mailbox intake and shadow commit.
+// No task creation, watchdog registration or physical actuation in the probe.
+class RuntimeStep {
+public:
+    bool begin(uint64_t now,uint64_t period){return xPortGetCoreID()==1&&initRuntimeInputs()&&schedule_.begin(now,period);}
+    bool poll(MachineShadow& machine){
+        return schedule_.poll(clockUs(),[&](){
+            SamplePublication p{},t{};const bool haveP=peekPressure(p),haveT=peekTemperature(t);const auto now=clockUs();
+            auto input=readRuntimeInputs(now);
+            input.pressure=haveP?pressure_.consume(now,p):control::Sample{};
+            input.temperature=haveT?temperature_.consume(now,t):control::Sample{};
+            input.inputFault|=pressure_.fault()||temperature_.fault();
+            const bool committed=machineTransaction(machine,input,false);
+            publishMachineView(machine.view()); // telemetry only: publication failure cannot stop brewing
+            return committed;
+        },[&](){shadowCommand(0,0);machine.rejectCommit();},[](){/* actual watchdog feed intentionally not installed */});
+    }
+private:
+    RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;
+};
+}
+extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){
+    using namespace gaggia::target;
+    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
+    MachineShadow machine(cfg);RuntimeStep task;
+    if(!task.begin(clockUs(),5000))return 0;
+    return unsigned(task.poll(machine));
 }
