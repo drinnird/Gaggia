@@ -107,24 +107,26 @@ extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
     return n;
 }
 
-#include "../../target/DisplayOutput.h"
+#include "../../target/LiveDisplay.h"
 // Compile-only UART TX adapter. UART FIFO writes are nonblocking; never call
 // this on the machine control task. No HMI command can authorize an actuator.
 namespace gaggia::target {
-bool peekMachineView(MachineView&);
+bool peekTelemetry(LiveTelemetry&);
 class DisplayStep {
 public:
     bool begin(){return rx_.begin();}
     unsigned poll(){
-        MachineView view{};if(!peekMachineView(view))return 0;
+        LiveTelemetry view{};const bool have=peekTelemetry(view);
+        const auto now=static_cast<uint64_t>(esp_timer_get_time());
+        for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;output_.byte(now,static_cast<uint8_t>(b));}
         unsigned total=0;
-        output_.step(static_cast<uint64_t>(esp_timer_get_time()),view,[&](const uint8_t* p,size_t n){
+        output_.step(now,have?&view:nullptr,[&](const uint8_t* p,size_t n){
             const int sent=uart_tx_chars(UART_NUM_2,reinterpret_cast<const char*>(p),n);
             if(sent>0)total+=static_cast<unsigned>(sent);
             return sent>0?static_cast<size_t>(sent):size_t(0);
         });return total;
     }
-private: EspDisplayRx rx_;PopupOutput output_;
+private: EspDisplayRx rx_;LiveDisplay output_;
 };
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_popup_link_check(){

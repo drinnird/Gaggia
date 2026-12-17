@@ -206,12 +206,14 @@ extern "C" __attribute__((noinline)) unsigned gaggia_machine_link_check(){
 }
 
 #include "../../target/RuntimeSchedule.h"
+#include "../../target/LiveTelemetry.h"
 namespace gaggia::target {
 bool peekPressure(SamplePublication&);
 bool peekTemperature(SamplePublication&);
 bool initRuntimeInputs();
 MachineInput readRuntimeInputs(uint64_t);
-bool publishMachineView(const MachineView&);
+bool publishTelemetry(const LiveTelemetry&);
+void publishMachineView(const MachineView& v){LiveTelemetry t{};t.captured=clockUs();t.view=v;publishTelemetry(t);}
 // Candidate single-owner task step: actual mailbox intake and shadow commit.
 // No task creation, watchdog registration or physical actuation in the probe.
 class RuntimeStep {
@@ -226,13 +228,13 @@ public:
             input.temperature=haveT?temperature_.consume(now,t):control::Sample{};
             input.inputFault|=pressure_.fault()||temperature_.fault();
             const bool committed=machineTransaction(machine,input,false);
-            publishMachineView(machine.view()); // telemetry only: publication failure cannot stop brewing
+            publishTelemetry(telemetry_.capture(now,machine.view(),input,machine.estimate(),machine.telemetryPolicy(),committed)); // telemetry only
             return committed;
-        },[&](){shadowCommand(0,0);machine.rejectCommit();},[&](){supervision=watchdogAfterCommit(true,feed,[&](){shadowCommand(0,0);machine.rejectCommit();publishMachineView(machine.view());});});
+        },[&](){shadowCommand(0,0);machine.rejectCommit();publishMachineView(machine.view());},[&](){supervision=watchdogAfterCommit(true,feed,[&](){shadowCommand(0,0);machine.rejectCommit();publishMachineView(machine.view());});});
         return ok&&supervision;
     }
 private:
-    RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;
+    RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;TelemetryCapture telemetry_;
 };
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){

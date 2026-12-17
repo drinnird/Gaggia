@@ -5,7 +5,7 @@
 #include <freertos/queue.h>
 #include <type_traits>
 #include "../../target/LocalInputs.h"
-#include "../../target/MachineShadow.h"
+#include "../../target/LiveTelemetry.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
 namespace {
@@ -28,7 +28,7 @@ private:
 };
 static StaticLatest<SamplePublication> pressure;
 static StaticLatest<SamplePublication> temperature;
-static StaticLatest<MachineView> machineView;
+static StaticLatest<LiveTelemetry> machineView;
 class EspSwitches {
 public:
     bool begin(){
@@ -59,8 +59,8 @@ bool peekPressure(SamplePublication& p){return pressure.peek(p);}
 bool peekTemperature(SamplePublication& p){return temperature.peek(p);}
 bool initRuntimeInputs(){return runtimeSwitches.begin()&&machineView.begin();}
 MachineInput readRuntimeInputs(uint64_t now){return runtimeSwitches.read(now);}
-bool publishMachineView(const MachineView& v){return machineView.publish(v);}
-bool peekMachineView(MachineView& v){return machineView.peek(v);}
+bool publishTelemetry(const LiveTelemetry& v){return machineView.publish(v);}
+bool peekTelemetry(LiveTelemetry& v){return machineView.peek(v);}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_inputs_link_check(){
     using namespace gaggia::target;

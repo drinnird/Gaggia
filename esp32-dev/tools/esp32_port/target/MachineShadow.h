@@ -191,6 +191,7 @@ public:
     void rejectCommit(){critical(MachineFault::Timing);}
     MachineView view()const{auto v=view_;v.reliefDiagnostics=adaptive_.diagnostics();return v;}
     ShotEstimate estimate()const{return brew_->estimate();}
+    const control::Policy& telemetryPolicy()const{return s_.policy;}
     size_t phase()const{return brew_->phase();}
 private:
     bool manualCommand(float target,float restriction){
