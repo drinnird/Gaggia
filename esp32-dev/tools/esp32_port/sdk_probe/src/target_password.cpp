@@ -48,3 +48,40 @@ extern "C" __attribute__((noinline)) unsigned gaggia_http_frame_link_check(gaggi
     if(request.path=="/api/v1/login"){auto result=startFramedLogin(localOwnerLogin(),verifiedTls,request,now);ticket=result.ticket;return result.status;}
     auto result=handleFramedProfile(profileHeadersForTransport(),verifiedTls,request,now,output,capacity);written=result.length;return result.status;
 }
+
+#include "../../target/WebConnection.h"
+extern "C" __attribute__((noinline)) unsigned gaggia_web_connection_link_check(gaggia::target::WebConnection<EspHmac>& connection,unsigned op,uint64_t now,bool tls,std::string_view bytes,size_t& count){
+    switch(op){
+    case 0:return connection.begin(tls,now)?1:0;
+    case 1:return connection.receive(bytes,now)?1:0;
+    case 2:connection.poll(now);return unsigned(connection.state());
+    case 3:count=connection.outgoing(now).size();return unsigned(connection.state());
+    case 4:return connection.acknowledge(count,now)?1:0;
+    case 5:connection.disconnect();return 1;
+    default:return 0;
+    }
+}
+
+#include <mbedtls/ssl.h>
+#include "../../target/WebTransportPump.h"
+namespace {
+struct EspEstablishedTlsIo {
+    mbedtls_ssl_context& ssl;
+    static gaggia::target::TransportIo result(int n){
+        using namespace gaggia::target;
+        if(n>0)return {TransportIoState::Progress,size_t(n)};
+        if(n==MBEDTLS_ERR_SSL_WANT_READ||n==MBEDTLS_ERR_SSL_WANT_WRITE)return {TransportIoState::Wait,0};
+        if(n==0||n==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)return {TransportIoState::End,0};
+        return {TransportIoState::Error,0};
+    }
+    gaggia::target::TransportIo read(char* p,size_t n){return result(mbedtls_ssl_read(&ssl,reinterpret_cast<unsigned char*>(p),n));}
+    gaggia::target::TransportIo write(const char* p,size_t n){return result(mbedtls_ssl_write(&ssl,reinterpret_cast<const unsigned char*>(p),n));}
+};
+}
+// The caller owns an established, configured nonblocking TLS context. This
+// fixture is linked only; it does not establish TLS, open sockets or run I/O.
+extern "C" __attribute__((noinline)) bool gaggia_tls_io_link_check(gaggia::target::WebTransportPump<gaggia::target::WebConnection<EspHmac>,EspEstablishedTlsIo>& pump,unsigned op,bool established,uint64_t now){
+    if(op==0)return pump.begin(established,now);
+    if(op==1)return pump.step(now);
+    pump.abort();return false;
+}

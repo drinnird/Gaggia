@@ -39,6 +39,17 @@ public:
         }else access={true,true,false,false,false};
         s->seen=now;return 0;
     }
+    // Logout changes only the caller's session. Require the same origin and
+    // CSRF proof as a write, but do not consume or depend on its edit budget.
+    unsigned logout(const WebRequestSecurity& req,uint64_t now){
+        if(!advance(now)||!validPolicy())return 503;
+        if(!req.verifiedTls||req.authority!=policy_.authority||req.origin!=policy_.origin)return 403;
+        Secret token{},csrf{};if(!decode(req.session,token))return 401;
+        Slot* s=find(token);wipe(token);if(!s)return 401;
+        if(!decode(req.csrf,csrf))return 403;
+        const bool matches=equal(csrf,s->csrf);wipe(csrf);if(!matches)return 403;
+        clear(*s);return 204;
+    }
     void revokeAll(){for(auto& s:slots_)clear(s);}
     bool revoke(std::string_view bearer){Secret t{};if(!decode(bearer,t))return false;auto* s=find(t);wipe(t);if(!s)return false;clear(*s);return true;}
 private:

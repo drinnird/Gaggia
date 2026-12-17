@@ -9,3 +9,5 @@ WP19 adds immutable timestamped read-only telemetry and a serialized nonblocking
 WP20 adds volatile bounded shot history, termination metadata, cursor-checked CSV rows and read-only JSON data encoders for future graphs. No server or physical actuation. See `docs/esp32/WP20_STATUS.md`.
 
 WP21 adds a native recipe library with revision-checked edits, favorite mapping, validated binary images and simulated two-slot recovery. No real flash writes, HMI editor or executable community import. See `docs/esp32/WP21_STATUS.md`.
+
+WP30 adds a bounded established-TLS request/response connection candidate, authenticated logout and cooperative mbedTLS I/O adapter. No server or network startup is enabled. See `docs/esp32/WP30_STATUS.md`.

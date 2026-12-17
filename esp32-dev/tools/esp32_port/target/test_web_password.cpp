@@ -1,25 +1,4 @@
-#include "HttpRequestFrame.h"
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
-#include <openssl/crypto.h>
-#include <cassert>
-#include <iostream>
-#include <random>
-#include <string>
-using namespace gaggia::target;
-struct HostHmac {
-    std::array<uint8_t,128> key{};size_t length=0;
-    static inline uint64_t calls=0,failAt=0;static inline bool failBegin=false;
-    bool begin(const uint8_t* data,size_t n){end();if(failBegin||n>key.size())return false;std::copy_n(data,n,key.begin());length=n;return n!=0;}
-    bool sign(const uint8_t* data,size_t n,uint8_t* out){++calls;if(calls==failAt)return false;unsigned count=0;return length&&HMAC(EVP_sha256(),key.data(),int(length),data,n,out,&count)&&count==32;}
-    void end(){OPENSSL_cleanse(key.data(),key.size());length=0;}
-};
-struct Entropy {std::mt19937 rng{981};bool fail=false,zero=false;static bool read(void* c,uint8_t* out,size_t n){auto& e=*static_cast<Entropy*>(c);if(e.fail)return false;for(size_t i=0;i<n;++i)out[i]=e.zero?0:uint8_t(e.rng());return true;}};
-constexpr std::string_view password="My espresso passphrase 2026!"; // Test fixture only; not a device default.
-constexpr uint32_t rounds=PasswordRecord::MinRounds;
-constexpr WebSessionPolicy sessionPolicy{"gaggia.local","https://gaggia.local",1000000000,2000000000,1000000,20};
-constexpr OwnerLoginPolicy loginPolicy{"gaggia.local","https://gaggia.local",60000000,30000000,5};
-static PasswordBytes reference(std::string_view pw,const PasswordBytes& salt,uint32_t count){PasswordBytes out{};assert(PKCS5_PBKDF2_HMAC(pw.data(),int(pw.size()),salt.data(),int(salt.size()),int(count),EVP_sha256(),int(out.size()),out.data())==1);return out;}
+#include "WebTestFixtures.h"
 static PasswordRecord provision(Entropy& e){
     LocalPasswordProvision<HostHmac> p;PasswordRecord record{};
     assert(!p.begin("short",rounds,Entropy::read,&e));assert(!p.begin(password,rounds-1,Entropy::read,&e));assert(!p.begin(password,PasswordRecord::MaxRounds+1,Entropy::read,&e));
@@ -39,9 +18,6 @@ static void encoding(const PasswordRecord& record){PasswordImage img{};assert(en
 }
 static void jobFaults(const PasswordRecord& r){PasswordJob<HostHmac> j;HostHmac::failBegin=true;assert(!j.begin(password,r.salt,{rounds}));HostHmac::failBegin=false;assert(j.begin(password,r.salt,{rounds}));HostHmac::failAt=HostHmac::calls+3;assert(j.step(128)==PasswordWork::Failed);PasswordBytes out{};assert(!j.take(out));j.cancel();HostHmac::failAt=0;assert(j.begin(password,r.salt,{rounds}));assert(j.step(100000)==PasswordWork::Pending&&j.completedRounds()==128);j.cancel();assert(j.completedRounds()==0&&j.step(128)==PasswordWork::Idle);}
 static unsigned finish(OwnerLogin<HostHmac>& gate,uint32_t ticket,uint64_t now,Entropy& e,WebCredentials& creds){unsigned status=202;uint32_t polls=0;auto calls=HostHmac::calls;while(status==202){const auto before=HostHmac::calls;status=gate.poll(ticket,now+polls,128,Entropy::read,&e,creds);assert(HostHmac::calls-before<=128);assert(++polls<=rounds/128+2);}assert(HostHmac::calls-calls==rounds);return status;}
-static std::string wire(std::string_view method,std::string_view path,std::string_view headers,std::string_view body={}){
-    return std::string(method)+" "+std::string(path)+" HTTP/1.1\r\nHost: gaggia.local\r\n"+std::string(headers)+"\r\n"+std::string(body);
-}
 static FramedRequest completeFrame(const std::string& text){HttpRequestFrame f;assert(f.advance(text.data(),text.size()).state==FrameState::Complete);FramedRequest r{};assert(f.take(r));assert(!f.take(r)); // take resets output even on duplicate
     HttpRequestFrame second;assert(second.advance(text.data(),text.size()).state==FrameState::Complete&&second.take(r));return r;}
 static void framing(){
