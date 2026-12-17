@@ -1,8 +1,8 @@
-# Gaggia ESP32 automated diagnostic suite (WP26)
+# Gaggia ESP32 automated diagnostic suite (WP34)
 
 ## One-time setup (recommended: GitHub Actions)
 
-This ZIP is a repository-root overlay. It contains the cumulative WP26 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP25 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
+This ZIP is a repository-root overlay. It contains the cumulative WP34 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP33.1 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
 
 1. In your existing `drinnird/Gaggia` repository, create or select the branch **esp32-development**. Start from the verified build-5-1 commit `fa92ccacad4749b980c0c201c5eb3f32d8bfc025` if starting afresh. Do not use `main` or replace the existing production workflow. If using GitHub Desktop, select the branch before extracting the ZIP.
 2. Extract this ZIP into the root of that branch's local checkout, including the hidden `.github` directory. Allow replacement of the prior development overlay files. Commit the added/updated files and push to `esp32-development`. For example, if using a clean checkout with the desired branch selected:
@@ -10,7 +10,7 @@ This ZIP is a repository-root overlay. It contains the cumulative WP26 developme
    git branch --show-current
    # Must print esp32-development before continuing.
    git add esp32-dev .github/workflows/esp32-development.yml ESP32-CI-SETUP.md
-   git commit -m "Add WP26 profile compatibility and editor candidate"
+   git commit -m "Add WP34 embedded web monitor candidate"
    git push -u origin esp32-development
    ```
 3. On GitHub, open **Actions > Gaggia ESP32 Automated Diagnostics** and open the latest run for the development branch. It starts automatically on a push. Once the run finishes, download the single artifact named `Gaggia-diagnostics-<run ID>-<attempt>` (GitHub downloads a ZIP). Upload the ZIP unchanged to the development conversation, whether the run is green or red. No individual tests need to be run or interpreted by the user.
@@ -58,3 +58,8 @@ WP17 adds the required `timing_placement_regressions` stage and makes the existi
 WP27 adds the transport-neutral native profile API and mandatory `profile_api_regressions`. The target probe retains 23 anchors; no network listener or credentials are installed. See `esp32-dev/PROFILE-API.md`.
 
 WP33 adds `monitor_api_regressions`, `partition_budget_regressions`, and `sdk_partition_budget`. The isolated SDK probe uses a candidate 4 MiB dual-slot layout; the target check validates the generated partition binary and reports actual image headroom and size-bearing ELF symbols. This changes no production STM32 settings and must not be flashed. See `esp32-dev/WEB-MONITOR.md`.
+
+## WP34 addition
+The mandatory `dashboard_regressions` stage uses the GitHub runner's Node.js and G++/OpenSSL toolchain. It checks deterministic embedding, bounded browser data handling and static-page transport; see `esp32-dev/WEB-DASHBOARD.md`. No browser, local provisioning or ESP32 execution is required for this CI run.
+
+WP35 is cumulative over WP34. The mandatory `browser_profile_regressions` stage adds Node.js native editor validation; the existing API and HTTPS tests expand virtual extraction-isolation and real host TLS coverage. Expected 43 diagnostic stages and 30 linked target anchors. The optional local Chromium DOM fixture is documented in `esp32-dev/WEB-PROFILE-EDITOR.md`; no manual test or physical deployment is required.

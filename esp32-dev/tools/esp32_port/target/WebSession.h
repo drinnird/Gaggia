@@ -50,6 +50,7 @@ public:
         const bool matches=equal(csrf,s->csrf);wipe(csrf);if(!matches)return 403;
         clear(*s);return 204;
     }
+    bool allowsDashboard(std::string_view host,std::string_view origin)const{return validPolicy()&&host==policy_.authority&&(origin.empty()||origin==policy_.origin);}
     void revokeAll(){for(auto& s:slots_)clear(s);}
     bool revoke(std::string_view bearer){Secret t{};if(!decode(bearer,t))return false;auto* s=find(t);wipe(t);if(!s)return false;clear(*s);return true;}
 private:

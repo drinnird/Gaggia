@@ -25,6 +25,7 @@ public:
     }
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* output,size_t capacity){
         if(!access.authenticated)return error(401);
+        pollSelection(); // service owner only; also collect before the next authenticated request
         if(!access.read)return error(403);
         if(req.path.size()>MaxPath)return error(414);
         Route route{};if(!parse(req.path,route))return error(404);

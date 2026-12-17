@@ -4,7 +4,7 @@
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include "../../target/HttpRequestFrame.h"
-namespace gaggia::target { WebSessions& profileWebSessionsForLocalAuth(); HeaderAuthenticatedProfileApi& profileHeadersForTransport(); }
+namespace gaggia::target { void pollProfileService(); WebSessions& profileWebSessionsForLocalAuth(); HeaderAuthenticatedProfileApi& profileHeadersForTransport(); }
 namespace {
 class EspHmac {
 public:
@@ -103,7 +103,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_https_listener_link_check(u
     if(op==0){if(fixture||!permitted)return 0;auto* f=new(std::nothrow) EspHttpsFixture;if(!f)return 0;if(!f->endpoint.configure(cert,certLen,key,keyLen)){delete f;return 0;}fixture=f;return 1;}
     if(!fixture)return 0;
     if(op==1)return fixture->service.start(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());
-    if(op==2){const bool active=fixture->service.step(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}
+    if(op==2){pollProfileService();const bool active=fixture->service.step(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}
     if(op==3){delete fixture;fixture=nullptr;profileWebSessionsForLocalAuth().revokeAll();return 1;}
     if(op==4){fixture->service.stop();profileWebSessionsForLocalAuth().revokeAll();return 1;}
     return 0;

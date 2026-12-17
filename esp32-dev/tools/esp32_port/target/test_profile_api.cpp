@@ -4,6 +4,8 @@
 #include <iostream>
 #include <string>
 #include <random>
+#include <vector>
+#include <tuple>
 using namespace gaggia::target;
 constexpr PhaseLimits limits{12,12,100,200,180000};
 constexpr VerifiedAccess full{true,true,true,true,true};
@@ -66,9 +68,9 @@ static void selection(){
     for(unsigned i=0;i<1000;++i){const auto gen=f.bank.generation(),rev=f.bank.find(1)->revision;const auto select="/api/v1/select/"+std::to_string(gen)+"/1/"+std::to_string(rev);const auto receipt="/api/v1/selection/"+std::to_string(i+1);
         assert(f.call(M::Post,select)==202);assert(f.call(M::Post,select)==409);assert(f.call(M::Get,receipt,{},readOnly)==200&&f.result.find("pending")!=std::string::npos);
         assert(f.call(M::Put,"/api/v1/profiles/"+std::to_string(gen)+"/1/"+std::to_string(rev),b)==200);
-        f.api.pollSelection();assert(f.selection.consume(machine,{}));f.api.pollSelection();assert(f.call(M::Get,receipt,{},readOnly)==200&&f.result.find("\"revision\":"+std::to_string(rev)+",")!=std::string::npos&&f.result.find("busy")!=std::string::npos);
+        f.api.pollSelection();assert(f.selection.consume(machine,{}));assert(f.call(M::Get,receipt,{},readOnly)==200&&f.result.find("\"revision\":"+std::to_string(rev)+",")!=std::string::npos&&f.result.find("busy")!=std::string::npos);
     }
-    std::cout<<"1000 selection receipt exchanges, concurrent-revision isolation, pending-request rejection, startup rejection passed.\n";
+    std::cout<<"1000 selection receipt exchanges, concurrent-revision isolation, pending-request rejection, startup rejection and implicit authenticated receipt collection passed.\n";
 }
 
 static void integrated(){
@@ -93,4 +95,31 @@ static void integrated(){
     }
     std::cout<<"4 end-to-end API selection and active-shot edit-isolation extraction pairs passed across all four zero-cross rates.\n";
 }
-int main(){apiTests();budgets();selection();integrated();}
+
+// Virtual workload isolation: compare complete logical output sequences with
+// identical time/sensor inputs, not physical ESP32 scheduling evidence.
+using WorkObservation=std::tuple<uint64_t,unsigned,unsigned,float,bool,bool,bool,bool,uint64_t,uint64_t,uint64_t,uint64_t>;
+static std::vector<WorkObservation> workload(unsigned rate,bool busy){
+    using namespace gaggia::control;using namespace gaggia::simulation;
+    Fixture f;const auto original=recipe(),edited=recipe(3);assert(f.call(M::Post,"/api/v1/profiles/0",original)==201);
+    MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{rate==50||rate==100?50u:60u,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};
+    MachineShadow m(settings);assert(m.selectManual(2,0));LineTiming t{};assert(timingFor(rate,t));ShadowPump pump;assert(pump.reset(0));uint64_t now=0;for(int i=0;i<33;++i){now+=t.nominalUs;pump.edge(now,[](uint64_t){return true;});}
+    uint64_t edge=now+t.nominalUs,alarm=UINT64_MAX,ctl=now,nextWork=0;bool brew=false;std::vector<WorkObservation> trace;unsigned work=0;uint32_t ticket=1;bool pending=false;
+    auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}const auto stats=pump.stats();const auto view=m.view();assert(stats.fault==ShadowFault::None);f.now=now;f.api.pollSelection();
+        if(pending){assert(f.call(M::Get,"/api/v1/selection/"+std::to_string(ticket),{},readOnly)==200);if(f.result.find("pending")==std::string::npos){assert(f.result.find("busy")!=std::string::npos);pending=false;}}
+        if(busy&&brew&&view.mode==MachineMode::Brew&&now>=nextWork){nextWork=now+100000;const auto gen=f.bank.generation(),rev=f.bank.find(1)->revision;const std::string base=std::to_string(gen)+"/1/"+std::to_string(rev);
+            assert(f.call(M::Get,"/api/v1/catalog/"+std::to_string(gen)+"/0",{},readOnly)==200);assert(f.call(M::Get,"/api/v1/profiles/"+base,{},readOnly)==200);
+            if(work%3==0){assert(f.call(M::Put,"/api/v1/profiles/"+base,edited)==200);assert(f.call(M::Put,"/api/v1/profiles/"+base,original)==409);}
+            else if(work%3==1){assert(f.call(M::Put,"/api/v1/favorites/"+std::to_string(gen)+"/0/1")==200);}
+            else{assert(f.call(M::Post,"/api/v1/profiles/"+std::to_string(gen),"{}")==400);assert(!pending);assert(f.call(M::Post,"/api/v1/select/"+base)==202);++ticket;pending=true;}
+            ++work;
+        }
+        trace.emplace_back(now,unsigned(view.mode),unsigned(view.fault),view.grant.demand.pump,view.grant.demand.heat,view.grant.demand.valve,view.grant.allowed,stats.logicalGate,view.grant.expires,stats.activations,stats.arms,stats.callbacks);
+    };
+    auto until=[&](MachineMode mode,uint64_t span){uint64_t end=now+span;while(m.view().mode!=mode&&now<end)step();assert(m.view().mode==mode);};
+    until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/1/1/1")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("applied")!=std::string::npos);
+    brew=true;until(MachineMode::Brew,100000);const auto start=now;until(MachineMode::ShotComplete,31000000);assert(now-start>=30000000&&now-start<30100000);if(busy)assert(work>=290);brew=false;until(MachineMode::Idle,100000);return trace;
+}
+static void isolation(){size_t compared=0;for(unsigned rate:{50u,60u,100u,120u}){const auto clean=workload(rate,false),loaded=workload(rate,true);assert(clean==loaded);compared+=clean.size();}std::cout<<compared<<" identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs; not physical scheduling evidence.\n";}
+
+int main(){apiTests();budgets();selection();integrated();isolation();}

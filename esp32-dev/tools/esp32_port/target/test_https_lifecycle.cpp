@@ -70,17 +70,35 @@ static void realTls(const char* cert,const char* key){
             if(sent&&!closed){char buf[137];ERR_clear_error();int r=SSL_read(endpoint.client,buf,sizeof(buf));if(r>0)response.append(buf,size_t(r));else if(SSL_get_error(endpoint.client,r)==SSL_ERROR_ZERO_RETURN)closed=true;else {if(!SslEndpoint::wait(endpoint.client,r)){std::cerr<<"client error "<<SSL_get_error(endpoint.client,r)<<" verify "<<SSL_get_verify_result(endpoint.client)<<" state "<<unsigned(service.state())<<"\n";ERR_print_errors_fp(stderr);assert(false);}}}
             assert(service.step(now,true));if(closed&&service.state()==HttpsState::Listening)break;
         }assert(handshake&&sent&&closed&&service.state()==HttpsState::Listening);return response;};
+    auto dashboard=exchange(wire("GET","/",""));assert(dashboard.find("HTTP/1.1 200 ")==0&&dashboard.find("Content-Type: text/html; charset=utf-8")!=std::string::npos&&dashboard.substr(dashboard.find("\r\n\r\n")+4)==DashboardHtml);
     auto noauth=exchange(wire("GET","/api/v1/catalog",""));assert(noauth.find("HTTP/1.1 401 ")==0);
     auto noMonitor=exchange(wire("GET","/api/v1/telemetry",""));assert(noMonitor.find("HTTP/1.1 401 ")==0);
     auto response=exchange(wire("POST","/api/v1/login","Origin: https://gaggia.local\r\nContent-Type: application/octet-stream\r\nContent-Length: "+std::to_string(password.size())+"\r\n",password));assert(response.find("HTTP/1.1 201 ")==0);const auto body=response.substr(response.find("\r\n\r\n")+4);assert(body.size()==152);std::string token=body.substr(12,64),csrf=body.substr(86,64);assert(body=="{\"session\":\""+token+"\",\"csrf\":\""+csrf+"\"}");
     auto catalog=exchange(wire("GET","/api/v1/catalog","Authorization: Bearer "+token+"\r\n"));assert(catalog.find("HTTP/1.1 200 ")==0&&catalog.find("{\"generation\":0}")!=std::string::npos);
     std::array<char,16384> encoded{};NativeRecipe recipe{};assert(recipe.name.assign("TLS Double",10));recipe.program.count=1;recipe.program.phases[0].end=2;recipe.program.phases[0].stop.timeMs=30000;size_t length=0;assert(NativeProfileJson::encode(recipe,limits,encoded.data(),encoded.size(),length)==NativeJsonResult::Ok);
     auto created=exchange(wire("POST","/api/v1/profiles/0","Origin: https://gaggia.local\r\nAuthorization: Bearer "+token+"\r\nX-CSRF-Token: "+csrf+"\r\nContent-Type: application/json\r\nContent-Length: "+std::to_string(length)+"\r\n",{encoded.data(),length}));assert(created.find("HTTP/1.1 201 ")==0&&bank.count()==1);
+    // Exercise the browser's actual native profile paths over the TLS transport.
+    const std::string readHeaders="Authorization: Bearer "+token+"\r\n";
+    const std::string writeHeaders=readHeaders+"Origin: https://gaggia.local\r\nX-CSRF-Token: "+csrf+"\r\n";
+    const std::string native(encoded.data(),length);
+    auto detail=exchange(wire("GET","/api/v1/profiles/1/1/1",readHeaders));assert(detail.find("HTTP/1.1 200 ")==0&&detail.substr(detail.find("\r\n\r\n")+4)==native);
+    std::string duplicate=native;const auto namePos=duplicate.find("\"name\":");assert(namePos!=std::string::npos);duplicate.insert(namePos,"\"name\":\"duplicate\",");
+    auto jsonHeaders=[&](const std::string& data){return writeHeaders+"Content-Type: application/json\r\nContent-Length: "+std::to_string(data.size())+"\r\n";};
+    auto invalid=exchange(wire("POST","/api/v1/profiles/1",jsonHeaders(duplicate),duplicate));assert(invalid.find("HTTP/1.1 400 ")==0&&bank.count()==1&&bank.generation()==1);
+    auto update=exchange(wire("PUT","/api/v1/profiles/1/1/1",jsonHeaders(native),native));assert(update.find("HTTP/1.1 200 ")==0&&bank.find(1)->revision==2&&bank.generation()==2);
+    auto conflict=exchange(wire("PUT","/api/v1/profiles/1/1/1",jsonHeaders(native),native));assert(conflict.find("HTTP/1.1 409 ")==0&&bank.generation()==2);
+    auto favorite=exchange(wire("PUT","/api/v1/favorites/2/0/1",writeHeaders));assert(favorite.find("HTTP/1.1 200 ")==0&&bank.favorite(0)==1&&bank.generation()==3);
+    auto select=exchange(wire("POST","/api/v1/select/3/1/2",writeHeaders));assert(select.find("HTTP/1.1 202 ")==0&&select.find("\"ticket\":1")!=std::string::npos);
+    auto waiting=exchange(wire("GET","/api/v1/selection/1",readHeaders));assert(waiting.find("HTTP/1.1 200 ")==0&&waiting.find("pending")!=std::string::npos);
+    MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};MachineShadow machine(settings);assert(sel.consume(machine,{}));
+    auto busy=exchange(wire("GET","/api/v1/selection/1",readHeaders));assert(busy.find("HTTP/1.1 200 ")==0&&busy.find("busy")!=std::string::npos&&busy.find("\"revision\":2")!=std::string::npos);
+    auto denied=exchange(wire("DELETE","/api/v1/profiles/3/1/2",readHeaders+"Origin: https://gaggia.local\r\n"));assert(denied.find("HTTP/1.1 403 ")==0&&bank.count()==1);
+    auto removed=exchange(wire("DELETE","/api/v1/profiles/3/1/2",writeHeaders));assert(removed.find("HTTP/1.1 200 ")==0&&bank.count()==0&&bank.favorite(0)==0);
     auto live=exchange(wire("GET","/api/v1/telemetry","Authorization: Bearer "+token+"\r\n"));assert(live.find("HTTP/1.1 200 ")==0&&live.find("\"pressure_bar\":9.000")!=std::string::npos);
     auto summary=exchange(wire("GET","/api/v1/shot","Authorization: Bearer "+token+"\r\n"));assert(summary.find("HTTP/1.1 200 ")==0&&summary.find("\"count\":1")!=std::string::npos);
     auto page=exchange(wire("GET","/api/v1/shot/1/0","Authorization: Bearer "+token+"\r\n"));assert(page.find("HTTP/1.1 200 ")==0&&page.find("\"next_ordinal\":\"1\"")!=std::string::npos&&page.find("\"pressure_bar\":9.000")!=std::string::npos);
-    auto logout=exchange(wire("POST","/api/v1/logout","Authorization: Bearer "+token+"\r\nOrigin: https://gaggia.local\r\nX-CSRF-Token: "+csrf+"\r\n"));assert(logout.find("HTTP/1.1 204 ")==0);assert(service.stats().completed==9);
+    auto logout=exchange(wire("POST","/api/v1/logout","Authorization: Bearer "+token+"\r\nOrigin: https://gaggia.local\r\nX-CSRF-Token: "+csrf+"\r\n"));assert(logout.find("HTTP/1.1 204 ")==0);assert(service.stats().completed==20);
     now+=20;endpoint.prepare(false);assert(service.step(now,true));bool rejected=false;for(unsigned i=0;i<1000;++i){ERR_clear_error();int r=SSL_do_handshake(endpoint.client);if(r!=1&&!SslEndpoint::wait(endpoint.client,r)){assert(SSL_get_verify_result(endpoint.client)==X509_V_ERR_HOSTNAME_MISMATCH);rejected=true;break;}assert(r!=1);assert(service.step(++now,true));}assert(rejected);service.stop();assert(!endpoint.server);
-    std::cout<<"9 real OpenSSL TLS 1.2 exchanges over bounded memory BIOs (unauthorized catalog and telemetry, login, authenticated catalog, profile creation, live telemetry, shot summary, trace page, logout), close_notify and wrong hostname rejection passed.\n";
+    std::cout<<"20 real OpenSSL TLS 1.2 exchanges over bounded memory BIOs (dashboard, authentication, catalog, native CRUD/export, duplicate-field rejection, conflict, favorite, selection receipt, CSRF denial, telemetry, history, logout), close_notify and wrong hostname rejection passed.\n";
 }
 int main(int argc,char** argv){assert(argc==3);lifecycleTests();realTls(argv[1],argv[2]);}
