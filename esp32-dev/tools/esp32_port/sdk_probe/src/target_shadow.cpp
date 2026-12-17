@@ -8,6 +8,8 @@
 #include <esp_intr_alloc.h>
 #include <esp_timer.h>
 #include <esp_attr.h>
+#include <esp_task_wdt.h>
+#include "../../target/TaskLaunch.h"
 #include "../../target/ShadowPump.h"
 #include "../../target/PumpRegulation.h"
 #include "../../target/BrewControl.h"
@@ -215,8 +217,9 @@ bool publishMachineView(const MachineView&);
 class RuntimeStep {
 public:
     bool begin(uint64_t now,uint64_t period){return xPortGetCoreID()==1&&initRuntimeInputs()&&schedule_.begin(now,period);}
-    bool poll(MachineShadow& machine){
-        return schedule_.poll(clockUs(),[&](){
+    template<class Feed> bool poll(MachineShadow& machine,Feed&& feed){
+        bool supervision=true;
+        const bool ok=schedule_.poll(clockUs(),[&](){
             SamplePublication p{},t{};const bool haveP=peekPressure(p),haveT=peekTemperature(t);const auto now=clockUs();
             auto input=readRuntimeInputs(now);
             input.pressure=haveP?pressure_.consume(now,p):control::Sample{};
@@ -225,7 +228,8 @@ public:
             const bool committed=machineTransaction(machine,input,false);
             publishMachineView(machine.view()); // telemetry only: publication failure cannot stop brewing
             return committed;
-        },[&](){shadowCommand(0,0);machine.rejectCommit();},[](){/* actual watchdog feed intentionally not installed */});
+        },[&](){shadowCommand(0,0);machine.rejectCommit();},[&](){supervision=watchdogAfterCommit(true,feed,[&](){shadowCommand(0,0);machine.rejectCommit();publishMachineView(machine.view());});});
+        return ok&&supervision;
     }
 private:
     RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;
@@ -236,5 +240,23 @@ extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){
     const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow machine(cfg);RuntimeStep task;
     if(!task.begin(clockUs(),5000))return 0;
-    return unsigned(task.poll(machine));
+    return unsigned(task.poll(machine,[](){return true;}));
+}
+
+namespace gaggia::target {
+// Synthetic fixture, no persistent settings/profile input. Compile-only.
+static const MachineSettings runtimeFixture{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
+static MachineShadow& ownedMachine(){static MachineShadow machine(runtimeFixture);return machine;}
+static RuntimeStep& ownedRuntime(){static RuntimeStep runtime;return runtime;}
+bool beginControllerTask(){
+    // Subscribe to the existing SDK watchdog; do not reconfigure the global
+    // timeout or panic behavior. No controller starts without subscription.
+    if(xPortGetCoreID()!=1||esp_task_wdt_add(nullptr)!=ESP_OK)return false;
+    if(!ownedMachine().selectManual(2.f,0.f)||!ownedRuntime().begin(clockUs(),5000)||!beginShadow()){
+        esp_task_wdt_delete(nullptr);return false;
+    }
+    return true;
+}
+bool controllerTaskStep(){return ownedRuntime().poll(ownedMachine(),[](){return esp_task_wdt_reset()==ESP_OK;});}
+void stopControllerTask(){shadowCommand(0,0);ownedMachine().rejectCommit();publishMachineView(ownedMachine().view());esp_task_wdt_delete(nullptr);}
 }

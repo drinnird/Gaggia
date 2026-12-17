@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from inspect_isr_elf import ROOTS, report, functions
+from inspect_isr_elf import ROOTS, report, functions, literal_evidence
 
 Z, A = ROOTS
 H = '_ZN6gaggia6helperEv'
@@ -90,6 +90,19 @@ class AuditTests(unittest.TestCase):
             self.assertIn('Project direct-call IRAM placement: FAIL', run.stdout)
             self.assertEqual(gzip.decompress((root / 'sdk_isr_symbols.txt.gz').read_bytes()).decode(), self.table)
             self.assertEqual(gzip.decompress((root / 'sdk_isr_disassembly.txt.gz').read_bytes()).decode(), self.disasm)
+
+    def test_adjacent_literal_hint_does_not_clear_unresolved(self):
+        table = self.table.replace(f'.flash.text 00000020 {H}', f'.iram0.text 00000020 {H}')
+        table += '\n400ed93c g F .flash.text 0000010a compare_and_set_extram'
+        disasm = self.disasm.replace('400824dc: 0000e0 callx8 a3','400824dc: cf6581 l32r a8, 40081050 <literal>\n 400824df: 0008e0 callx8 a8')
+        disasm += '\n40081050: 3c d9 0e 40 \n'
+        self.assertEqual(literal_evidence(table, disasm)[0x400824df][:2], (0x40081050,0x400ed93c))
+        text=report(table,disasm,require_project_iram=True)
+        self.assertIn('FLASH TARGET CANDIDATE',text)
+        self.assertIn('UNRESOLVED 400824df',text)
+        self.assertIn('reachability unproven',text)
+        self.assertFalse(literal_evidence(table,disasm.replace('callx8 a8','callx8 a7')))
+        self.assertFalse(literal_evidence(table,disasm.replace('3c d9 0e 40','3c d9')))
 
     def test_traversal_limit(self):
         with self.assertRaises(ValueError), contextlib.redirect_stdout(io.StringIO()):

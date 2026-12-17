@@ -131,3 +131,15 @@ extern "C" __attribute__((noinline)) unsigned gaggia_popup_link_check(){
     gaggia::target::DisplayStep display;
     return display.begin()?display.poll():0;
 }
+
+// Dedicated task owners, initialized only by the shadow launch candidate.
+namespace gaggia::target {
+static AcquisitionSteps ownedAcquisition;
+static DisplayStep ownedDisplay;
+bool beginPressureTask(){return ownedAcquisition.beginPressure();}
+bool pressureTaskStep(){return ownedAcquisition.pressureStep();}
+bool beginTemperatureTask(){return ownedAcquisition.beginTemperature();}
+bool temperatureTaskStep(){return ownedAcquisition.temperatureStep();}
+bool beginDisplayTask(){return ownedDisplay.begin();}
+void displayTaskStep(){ownedDisplay.poll();}
+}

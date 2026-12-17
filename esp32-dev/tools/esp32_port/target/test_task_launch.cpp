@@ -1,0 +1,30 @@
+#include "TaskLaunch.h"
+#include <cassert>
+#include <thread>
+#include <array>
+#include <iostream>
+using namespace gaggia::target;
+int main(){
+    unsigned trials=0;
+    // Exercise partial creation failure after each of four possible tasks.
+    for(unsigned failure=0;failure<5;++failure){
+        TaskLaunch gate;assert(!gate.run());assert(!gate.finish(true));assert(gate.begin());assert(!gate.begin());
+        std::atomic<unsigned> entered{0};std::array<std::thread,4> tasks;
+        const unsigned created=failure==4?4:failure;
+        for(unsigned i=0;i<created;++i)tasks[i]=std::thread([&]{while(gate.state()==LaunchState::Creating)std::this_thread::yield();if(gate.run())++entered;});
+        // Display (fourth task) is optional. Required tasks 0..2.
+        const bool required=created>=3;
+        assert(entered==0);assert(gate.finish(required)==required);
+        for(unsigned i=0;i<created;++i)tasks[i].join();
+        assert(entered==(required?created:0));assert(!gate.begin());assert(!gate.finish(true));++trials;
+    }
+    for(unsigned n=0;n<100;++n){
+        TaskLaunch gate;std::atomic<unsigned> winners{0};
+        std::thread a([&]{if(gate.begin())++winners;});std::thread b([&]{if(gate.begin())++winners;});a.join();b.join();assert(winners==1);assert(gate.finish(true));++trials;
+    }
+    for(unsigned c=0;c<2;++c)for(unsigned f=0;f<2;++f){
+        unsigned feeds=0,offs=0;bool ok=watchdogAfterCommit(c,[&]{++feeds;return f;},[&]{++offs;});
+        assert(ok==bool(c&&f));assert(feeds==c);assert(offs==unsigned(!ok));++trials;
+    }
+    std::cout<<trials<<" task startup and watchdog policy scenarios passed\n";
+}

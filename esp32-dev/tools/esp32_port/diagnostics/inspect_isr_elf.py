@@ -72,9 +72,49 @@ def functions(table, disassembly):
     return funcs
 
 
+# Adjacent literal-load evidence is a hint, not control-flow proof. Never
+# discharge an unresolved call based on a previous textual instruction.
+RAW_WORD = re.compile(r'^\s*([0-9a-fA-F]+):\s+((?:[0-9a-fA-F]{2}\s+){3}[0-9a-fA-F]{2})\s*$')
+
+def literal_evidence(table, disassembly):
+    words = {}; instructions = {}; names = {}
+    for line in table.splitlines():
+        f = line.split()
+        if len(f) >= 5 and re.fullmatch(r'[0-9a-fA-F]+', f[0]):
+            names.setdefault(int(f[0], 16), []).append((f[-1], f[-3]))
+    for line in disassembly.splitlines():
+        raw = RAW_WORD.match(line)
+        if raw:
+            words[int(raw[1], 16)] = int.from_bytes(bytes.fromhex(raw[2]), 'little')
+        ins = INSN.match(line)
+        if ins:
+            addr, op, args = ins.groups()
+            instructions[int(addr, 16)] = (op, args)
+    hints = {}
+    for pc, (op, args) in instructions.items():
+        if not op.startswith('callx'):
+            continue
+        prev = instructions.get(pc-3) # l32r is three bytes on Xtensa
+        if not prev or prev[0] != 'l32r':
+            continue
+        operands = prev[1].split(',', 1)
+        if len(operands)!=2 or operands[0].strip()!=args.strip():
+            continue
+        match = DEST.search(operands[1])
+        if not match:
+            continue
+        literal = int(match[1],16)
+        if literal not in words:
+            continue
+        dest = words[literal]
+        hints[pc]=(literal,dest,names.get(dest,[]))
+    return hints
+
+
 def report(table, disassembly, max_functions=250, require_project_iram=False):
     syms = symbols(table)
     funcs = functions(table, disassembly)
+    hints = literal_evidence(table, disassembly)
     lines = ['STATIC EVIDENCE ONLY: NOT IRAM QUALIFICATION.',
              'Direct calls/tail jumps are inventoried; indirect calls, literals, data, ROM behavior, driver dispatch and cache-off timing require separate audit.',
              'No physical gate is enabled. A successful inventory must not be interpreted as ISR approval.', '']
@@ -122,6 +162,13 @@ def report(table, disassembly, max_functions=250, require_project_iram=False):
                     queue.append(call)
             for site in f['unresolved']:
                 lines.append('    UNRESOLVED ' + ' '.join(site)); unresolved += 1
+                hint = hints.get(int(site[0],16))
+                if hint:
+                    literal,dest,names = hint
+                    label = ', '.join(f'{name} [{section}]' for name,section in names) or 'unknown'
+                    lines.append(f'      ADJACENT LITERAL HINT 0x{literal:08x} -> 0x{dest:08x} {label}; reachability unproven')
+                    if any('flash' in section for _,section in names):
+                        lines.append('      FLASH TARGET CANDIDATE: investigate branch reachability before cache-off registration')
         lines.append(f'  Summary: {len(visited)} addresses, {flash} flash-section functions, {unresolved} unresolved sites/destinations; traversal truncated={bool(queue)}')
         if queue:
             placement_errors.append('Traversal truncated')
