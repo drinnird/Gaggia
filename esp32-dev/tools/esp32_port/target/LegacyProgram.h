@@ -5,11 +5,21 @@ namespace gaggia::target {
 // Native trusted recipe representation only. No Gen3 import or dynamic memory.
 // Bounds supplied by machine configuration; these are not hardware limits.
 enum class Curve : uint8_t { EaseInOut, EaseIn, EaseOut, Linear, Instant };
-struct PhaseLimits { float pressure,flow,weight,water;uint32_t timeMs; };
+struct PhaseLimits { float pressure,flow,weight,water;uint32_t timeMs; float temperatureMin=0,temperatureMax=0; };
 struct PhaseStops {int32_t timeMs=-1;float pressureAbove=-1,pressureBelow=-1,flowAbove=-1,flowBelow=-1,weight=-1,water=-1;};
-struct PhaseSpec {PredictivePhase meta{};float start=-1,end=0,restriction=-1;Curve curve=Curve::Instant;uint32_t transitionMs=0;PhaseStops stop{};};
+struct PhaseSpec {PredictivePhase meta{};float start=-1,end=0,restriction=-1;Curve curve=Curve::Instant;uint32_t transitionMs=0;PhaseStops stop{};float temperatureC=-1;};
 struct GlobalStops {int32_t timeMs=-1;float weight=-1,water=-1;};
-struct Program {static constexpr size_t Capacity=16;std::array<PhaseSpec,Capacity> phases{};size_t count=0;GlobalStops stop{};};
+struct Program {static constexpr size_t Capacity=16;std::array<PhaseSpec,Capacity> phases{};size_t count=0;GlobalStops stop{};float temperatureC=-1;};
+// -1 inherits; zero never represents a temperature. Old callers opt out of
+// overrides by leaving both reviewed temperature bounds at zero.
+inline bool temperatureOverrideValid(float t,const PhaseLimits& l){
+    return t==-1||(std::isfinite(t)&&std::isfinite(l.temperatureMin)&&std::isfinite(l.temperatureMax)&&l.temperatureMin>10&&l.temperatureMax>=l.temperatureMin&&t>=l.temperatureMin&&t<=l.temperatureMax);
+}
+inline bool hasTemperatureOverrides(const Program& p){
+    if(p.temperatureC!=-1)return true;
+    for(size_t i=0;i<p.count&&i<p.Capacity;++i)if(p.phases[i].temperatureC!=-1)return true;
+    return false;
+}
 struct ProgramSample {float pressure=0,flow=0,weight=0,water=0;};
 enum class ProgramState {Idle, Running, Finished, Fault};
 class LegacyProgram {
@@ -56,10 +66,10 @@ private:
     bool duration(int32_t t)const{return t==-1||(t>=0&&uint32_t(t)<=limits_.timeMs);}
     static bool noMaintenanceSoak(const PhaseSpec& x){return x.meta.pressureMode&&x.start==-1&&x.end==-1&&x.restriction==-1&&x.transitionMs==0&&x.curve==Curve::Instant;}
     bool validate(const Program& p)const{
-        if(!positive(limits_.pressure)||!positive(limits_.flow)||!positive(limits_.weight)||!positive(limits_.water)||!limits_.timeMs||!p.count||p.count>Program::Capacity||!duration(p.stop.timeMs)||!field(p.stop.weight,limits_.weight)||!field(p.stop.water,limits_.water))return false;
+        if(!positive(limits_.pressure)||!positive(limits_.flow)||!positive(limits_.weight)||!positive(limits_.water)||!limits_.timeMs||!temperatureOverrideValid(p.temperatureC,limits_)||!p.count||p.count>Program::Capacity||!duration(p.stop.timeMs)||!field(p.stop.weight,limits_.weight)||!field(p.stop.water,limits_.water))return false;
         for(size_t i=0;i<p.count;++i){const auto& x=p.phases[i];const auto& s=x.stop;
             const float bound=x.meta.pressureMode?limits_.pressure:limits_.flow;
-            if(!x.meta.valid()||x.meta.preinfusionTarget>limits_.pressure||x.meta.multiFlowStart>limits_.pressure||x.meta.transitionFlowStart>limits_.pressure||!field(x.start,bound)||!field(x.end,bound)||(x.end<0&&!noMaintenanceSoak(x))||!field(x.restriction,x.meta.pressureMode?limits_.flow:limits_.pressure)||unsigned(x.curve)>unsigned(Curve::Instant)||x.transitionMs>limits_.timeMs||!duration(s.timeMs)||!field(s.pressureAbove,limits_.pressure)||!field(s.pressureBelow,limits_.pressure)||!field(s.flowAbove,limits_.flow)||!field(s.flowBelow,limits_.flow)||!field(s.weight,limits_.weight)||!field(s.water,limits_.water))return false;
+            if(!temperatureOverrideValid(x.temperatureC,limits_)||!x.meta.valid()||x.meta.preinfusionTarget>limits_.pressure||x.meta.multiFlowStart>limits_.pressure||x.meta.transitionFlowStart>limits_.pressure||!field(x.start,bound)||!field(x.end,bound)||(x.end<0&&!noMaintenanceSoak(x))||!field(x.restriction,x.meta.pressureMode?limits_.flow:limits_.pressure)||unsigned(x.curve)>unsigned(Curve::Instant)||x.transitionMs>limits_.timeMs||!duration(s.timeMs)||!field(s.pressureAbove,limits_.pressure)||!field(s.pressureBelow,limits_.pressure)||!field(s.flowAbove,limits_.flow)||!field(s.flowBelow,limits_.flow)||!field(s.weight,limits_.weight)||!field(s.water,limits_.water))return false;
         }return true;
     }
     bool sampleValid(ProgramSample s)const{return std::isfinite(s.pressure)&&std::isfinite(s.flow)&&s.flow>=0&&std::isfinite(s.weight)&&s.weight>=lastSample_.weight&&std::isfinite(s.water)&&s.water>=lastSample_.water;}

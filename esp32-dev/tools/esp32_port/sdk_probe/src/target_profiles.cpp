@@ -8,7 +8,7 @@
 #include <LittleFS.h>
 namespace {
 using namespace gaggia::target;
-constexpr PhaseLimits limits{12,12,100,200,180000};
+constexpr PhaseLimits limits{12,12,100,200,180000,85,98};
 ProfileLibrary bank(limits);
 ProfileSelection selection;
 ProfileJournal journal(limits);
@@ -45,7 +45,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_library_link_check(){
     // Separate fixture never invoked by setup/loop, no storage access here.
     if(!name.assign("Fixture",7)||bank.create(bank.generation(),name,p,id)!=ProfileResult::Ok)return 0;
     if(bank.setFavorite(bank.generation(),0,id)!=ProfileResult::Ok)return 0;
-    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
+    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000,85,98},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow machine(cfg);
     const auto selected=bank.select(id,1,machine);
     return unsigned(selected)+unsigned(bank.count());

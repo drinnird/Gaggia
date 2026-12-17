@@ -67,3 +67,5 @@ WP35 is cumulative over WP34. The mandatory `browser_profile_regressions` stage 
 WP36 adds mandatory `community_preview_regressions`, extends the real host TLS suite and the paired virtual machine-output workload. Expected target run: 44 required stages, 30 linked entry points. No new target entry point or physical startup is required; the existing authenticated path retains the preview implementation.
 
 WP37 adds mandatory `local_enrollment_regressions` and `gaggia_local_enrollment_link_check`. Expected target diagnostics: 45 stages and 31 retained entry points. The local commissioning coordinator is inert in the SDK probe. No network startup or physical deployment is authorized by compilation. See `esp32-dev/LOCAL-ENROLLMENT.md`.
+
+WP38 adds mandatory `profile_temperature_regressions` (46 target-inclusive stages; 31 retained entry points). Native v1/v2 profile interchange and temperature-aware controller selection are compile-only candidates; see `esp32-dev/PROFILE-TEMPERATURE.md`. Do not flash the probe.

@@ -16,3 +16,13 @@ const raw=JSON.stringify(native).replace('"name":','"name":"first","name":').rep
 const p={ticket:100,id:5,revision:2};for(const state of ['applied','busy','invalid'])assert.equal(checkSelectionReceipt(p,{...p,state}),state);assert.equal(checkSelectionReceipt(p,{ticket:100,state:'pending'}),'pending');for(const bad of [{...p,ticket:101,state:'applied'},{...p,revision:3,state:'applied'},{...p,id:2,state:'applied'},{...p,state:'started'}])assert.throws(()=>checkSelectionReceipt(p,bad));
 for(let n=0;n<1000;n++){const c=new CatalogCache();c.accept({generation:10});const page={generation:10,offset:0,total:1,favorites:[0,0,0,0,0],entries:[entry(1)]};switch(n%6){case 0:page.generation++;break;case 1:page.offset++;break;case 2:page.entries[0].revision=0;break;case 3:page.entries[0].id=4294967296;break;case 4:page.favorites[0]=2;break;case 5:page.entries[0].phases=17;break}assert.throws(()=>c.accept(page));assert.equal(c.entries.length,0);assert(!c.complete)}
 console.log('Native browser editor: full field round trip, exact decimal and raw import preservation, new/edit/copy identities, generation conflict, receipt validation, invalid numeric/name/schema inputs and 1000 malformed catalog pages passed.');
+
+const tempNative={...native,format:'gaggia-native-v2',temperature_c:92.5,phase_temperatures_c:[96.25]};
+const tempDraft=loadedDraft(tempNative,i);assert.deepEqual(JSON.parse(draftBody(tempDraft)),tempNative);
+tempDraft.phases.push({...JSON.parse(JSON.stringify(tempDraft.phases[0])),temperature:'88.125'});tempDraft.phases.reverse();assert.deepEqual(JSON.parse(draftBody(tempDraft)).phase_temperatures_c,[88.125,96.25]);
+tempDraft.temperature='-1';tempDraft.phases.forEach(p=>p.temperature='-1');assert.equal(JSON.parse(draftBody(tempDraft)).format,'gaggia-native-v1');
+for(const t of [null,0,10,-2,'93',Infinity])assert.throws(()=>checkNative({...tempNative,temperature_c:t}));
+for(const a of [[],[-1,-1],[null],[0]])assert.throws(()=>checkNative({...tempNative,phase_temperatures_c:a}));
+assert.throws(()=>checkNative({...tempNative,temperature_c:-1,phase_temperatures_c:[-1]}));assert.throws(()=>checkNative({...tempNative,format:'gaggia-native-v1'}));
+assert.equal(nativeImport(JSON.stringify(tempNative)),JSON.stringify(tempNative));
+console.log('Native v2 browser round trip, phase reordering, inheritance and invalid temperature schema passed.');

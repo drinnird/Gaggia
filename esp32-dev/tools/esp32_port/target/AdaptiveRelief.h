@@ -1,7 +1,7 @@
 #pragma once
 #include "IdleRelief.h"
 namespace gaggia::target {
-// Shadow experiment only. No production values or user/profile overrides.
+// Shadow experiment only. No production pressure limits or remote guard overrides.
 // Pressure in calibrated gauge bar. All upper limits require hydraulic review.
 struct AdaptiveReliefSettings {
     bool enabled=false;
@@ -29,6 +29,9 @@ public:
             cancel(haveTime_&&now<last_?last_:now);inputInvalid_=true;return status();
         }
         haveTime_=true;last_=now;
+        // A changed idle target must earn a new readiness hold. Preserve any
+        // active bounded pulse, independent pressure guard, and retry budgets.
+        if(target!=target_){ready_=false;near_=false;target_=target;}
         if(idle&&raw>=s_.guardBar)guard_=true; // raw pressure, not delayed filter or temperature readiness
         // A low observation made after a pulse may clear budgets; a replayed
         // sample from before the pulse cannot. No inference about valve position.
@@ -72,7 +75,7 @@ public:
 private:
     ReliefView status()const{ReliefView v;v.inhibitHeat=guard_;v.highIdlePressure=guard_;v.routineExhausted=routineExhausted_;v.guardExhausted=guardExhausted_;v.inputInvalid=inputInvalid_;return v;}
     void end(uint64_t now){active_=false;settling_=true;ended_=now;}
-    const AdaptiveReliefSettings s_;uint64_t last_=0,nearAt_=0,start_=0,ended_=0;
+    const AdaptiveReliefSettings s_;float target_=-1;uint64_t last_=0,nearAt_=0,start_=0,ended_=0;
     unsigned routineAttempts_=0,guardAttempts_=0;
     ReliefDiagnostics diag_{};
     bool haveTime_=false,ready_=false,near_=false,active_=false,settling_=false,guard_=false,routineExhausted_=false,guardExhausted_=false,inputInvalid_=false;
