@@ -1,4 +1,5 @@
 #include "ProfileApi.h"
+#include "CommunityPreviewApi.h"
 #include "ShadowTransaction.h"
 #include <cassert>
 #include <iostream>
@@ -102,6 +103,8 @@ using WorkObservation=std::tuple<uint64_t,unsigned,unsigned,float,bool,bool,bool
 static std::vector<WorkObservation> workload(unsigned rate,bool busy){
     using namespace gaggia::control;using namespace gaggia::simulation;
     Fixture f;const auto original=recipe(),edited=recipe(3);assert(f.call(M::Post,"/api/v1/profiles/0",original)==201);
+    CommunityPreviewApi community({80000,100000,12000,8000,180000,200000,100000,30000,5000});
+    std::string document="{\"name\":\"32 phase preview\",\"waterTemperature\":93,\"phases\":[";for(unsigned i=0;i<32;++i){if(i)document+=',';document+=R"({"type":"PRESSURE","target":{"end":9,"curve":"INSTANT"},"stopConditions":{"time":30000}})";}document+="]}";document.resize(16384,' ');uint64_t nextPreview=0;unsigned previews=0;
     MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{rate==50||rate==100?50u:60u,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow m(settings);assert(m.selectManual(2,0));LineTiming t{};assert(timingFor(rate,t));ShadowPump pump;assert(pump.reset(0));uint64_t now=0;for(int i=0;i<33;++i){now+=t.nominalUs;pump.edge(now,[](uint64_t){return true;});}
     uint64_t edge=now+t.nominalUs,alarm=UINT64_MAX,ctl=now,nextWork=0;bool brew=false;std::vector<WorkObservation> trace;unsigned work=0;uint32_t ticket=1;bool pending=false;
@@ -112,14 +115,15 @@ static std::vector<WorkObservation> workload(unsigned rate,bool busy){
             if(work%3==0){assert(f.call(M::Put,"/api/v1/profiles/"+base,edited)==200);assert(f.call(M::Put,"/api/v1/profiles/"+base,original)==409);}
             else if(work%3==1){assert(f.call(M::Put,"/api/v1/favorites/"+std::to_string(gen)+"/0/1")==200);}
             else{assert(f.call(M::Post,"/api/v1/profiles/"+std::to_string(gen),"{}")==400);assert(!pending);assert(f.call(M::Post,"/api/v1/select/"+base)==202);++ticket;pending=true;}
+            if(now>=nextPreview){nextPreview=now+1000000;const auto before=f.bank.generation();const auto r=community.handle({M::Post,CommunityPreviewApi::Path,"application/json",document},full,now,f.out.data(),f.out.size());assert(r.status==200&&f.bank.generation()==before);++previews;}
             ++work;
         }
         trace.emplace_back(now,unsigned(view.mode),unsigned(view.fault),view.grant.demand.pump,view.grant.demand.heat,view.grant.demand.valve,view.grant.allowed,stats.logicalGate,view.grant.expires,stats.activations,stats.arms,stats.callbacks);
     };
     auto until=[&](MachineMode mode,uint64_t span){uint64_t end=now+span;while(m.view().mode!=mode&&now<end)step();assert(m.view().mode==mode);};
     until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/1/1/1")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("applied")!=std::string::npos);
-    brew=true;until(MachineMode::Brew,100000);const auto start=now;until(MachineMode::ShotComplete,31000000);assert(now-start>=30000000&&now-start<30100000);if(busy)assert(work>=290);brew=false;until(MachineMode::Idle,100000);return trace;
+    brew=true;until(MachineMode::Brew,100000);const auto start=now;until(MachineMode::ShotComplete,31000000);assert(now-start>=30000000&&now-start<30100000);if(busy)assert(work>=290&&previews>=29);brew=false;until(MachineMode::Idle,100000);return trace;
 }
-static void isolation(){size_t compared=0;for(unsigned rate:{50u,60u,100u,120u}){const auto clean=workload(rate,false),loaded=workload(rate,true);assert(clean==loaded);compared+=clean.size();}std::cout<<compared<<" identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs; not physical scheduling evidence.\n";}
+static void isolation(){size_t compared=0;for(unsigned rate:{50u,60u,100u,120u}){const auto clean=workload(rate,false),loaded=workload(rate,true);assert(clean==loaded);compared+=clean.size();}std::cout<<compared<<" identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs including at least 116 maximum-size community previews; not physical scheduling evidence.\n";}
 
 int main(){apiTests();budgets();selection();integrated();isolation();}

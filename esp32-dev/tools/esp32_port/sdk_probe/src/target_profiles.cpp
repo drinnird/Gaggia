@@ -106,7 +106,9 @@ namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummar
 namespace {
 gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
 gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage});
-gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi,&monitorApi);
+// Screening envelope from WP26 fixture, not hardware safety limits.
+gaggia::target::CommunityPreviewApi communityApi({80000,100000,12000,8000,180000,200000,100000,30000,5000});
+gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi,&monitorApi,&communityApi);
 gaggia::target::HeaderAuthenticatedProfileApi headerApi(authenticatedApi);
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsigned operation,uint64_t now,bool trustedWrite,gaggia::target::WebEntropy entropy,void* context,gaggia::target::WebCredentials& credentials,bool verifiedTls,const gaggia::target::WebHeader* headers,size_t count,gaggia::target::ApiMethod method,std::string_view path,std::string_view body,char* output,size_t capacity,size_t& written){

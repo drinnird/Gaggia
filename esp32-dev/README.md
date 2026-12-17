@@ -1,4 +1,4 @@
-# Gaggia ESP32 - WP35 cumulative development overlay
+# Gaggia ESP32 - WP36 cumulative development overlay
 
 **Not deployable machine firmware.** Retains all prior development candidates and mandatory legacy behavioral regression gates. No changes to legacy source or the STM32 production workflow. The ESP32 probe remains inert: task launch, timer, GPIO input, sensor and display functions are linked but never called. No physical actuator GPIO access. No imported profile can energize a machine.
 
@@ -17,3 +17,5 @@ WP31 adds the explicit single-client station-bound HTTPS handshake and admission
 WP32 adds an explicit station owner, DHCP/link identity, reconnect backoff, session revocation and optional local HTTPS discovery. No RF or service startup in the compile probe. See `docs/esp32/WP32_STATUS.md`.
 
 WP35 extends the embedded monitor with structured native profile editing, import/export, favorites and controller receipts, preserving nonblocking one-request browser pacing. Adds a paired 30-second virtual interface-load regression; physical timing under interface load remains unqualified. See `WEB-PROFILE-EDITOR.md`.
+
+WP36 adds authenticated Gen 3 community JSON inspection in the browser, using the exact existing structural parser and compatibility gap inventory. Preview only, no native insertion, selection, or execution. See `WEB-COMMUNITY-PREVIEW.md`.

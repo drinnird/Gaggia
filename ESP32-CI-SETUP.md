@@ -63,3 +63,5 @@ WP33 adds `monitor_api_regressions`, `partition_budget_regressions`, and `sdk_pa
 The mandatory `dashboard_regressions` stage uses the GitHub runner's Node.js and G++/OpenSSL toolchain. It checks deterministic embedding, bounded browser data handling and static-page transport; see `esp32-dev/WEB-DASHBOARD.md`. No browser, local provisioning or ESP32 execution is required for this CI run.
 
 WP35 is cumulative over WP34. The mandatory `browser_profile_regressions` stage adds Node.js native editor validation; the existing API and HTTPS tests expand virtual extraction-isolation and real host TLS coverage. Expected 43 diagnostic stages and 30 linked target anchors. The optional local Chromium DOM fixture is documented in `esp32-dev/WEB-PROFILE-EDITOR.md`; no manual test or physical deployment is required.
+
+WP36 adds mandatory `community_preview_regressions`, extends the real host TLS suite and the paired virtual machine-output workload. Expected target run: 44 required stages, 30 linked entry points. No new target entry point or physical startup is required; the existing authenticated path retains the preview implementation.
