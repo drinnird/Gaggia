@@ -8,6 +8,7 @@
 #include <esp_intr_alloc.h>
 #include <esp_timer.h>
 #include "../../target/ShadowPump.h"
+#include "../../target/PumpRegulation.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
 namespace {
@@ -84,6 +85,13 @@ uint64_t takeShadowCount(){
     const auto count=shadow.takeCount();
     portEXIT_CRITICAL(&mux);return count;
 }
+CountSnapshot countSnapshot(){
+    if(!ready||xPortGetCoreID()!=1)return {};
+    portENTER_CRITICAL(&mux);
+    const auto now=clockUs(); shadow.poll(now); const auto st=shadow.stats();
+    const CountSnapshot result{now,st.activations,st.rate!=0&&st.fault==ShadowFault::None,st.rate};
+    portEXIT_CRITICAL(&mux);return result;
+}
 ShadowStats snapshot(){
     if(!ready||xPortGetCoreID()!=1)return {};
     portENTER_CRITICAL(&mux);
@@ -100,4 +108,16 @@ extern "C" __attribute__((noinline)) unsigned gaggia_shadow_link_check(){
     const auto ok=shadowCommand(0,0);
     const auto s=snapshot();
     return static_cast<unsigned>(ok)+s.rate+static_cast<unsigned>(s.callbacks)+static_cast<unsigned>(takeShadowCount());
+}
+
+// Compile/link only; no initialization, no demand and no actuator access.
+extern "C" __attribute__((noinline)) unsigned gaggia_flow_link_check(){
+    using namespace gaggia::target;
+    const auto snap=countSnapshot();
+    PumpRegulation pump({60,.27f,-.2f,12.f}); // synthetic test values only
+    FlowAccounting flow(200000);
+    flow.begin(snap);
+    const auto f=flow.update(countSnapshot(),3.f,pump);
+    const auto d=pump.pressure(8.f,2.f,3.f,f.mlPerSecond,0.f);
+    return d.valid?d.percent:0;
 }
