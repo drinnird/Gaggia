@@ -54,6 +54,7 @@ public:
         length=w.pos;return NativeJsonResult::Ok;
     }
 private:
+    friend class Gen3ProfilePreview;
     struct Reader{
         const char* p;size_t n,pos=0;
         void ws(){while(pos<n&&(p[pos]==' '||p[pos]=='\t'||p[pos]=='\r'||p[pos]=='\n'))++pos;}
@@ -84,7 +85,7 @@ private:
         bool literalString(const char* s){char b[32];size_t k=0;return string(b,sizeof b,k)&&k==std::strlen(s)&&!std::memcmp(b,s,k);}
         int key(std::initializer_list<const char*> keys){char b[32];size_t k=0;if(!string(b,sizeof b,k))return -1;int i=0;for(auto s:keys){if(k==std::strlen(s)&&!std::memcmp(b,s,k))return i;++i;}return -1;}
         static bool digit(char c){return c>='0'&&c<='9';}
-        bool token(char (&b)[64],bool integer){
+        template<size_t N> bool token(char (&b)[N],bool integer){
             ws();const auto start=pos;if(pos<n&&p[pos]=='-')++pos;
             if(pos==n||!digit(p[pos]))return false;
             if(p[pos]=='0')++pos;else while(pos<n&&digit(p[pos]))++pos;
