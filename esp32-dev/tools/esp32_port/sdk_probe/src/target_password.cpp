@@ -85,3 +85,25 @@ extern "C" __attribute__((noinline)) bool gaggia_tls_io_link_check(gaggia::targe
     if(op==1)return pump.step(now);
     pump.abort();return false;
 }
+
+#include "esp_https_endpoint.h"
+#include <new>
+namespace {
+struct EspHttpsFixture {
+    EspHttpsEndpoint endpoint{associatedEntropy,nullptr};
+    WebConnection<EspHmac> connection{localOwnerLogin(),profileWebSessionsForLocalAuth(),profileHeadersForTransport(),{5000000,30000000,5000000},associatedEntropy,nullptr};
+    WebTransportPump<WebConnection<EspHmac>,EspHttpsEndpoint> pump{connection,endpoint};
+    HttpsLifecycle<decltype(pump),EspHttpsEndpoint> service{pump,endpoint,{5000000,1000000,100000}};
+};
+}
+// Inert link anchor, not a running HTTPS server. One service owner, caller
+// provides local DER credentials and explicit link permission. No RF startup.
+extern "C" __attribute__((noinline)) unsigned gaggia_https_listener_link_check(unsigned op,uint64_t now,bool permitted,const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen){
+    static EspHttpsFixture* fixture=nullptr;
+    if(op==0){if(fixture||!permitted)return 0;auto* f=new(std::nothrow) EspHttpsFixture;if(!f)return 0;if(!f->endpoint.configure(cert,certLen,key,keyLen)){delete f;return 0;}fixture=f;return 1;}
+    if(!fixture)return 0;
+    if(op==1)return fixture->service.start(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());
+    if(op==2){const bool active=fixture->service.step(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}
+    if(op==3){delete fixture;fixture=nullptr;profileWebSessionsForLocalAuth().revokeAll();return 1;}
+    return 0;
+}

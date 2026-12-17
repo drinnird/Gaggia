@@ -14,7 +14,8 @@ public:
     WebTransportPump(Connection& connection,Io& io):connection_(connection),io_(io){}
     WebTransportPump(const WebTransportPump&)=delete;WebTransportPump& operator=(const WebTransportPump&)=delete;
     ~WebTransportPump(){abort();}
-    bool begin(bool establishedTls,uint64_t now){if(active_||!connection_.begin(establishedTls,now))return false;active_=true;return true;}
+    bool begin(bool establishedTls,uint64_t now){if(active_||!connection_.begin(establishedTls,now))return false;active_=true;completed_=false;return true;}
+    bool completed()const{return completed_;}
     bool step(uint64_t now){
         if(!active_)return false;
         const auto before=connection_.state();connection_.poll(now);
@@ -35,6 +36,7 @@ public:
             if(r.state==TransportIoState::Wait&&r.count==0)return true;
             if(r.state!=TransportIoState::Progress||!r.count||r.count>s.size()){abort();return false;}
             if(!connection_.acknowledge(r.count,now)){abort();return false;}
+            if(connection_.state()==ConnectionState::Closed)completed_=true;
         }
         if(connection_.state()==ConnectionState::Closed){abort();return false;}
         return true;
@@ -43,6 +45,6 @@ public:
     // TLS close/free is the caller's responsibility, not a controller action.
     void abort(){if(active_)connection_.disconnect();eraseWebMemory(read_.data(),read_.size());active_=false;waitingRead_=false;}
 private:
-    Connection& connection_;Io& io_;std::array<char,Connection::Chunk> read_{};bool active_=false,waitingRead_=false;
+    Connection& connection_;Io& io_;std::array<char,Connection::Chunk> read_{};bool active_=false,waitingRead_=false,completed_=false;
 };
 }

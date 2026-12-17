@@ -1,4 +1,4 @@
-# Gaggia ESP32 - WP21 cumulative development overlay
+# Gaggia ESP32 - WP31 cumulative development overlay
 
 **Not deployable machine firmware.** Retains all prior development candidates and mandatory legacy behavioral regression gates. No changes to legacy source or the STM32 production workflow. The ESP32 probe remains inert: task launch, timer, GPIO input, sensor and display functions are linked but never called. No physical actuator GPIO access. No imported profile can energize a machine.
 
@@ -11,3 +11,5 @@ WP20 adds volatile bounded shot history, termination metadata, cursor-checked CS
 WP21 adds a native recipe library with revision-checked edits, favorite mapping, validated binary images and simulated two-slot recovery. No real flash writes, HMI editor or executable community import. See `docs/esp32/WP21_STATUS.md`.
 
 WP30 adds a bounded established-TLS request/response connection candidate, authenticated logout and cooperative mbedTLS I/O adapter. No server or network startup is enabled. See `docs/esp32/WP30_STATUS.md`.
+
+WP31 adds the explicit single-client station-bound HTTPS handshake and admission candidate; the compile probe remains inert. See `docs/esp32/WP31_STATUS.md`.
