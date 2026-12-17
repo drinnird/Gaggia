@@ -9,6 +9,8 @@
 #include <esp_timer.h>
 #include "../../target/ShadowPump.h"
 #include "../../target/PumpRegulation.h"
+#include "../../target/BrewControl.h"
+#include "../../target/ShadowTransaction.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
 namespace {
@@ -92,6 +94,21 @@ CountSnapshot countSnapshot(){
     const CountSnapshot result{now,st.activations,st.rate!=0&&st.fault==ShadowFault::None,st.rate};
     portEXIT_CRITICAL(&mux);return result;
 }
+// Core-1 task only. Float/control math runs outside the ISR spinlock.
+// This is a shadow-only transaction candidate; never called by setup/loop.
+bool brewTransaction(BrewControl& brew,SessionInput input,const BrewCommand& requested){
+    if(!ready||xPortGetCoreID()!=1)return false;
+    portENTER_CRITICAL(&mux);
+    const auto captured=clockUs();shadow.poll(captured);const auto observed=shadow.stats();
+    portEXIT_CRITICAL(&mux);
+    ShadowTransaction plan(captured,observed);
+    brew.tick(captured,input,requested,plan);
+    portENTER_CRITICAL(&mux);
+    const auto commitAt=clockUs();const bool ok=plan.commit(commitAt,2000,shadow); // synthetic planning limit
+    portEXIT_CRITICAL(&mux);
+    if(!ok)brew.abort(captured,plan); // backend is already OFF under lock
+    return ok;
+}
 ShadowStats snapshot(){
     if(!ready||xPortGetCoreID()!=1)return {};
     portENTER_CRITICAL(&mux);
@@ -120,4 +137,12 @@ extern "C" __attribute__((noinline)) unsigned gaggia_flow_link_check(){
     const auto f=flow.update(countSnapshot(),3.f,pump);
     const auto d=pump.pressure(8.f,2.f,3.f,f.mlPerSecond,0.f);
     return d.valid?d.percent:0;
+}
+
+// Compile/link only; never called, no backend initialization or GPIO writes.
+extern "C" __attribute__((noinline)) unsigned gaggia_transaction_link_check(){
+    using namespace gaggia::target;
+    const gaggia::control::Policy policy{1,150,-.2f,12,100000,30000,15000,15000,60000000};
+    BrewControl brew(policy,{60,.27f,-.2f,12},50000,100000);
+    return static_cast<unsigned>(brewTransaction(brew,{},{}));
 }
