@@ -54,3 +54,5 @@ Reference documentation: https://docs.github.com/en/actions/concepts/workflows-a
 WP16 extends the mandatory adaptive_pressure_regressions and machine_integration stages with quiet routine retry exhaustion, manually relieved pressure traces, high-pressure-only warning and separate bounded guard retries. The runtime default remains legacy; do not deploy or copy fixture values to a machine.
 
 WP17 adds the required `timing_placement_regressions` stage and makes the existing ELF inventory reject flash-resident project ISR roots or directly resolved project callees. It does not certify indirect calls, data placement or cache-off operation. Interrupt registrations remain non-IRAM; no physical output is enabled.
+
+WP27 adds the transport-neutral native profile API and mandatory `profile_api_regressions`. The target probe retains 23 anchors; no network listener or credentials are installed. See `esp32-dev/PROFILE-API.md`.

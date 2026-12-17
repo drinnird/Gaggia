@@ -89,3 +89,11 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_editor_link_check(u
     }
     return unsigned(receipt.status);
 }
+#include "../../target/ProfileApi.h"
+namespace {
+// Compile-only policy fixture. Not production request limits or authentication.
+gaggia::target::ProfileApi profileApi(bank,selection,limits,{20,1000000});
+}
+extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(const gaggia::target::ProfileApiRequest& req,const gaggia::target::VerifiedAccess& access,uint64_t now,char* output,size_t capacity,size_t& written){
+    profileApi.pollSelection();const auto result=profileApi.handle(req,access,now,output,capacity);written=result.length;return result.status;
+}
