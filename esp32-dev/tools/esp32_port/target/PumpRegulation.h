@@ -34,12 +34,12 @@ public:
         return {flow/f.value,true};
     }
     PumpDemand pressure(float target,float restriction,float p,float measuredFlow,float change) const {
-        if(!std::isfinite(target)||target<0||target>c_.maxPressure||!std::isfinite(restriction)||restriction<0||
+        if(!std::isfinite(target)||target<0||target>c_.maxPressure||!std::isfinite(restriction)||(restriction<0&&restriction!=-1)||
            !std::isfinite(change)||!std::isfinite(measuredFlow)||measuredFlow<0||!perClick(p).valid)return {};
         if(target==0)return {0,true};
-        const auto maintain=cpsFor(measuredFlow,p),limit=cpsFor(restriction,p);
+        const auto maintain=cpsFor(measuredFlow,p),limit=cpsFor(std::fmax(0.f,restriction),p);
         if(!maintain.valid||!limit.valid)return {};
-        const float cap=restriction==0?1.f:limit.value/static_cast<float>(c_.mainsHz);
+        const float cap=restriction<=0?1.f:limit.value/static_cast<float>(c_.mainsHz);
         const float hold=maintain.value/static_cast<float>(c_.mainsHz);
         const float diff=target-p;
         float pct=0;
@@ -49,11 +49,11 @@ public:
         return quantize(pct);
     }
     PumpDemand flow(float target,float restriction,float p,float measuredFlow,float change) const {
-        if(!std::isfinite(target)||target<0||!std::isfinite(restriction)||restriction<0||restriction>c_.maxPressure||
+        if(!std::isfinite(target)||target<0||!std::isfinite(restriction)||(restriction<0&&restriction!=-1)||restriction>c_.maxPressure||
           !std::isfinite(measuredFlow)||measuredFlow<0||!std::isfinite(change)||!perClick(p).valid)return {};
-        // A zero flow request is always OFF; unlike legacy fallback to pressure control.
-        if(target==0)return {0,true};
+        // Legacy restriction takes precedence, including a zero flow target.
         if(restriction>0&&p>restriction*0.5f)return pressure(restriction,target,p,measuredFlow,change);
+        if(target==0)return {0,true};
         const auto v=cpsFor(target,p);
         return v.valid?quantize(v.value/static_cast<float>(c_.mainsHz)):PumpDemand{};
     }

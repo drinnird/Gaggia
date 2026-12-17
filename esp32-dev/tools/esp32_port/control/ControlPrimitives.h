@@ -22,9 +22,12 @@ inline Decoded temperature31855(uint32_t word,bool transferOk) {
     if(!transferOk || (word & 0x0003000fu)) return {};
     return {signedBits(word>>18,14)*0.25f,true};
 }
-struct Sample { float value=0; uint64_t time=0; bool valid=false; };
+// An invalid publication may explicitly identify a failed transport. Unknown
+// faults, register/format mismatches and timestamp errors are never retryable.
+enum class SampleFailure : uint8_t { None, Transport, Integrity };
+struct Sample { float value=0; uint64_t time=0; bool valid=false; SampleFailure failure=SampleFailure::None; };
 inline bool usable(const Sample& s,uint64_t now,uint64_t maxAge,float low,float high) {
-    return s.valid && s.time<=now && now-s.time<=maxAge && std::isfinite(s.value) && s.value>=low && s.value<=high;
+    return s.valid && s.failure==SampleFailure::None && s.time<=now && now-s.time<=maxAge && std::isfinite(s.value) && s.value>=low && s.value<=high;
 }
 // One consumer per schedule. At most one release per poll; count dropped slots.
 struct Release { bool due=false; uint64_t missed=0; uint64_t late=0; bool error=false; };

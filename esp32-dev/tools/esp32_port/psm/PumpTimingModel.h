@@ -50,7 +50,7 @@ private:
 };
 
 enum class Fault { None, LineLost, LeaseExpired, TimerArmFailed, ClockRegression, BadRate };
-struct EdgeResult { bool accepted=false; bool gate=false; bool counted=false; uint64_t generation=0; };
+struct EdgeResult { bool accepted=false; bool gate=false; bool counted=false; uint64_t generation=0; bool leaseSkipped=false; };
 class PumpTimingModel {
 public:
     // A fresh qualification is supplied by the fixture; calling this is an
@@ -96,7 +96,13 @@ public:
         // Never enable unless expiry has been successfully arranged. Reject
         // a pulse whose deadline extends past authorization expiry.
         if(!timerCanArm || now>UINT64_MAX-timing_.gateUs) { trip(Fault::TimerArmFailed); return {true,false,false,generation_}; }
-        if(leaseEnd_-now<timing_.gateUs) { trip(Fault::LeaseExpired); return {true,false,false,generation_}; }
+        if(leaseEnd_-now<timing_.gateUs) {
+            // An authorized command may be renewed before actual expiry. Do
+            // not start an incompletely authorized pulse or its held half.
+            // A genuine lease expiry still faults in advance().
+            core_.suppressHeldDecision();cancelGate();
+            return {true,false,false,generation_,true};
+        }
         ++generation_; gateEnd_=now+timing_.gateUs; gate_=true;
         if(d.counted) { ++intervalCount_; ++totalCount_; }
         return {true,true,d.counted,generation_};

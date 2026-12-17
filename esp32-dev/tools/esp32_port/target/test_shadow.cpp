@@ -40,5 +40,5 @@ int main(){
         {Fixture f(rate);f.p.poll(f.now+f.t.nominalUs*2);assert(f.p.stats().fault==ShadowFault::Model);assert(!f.p.command(f.now+f.t.nominalUs*2,100,30000));}
         {Fixture f(rate);f.p.poll(f.now-1);assert(f.p.stats().fault==ShadowFault::Clock);}
     }
-    std::cout<<"PASS: "<<comparisons<<" shadow pump decision comparisons and 32 explicit fault/acknowledgement cases\n";
+    std::cout<<"PASS: "<<comparisons<<" shadow pump decision comparisons and 32 explicit fault/acknowledgement cases and 4 nonfault lease-boundary skips\n";
 }

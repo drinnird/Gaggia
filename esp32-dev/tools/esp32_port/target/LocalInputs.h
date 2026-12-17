@@ -4,7 +4,8 @@
 #include "../control/ControlPrimitives.h"
 namespace gaggia::target {
 // Input-only switch interpretation: a held switch at boot cannot authorize
-// a mode. Immediate release, debounced press, conflict requires all release.
+// a mode. Two-switch layout supports legacy brew+steam hot water after boot.
+// The optional third-input layout retains its previous conflict handling.
 // Actual operating-state policy belongs to the controller, not this decoder.
 enum class Selection : uint8_t { None, Brew, Steam, HotWater };
 enum class SwitchLayout : uint8_t { BrewSteam, BrewSteamWater };
@@ -27,6 +28,13 @@ public:
         last_=now;haveTime_=true;
         if(clockFault_)return clear();
         const unsigned mask=switchMask(layout_,brew,steam,water);
+        if(layout_==SwitchLayout::BrewSteam){
+            if(mask!=candidate_||!candidateValid_){candidate_=mask;since_=now;candidateValid_=true;clear();}
+            if(!mask){if(now-since_>=duration_)released_=true;return clear();}
+            if(!released_||now-since_<duration_)return clear();
+            activeMask_=mask;active_=mask==1?Selection::Brew:mask==2?Selection::Steam:Selection::HotWater;
+            return active_;
+        }
         if(mask!=0&&mask!=1&&mask!=2&&mask!=4){released_=false;candidateValid_=false;candidate_=0;since_=now;return clear();}
         if(mask!=candidate_||!candidateValid_){candidate_=mask;since_=now;candidateValid_=true;}
         if(!mask){if(now-since_>=duration_)released_=true;return clear();}
@@ -60,7 +68,9 @@ public:
         lastSequence_=pub.sequence;
         if(pub.sample.valid && (pub.sample.time>now || (haveSampleTime_&&pub.sample.time<lastSampleTime_))){fault_=true;return {};}
         if(pub.sample.valid){lastSampleTime_=pub.sample.time;haveSampleTime_=true;}
-        accepted_=pub.sample.valid&&std::isfinite(pub.sample.value)?pub.sample:control::Sample{};
+        if(pub.sample.valid&&std::isfinite(pub.sample.value)&&pub.sample.failure==control::SampleFailure::None)accepted_=pub.sample;
+        else if(!pub.sample.valid&&pub.sample.failure==control::SampleFailure::Transport&&pub.sample.time<=now&&(!haveSampleTime_||pub.sample.time>=lastSampleTime_))accepted_=pub.sample;
+        else accepted_={};
         return accepted_;
     }
     bool fault()const{return fault_;}

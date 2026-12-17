@@ -14,7 +14,7 @@ int main(){
         auto arm=[](uint64_t){return true;};for(int i=0;i<33;++i){now+=t.nominalUs;shadow.edge(now,arm);}
         BrewControl brew(policy,{hz,.27f,-.2f,12.f},50000,100000);BrewCommand cmd{{false,true,false,false,0,0,0},2,0,4};
         uint64_t edge=now+t.nominalUs,alarm=UINT64_MAX,control=now;bool held=false;
-        auto step=[&](){now=std::min({edge,alarm,control});if(now==alarm){shadow.expired(now);alarm=UINT64_MAX;}if(now==edge){shadow.edge(now,arm);if(shadow.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==control){ShadowTransaction plan(now,shadow.stats());brew.tick(now,input(now,held),cmd,plan);assert(plan.commit(now,2000,shadow));control+=5000;++ticks;}assert(shadow.stats().fault==ShadowFault::None);};
+        auto step=[&](){now=std::min({edge,alarm,control});if(now==alarm){shadow.expired(now);alarm=UINT64_MAX;}if(now==edge){shadow.edge(now,arm);if(shadow.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==control){ShadowTransaction plan(now,shadow.stats());brew.tick(now,input(now,held),cmd,plan);assert(plan.commit(now,brew.maxPlanningUs(),shadow));control+=5000;++ticks;}assert(shadow.stats().fault==ShadowFault::None);};
         step();assert(brew.state()==SessionState::Ready);
         for(unsigned shot=0;shot<3;++shot){held=true;while(brew.state()!=SessionState::Running)step();assert(brew.estimate().clicks==0&&brew.estimate().weight==0);
             const auto start=now;while(brew.state()==SessionState::Running&&now-start<20000000)step();assert(brew.state()==SessionState::Drain||brew.state()==SessionState::WaitRelease);assert(brew.estimate().weight>=4);const auto clicks=shadow.stats().activations;
@@ -39,7 +39,7 @@ int main(){
         b.tick(now+1000,input(now+1000,true),c,sh);assert(b.state()==SessionState::Running);
         auto fault=input(now+6000,true);auto time=now+6000;
         switch(scenario){case 0:fault.pressure.valid=false;break;case 1:fault.temperature.valid=false;break;case 2:c.target=NAN;break;case 3:fault.stop=true;break;case 4:fault.selection=Selection::Steam;break;case 5:time=now+120000;fault=input(time,true);break;case 6:fault.pressure.time=time+1;break;}
-        b.tick(time,fault,c,sh);assert(b.state()==SessionState::Faulted&&b.demand(time).pump==0&&!b.estimate().valid);
+        b.tick(time,fault,c,sh);assert(b.state()==(scenario==4?SessionState::Drain:SessionState::Faulted)&&b.demand(time).pump==0&&!b.estimate().valid);
     }
-    std::cout<<"PASS: "<<shots<<" consecutive shadow extractions, "<<ticks<<" control releases, held-switch inhibition, immutable stop target, estimator reset and invalidation, 7 integrated fault injections\n";
+    std::cout<<"PASS: "<<shots<<" consecutive shadow extractions, "<<ticks<<" control releases, held-switch inhibition, immutable stop target, estimator reset and invalidation, 6 integrated fault injections and normal mode exit\n";
 }

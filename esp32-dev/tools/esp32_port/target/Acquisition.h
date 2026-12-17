@@ -28,17 +28,29 @@ public:
         if(start<last_){configured_=false;return {};}
         if(start<readyAt_)return {};
         uint16_t cfg=0, raw=0;
-        if(!bus_.readRegister(1,cfg)||!matches(cfg)||!bus_.readRegister(0,raw)){configured_=false;return {};}
+        if(!bus_.readRegister(1,cfg))return busFailure(start);
+        if(!matches(cfg)){configured_=false;return {0,start,false,control::SampleFailure::Integrity};}
+        if(!bus_.readRegister(0,raw))return busFailure(start);
         const auto end=bus_.now();
-        if(end<start||end-start>=maxUs){configured_=false;return {};}
+        if(end<start){configured_=false;return {0,start,false,control::SampleFailure::Integrity};}
+        if(end-start>=maxUs)return busFailure(start);
         last_=end;
         auto d=control::pressure1015(raw,true);
-        if(!d.valid){configured_=false;return {};}
+        if(!d.valid){configured_=false;return {0,start,false,control::SampleFailure::Integrity};}
         return {d.value,start,true}; // transaction-start timestamp, not completion
     }
     bool configured()const{return configured_;}
     static bool matches(uint16_t cfg){return (cfg&0x7fff)==(AdsConfig&0x7fff);}
 private:
+    Sample busFailure(uint64_t start){
+        const auto end=bus_.now();
+        if(end<start){configured_=false;return {0,start,false,control::SampleFailure::Integrity};}
+        // Keep configuration candidate only; a fresh readback is mandatory
+        // before any later valid reading. No new sample or timestamp renewal.
+        last_=end;
+        // A failed transfer is not a fresh pressure reading.
+        return {0,start,false,control::SampleFailure::Transport};
+    }
     Bus& bus_; bool configured_=false; uint64_t readyAt_=0,last_=0;
 };
 // The transport owns one read-only SPI device. Reject late results and faults.

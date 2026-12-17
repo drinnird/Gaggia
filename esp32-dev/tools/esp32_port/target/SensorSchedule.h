@@ -2,7 +2,7 @@
 #include "LocalInputs.h"
 namespace gaggia::target {
 // Each instance belongs to one worker. No catch-up burst; publish a fresh
-// invalid publication on a missed slot or read failure. Timestamp comes from
+// publication after one fresh read, even on a missed slot. Timestamp comes from
 // transport, not scheduler. No allocation and no retry loops.
 class SensorSchedule {
 public:
@@ -12,8 +12,8 @@ public:
         const auto r=schedule_.poll(now);
         if(r.error||sequence_==UINT64_MAX){fault_=true;return false;}
         if(!r.due)return true;
-        control::Sample value{};
-        if(!r.missed)value=read();
+        // Skip obsolete deadlines, not the current acquisition.
+        control::Sample value=read();
         if(!publish(SamplePublication{++sequence_,value})){fault_=true;return false;}
         return true;
     }

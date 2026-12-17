@@ -11,6 +11,7 @@ struct ShadowStats {
     bool pending=false, logicalGate=false;
     ShadowFault fault=ShadowFault::None;
     simulation::Fault modelFault=simulation::Fault::None;
+    uint64_t leaseSkipped=0;
 };
 class ShadowPump {
 public:
@@ -57,6 +58,7 @@ public:
         if(!phase_.commit(now)){trip(ShadowFault::PhaseLost);return;}
         auto next=model_;
         const auto d=next.edge(now);
+        if(d.leaseSkipped)++leaseSkipped_;
         if(d.gate) {
             // Do not commit a counted decision until the alarm backend accepted it.
             if(!arm(timing_.gateUs)) { model_.edge(now,false); trip(ShadowFault::AlarmArm); return; }
@@ -77,7 +79,7 @@ public:
         model_.timerExpired(now,generation_);
     }
     ShadowStats stats() const {
-        return {arms_,callbacks_,maxLate_,model_.totalCount(),rate_,pending_,model_.gate(),fault_,model_.fault()};
+        return {arms_,callbacks_,maxLate_,model_.totalCount(),rate_,pending_,model_.gate(),fault_,model_.fault(),leaseSkipped_};
     }
     uint64_t takeCount(){return model_.takeCount();}
 private:
@@ -87,7 +89,7 @@ private:
     simulation::PumpTimingModel model_;
     simulation::LineTiming timing_{};
     bool haveTime_=false,pending_=false;
-    uint64_t last_=0,deadline_=0,generation_=0,arms_=0,callbacks_=0,maxLate_=0;
+    uint64_t last_=0,deadline_=0,generation_=0,arms_=0,callbacks_=0,maxLate_=0,leaseSkipped_=0;
     unsigned rate_=0;
     ShadowFault fault_=ShadowFault::None;
 };

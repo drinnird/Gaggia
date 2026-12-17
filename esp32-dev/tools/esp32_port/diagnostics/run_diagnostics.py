@@ -58,13 +58,13 @@ class Diagnostic:
         self.steps.append(dict(name=name,status='PASS' if ok else 'FAIL',detail=detail))
     def finish(self, target):
         bad = any(s['status'] not in ('PASS','SKIPPED') for s in self.steps)
-        required = {'environment_python','environment_gcc','environment_git','source_integrity','host_regressions','scenario_compile','scenario_run'}
+        required = {'environment_python','environment_gcc','environment_git','source_integrity','host_regressions','legacy_behavior_regressions','scenario_compile','scenario_run'}
         if target:
             required |= {'sdk_venv','sdk_install','sdk_version','sdk_compile','sdk_packages','sdk_outputs','sdk_python_packages','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory'}
         passed = {s['name'] for s in self.steps if s['status']=='PASS'}
         ok = not bad and required <= passed
         overall = 'PASS' if ok else 'FAIL'
-        report = {'format_version':1,'suite':'Gaggia WP10 automated diagnostics + shadow brew integration','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session, worker, flow and brew candidates' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
+        report = {'format_version':1,'suite':'Gaggia WP12 automated diagnostics + mandatory legacy behavioral gate','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session, worker, flow, brew, profile and thermal candidates' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
         (self.out/'results.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
         lines = ['# Gaggia automated diagnostics',f'Overall: **{overall}**',f'Scope: {report["scope"]}', '', 'No physical machine testing, actual firmware execution, release or deployment was performed.', 'Legacy defect reproduction messages are expected within a passing host suite; candidate repairs are tested in disposable copies.', '', '| Stage | Status | Details |','|---|---|---|']
         for s in self.steps:
@@ -103,8 +103,10 @@ def main():
             rel=f.relative_to(DEV)
             if f.is_file() and not f.is_symlink() and not any(x in {'.git','.pio','__pycache__'} for x in rel.parts): manifest.append(f'{sha(f)}  {rel.as_posix()}')
         (out/'development-sha256.txt').write_text('\n'.join(manifest)+'\n')
-        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp10.py','--source',source],PORT,420)
+        if ok: d.run('host_regressions',[sys.executable,'-u','-B',PORT/'run_wp11.py','--source',source],PORT,420)
         else: d.skip('host_regressions','Baseline mismatch: do not patch or characterize unreviewed sources')
+        if ok: d.run('legacy_behavior_regressions',[sys.executable,'-u','-B',PORT/'run_wp12_behavior.py','--source',source],PORT,180)
+        else: d.skip('legacy_behavior_regressions','Baseline mismatch')
         with tempfile.TemporaryDirectory(prefix='gaggia-diagnostics-') as tmp:
             tmp=Path(tmp); exe=tmp/'scenarios'
             built=d.run('scenario_compile',['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',HERE/'test_scenarios.cpp','-o',exe],HERE,120)
@@ -137,10 +139,10 @@ def main():
                     nm=tmp/'pio-core/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
                     if built and elf.is_file():
                         sym_ok=d.run('sdk_link_symbols',[nm,'--defined-only',elf],HERE,30,env)
-                        anchors={'gaggia_target_link_check','gaggia_shadow_link_check','gaggia_inputs_link_check','gaggia_session_link_check','gaggia_workers_link_check','gaggia_flow_link_check','gaggia_brew_link_check','gaggia_transaction_link_check'}
+                        anchors={'gaggia_target_link_check','gaggia_shadow_link_check','gaggia_inputs_link_check','gaggia_session_link_check','gaggia_workers_link_check','gaggia_flow_link_check','gaggia_brew_link_check','gaggia_transaction_link_check','gaggia_profile_link_check','gaggia_thermal_link_check'}
                         present={line.split()[-1] for line in (out/'sdk_link_symbols.txt').read_text().splitlines() if line.split()} if sym_ok else set()
                         missing=anchors-present
-                        d.record('sdk_link_anchor',sym_ok and not missing,'Missing: '+', '.join(sorted(missing)) if missing else 'All eight target entry points retained in ELF; never executed')
+                        d.record('sdk_link_anchor',sym_ok and not missing,'Missing: '+', '.join(sorted(missing)) if missing else 'All ten target entry points retained in ELF; never executed')
                         objdump=nm.with_name('xtensa-esp32-elf-objdump')
                         d.run('sdk_isr_inventory',[sys.executable,'-B',HERE/'inspect_isr_elf.py',objdump,elf],HERE,120,env)
                     else:

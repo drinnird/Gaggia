@@ -23,6 +23,7 @@ public:
         // invalidates the held decision even between divided edges.
         if (demand_ == 0) enabled_ = false;
     }
+    void suppressHeldDecision() { enabled_=false; }
     void shiftPhase() { if (phase_ < 255) ++phase_; }
     PsmDecision acceptedEdge() {
         bool counted = false;

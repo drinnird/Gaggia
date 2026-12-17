@@ -6,7 +6,7 @@
 #include <random>
 using namespace gaggia::target;
 int main(){
-    unsigned comparisons=0, rejected=0;
+    unsigned comparisons=0, rejected=0, boundaries=0;
     std::mt19937 rng(912);
     for(unsigned hz:{50u,60u}){
         pumpInit(hz,0.27f);PumpRegulation p({hz,.27f,-.2f,12.f});
@@ -41,9 +41,15 @@ int main(){
             assert(!p.flow(1,0,3,invalid,0).valid);assert(!p.cpsFor(invalid,3).valid);
         }
         assert(!p.pressure(8,0,3,1,NAN).valid);assert(!p.flow(1,0,3,1,INFINITY).valid);
-        assert(!p.flow(1,0,13,1,0).valid);assert(p.flow(0,8,7,1,0).valid&&p.flow(0,8,7,1,0).percent==0);
+        assert(!p.flow(1,0,13,1,0).valid);
+        for(int i=0;i<=900;++i){SensorState s{};s.smoothedPressure=i/100.f;s.smoothedPumpFlow=1;s.pressureChangeSpeed=-.2f;
+            for(float restriction:{-1.f,0.f,8.f}){
+                auto a=p.flow(0,restriction,s.smoothedPressure,1,-.2f);setPumpFlow(0,restriction,s);assert(a.valid&&a.percent==psmHostLastDemand);++boundaries;
+                a=p.pressure(9,restriction,s.smoothedPressure,1,-.2f);setPumpPressure(9,restriction,s);assert(a.valid&&a.percent==psmHostLastDemand);++boundaries;
+            }
+        }
         assert(!PumpRegulation({0,.27f,-.2f,12.f}).perClick(3).valid);
         assert(!PumpRegulation({hz,NAN,-.2f,12.f}).perClick(3).valid);
     }
-    std::cout<<"PASS: "<<comparisons<<" pump model and demand comparisons against compiled B03-patched legacy; "<<" all 48000 raw-demand comparisons exact; "<<rejected<<" nonpositive per-click values rejected; elapsed-time and session/fault accounting tests passed\n";
+    std::cout<<"PASS: "<<comparisons<<" pump model and demand comparisons against compiled B03-patched legacy; "<<" all 48000 raw-demand comparisons exact; "<<boundaries<<" legacy sentinel/zero-flow boundary comparisons; "<<rejected<<" nonpositive per-click values rejected; elapsed-time and session/fault accounting tests passed\n";
 }

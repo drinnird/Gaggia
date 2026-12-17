@@ -31,6 +31,18 @@ int main(){
     assert(a.sample(400,true,false,false)==Selection::None);
     assert(a.sample(399,false,false,false)==Selection::None&&a.clockFault());
     assert(a.sample(500,false,false,false)==Selection::None&&a.clockFault());
+    LocalInputs two(20);
+    assert(two.sample(0,true,true,false)==Selection::None);
+    assert(two.sample(100,true,true,false)==Selection::None);
+    assert(two.sample(101,false,false,false)==Selection::None);
+    assert(two.sample(121,false,false,false)==Selection::None);
+    assert(two.sample(122,false,true,false)==Selection::None);
+    assert(two.sample(142,false,true,false)==Selection::Steam);
+    assert(two.sample(143,true,true,false)==Selection::None);
+    assert(two.sample(163,true,true,false)==Selection::HotWater);
+    assert(two.sample(164,false,true,false)==Selection::None);
+    assert(two.sample(184,false,true,false)==Selection::Steam);
+    assert(two.sample(185,false,false,false)==Selection::None);
     LocalInputs bad(0);assert(bad.sample(1,false,false,false)==Selection::None&&bad.clockFault());
     SampleReceiver rx;
     assert(rx.consume(100,{1,{9,90,true}}).valid);

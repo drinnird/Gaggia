@@ -45,7 +45,10 @@ int main() {
     assert(m.configure(100,0)); assert(m.authorize(0,30000)); assert(m.command(0,100));
     assert(!m.edge(10000,false).gate); assert(m.fault()==Fault::TimerArmFailed && m.totalCount()==0);
     assert(m.configure(100,0)); assert(m.authorize(0,14000)); assert(m.command(0,100));
-    assert(!m.edge(10000).gate && m.fault()==Fault::LeaseExpired); // not enough lease for pulse
+    assert(!m.edge(10000).gate && m.fault()==Fault::None); // insufficient remaining lease, skip pulse
+    assert(m.totalCount()==0);assert(m.authorize(12000,30000));assert(m.command(12000,100));
+    assert(!m.edge(20000).gate); // do not replay the suppressed divided half
+    assert(m.edge(30000).gate&&m.totalCount()==1);
     assert(m.configure(100,0)); assert(m.authorize(0,30000)); assert(m.command(0,100));
     assert(m.edge(10000).gate); assert(m.takeCount()==1); assert(m.totalCount()==1);
     assert(m.edge(20000).gate); assert(m.takeCount()==0); // divided held decision

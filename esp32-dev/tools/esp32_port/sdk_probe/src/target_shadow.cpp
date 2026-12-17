@@ -10,6 +10,7 @@
 #include "../../target/ShadowPump.h"
 #include "../../target/PumpRegulation.h"
 #include "../../target/BrewControl.h"
+#include "../../target/LegacyProgram.h"
 #include "../../target/ShadowTransaction.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
@@ -104,9 +105,23 @@ bool brewTransaction(BrewControl& brew,SessionInput input,const BrewCommand& req
     ShadowTransaction plan(captured,observed);
     brew.tick(captured,input,requested,plan);
     portENTER_CRITICAL(&mux);
-    const auto commitAt=clockUs();const bool ok=plan.commit(commitAt,2000,shadow); // synthetic planning limit
+    const auto commitAt=clockUs();const bool ok=plan.commit(commitAt,brew.maxPlanningUs(),shadow); // bounded by original grant expiry as well
     portEXIT_CRITICAL(&mux);
     if(!ok)brew.abort(captured,plan); // backend is already OFF under lock
+    return ok;
+}
+// Same shadow transaction boundary as the fixed-command controller. No GPIO writes.
+bool profileTransaction(ProfileBrew& brew,SessionInput input){
+    if(!ready||xPortGetCoreID()!=1)return false;
+    portENTER_CRITICAL(&mux);
+    const auto captured=clockUs();shadow.poll(captured);const auto observed=shadow.stats();
+    portEXIT_CRITICAL(&mux);
+    ShadowTransaction plan(captured,observed);
+    brew.tick(captured,input,plan);
+    portENTER_CRITICAL(&mux);
+    const bool ok=plan.commit(clockUs(),brew.maxPlanningUs(),shadow);
+    portEXIT_CRITICAL(&mux);
+    if(!ok)brew.abort(captured,plan);
     return ok;
 }
 ShadowStats snapshot(){
@@ -145,4 +160,14 @@ extern "C" __attribute__((noinline)) unsigned gaggia_transaction_link_check(){
     const gaggia::control::Policy policy{1,150,-.2f,12,100000,30000,15000,15000,60000000};
     BrewControl brew(policy,{60,.27f,-.2f,12},50000,100000);
     return static_cast<unsigned>(brewTransaction(brew,{},{}));
+}
+
+// Compile/link only. Synthetic settings, no initialization or physical loads.
+extern "C" __attribute__((noinline)) unsigned gaggia_profile_link_check(){
+    using namespace gaggia::target;
+    const gaggia::control::Policy policy{1,150,-.2f,12,100000,30000,15000,15000,60000000};
+    ProfileBrew brew(policy,{60,.27f,-.2f,12},50000,100000,{12,12,100,200,60000});
+    Program recipe{};recipe.count=2;recipe.phases[0].end=2;recipe.phases[0].stop.timeMs=1000;recipe.phases[1].meta.pressureMode=true;recipe.phases[1].end=6;
+    if(!brew.load(recipe))return 0;
+    return static_cast<unsigned>(profileTransaction(brew,{}));
 }
