@@ -50,3 +50,26 @@ extern "C" __attribute__((noinline)) unsigned gaggia_library_link_check(){
     const auto selected=bank.select(id,1,machine);
     return unsigned(selected)+unsigned(bank.count());
 }
+
+// Compile-only interchange endpoint. Caller-owned input/output buffers;
+// preview, explicit insertion and selection are separate operations. No HTTP
+// route, no network authority and no GPIO access. Never invoked by probe.
+#include "../../target/NativeProfileJson.h"
+extern "C" __attribute__((noinline)) unsigned gaggia_native_json_link_check(const char* input,size_t length,char* output,size_t capacity,uint32_t expected,uint32_t id,uint32_t revision,bool insert){
+    using namespace gaggia::target;
+    NativeRecipe recipe{};
+    if(!input){
+        if(insert)return unsigned(NativeJsonResult::Invalid);
+        ProfileRecord detail{};const auto result=readProfileDetail(expected,id,revision,detail);
+        if(result!=ProfileResult::Ok)return unsigned(result);
+        recipe={detail.name,detail.program};
+    }else{
+        const auto decoded=NativeProfileJson::decode(input,length,limits,recipe);
+        if(decoded!=NativeJsonResult::Ok)return unsigned(decoded);
+    }
+    size_t written=0;const auto encoded=NativeProfileJson::encode(recipe,limits,output,capacity,written);
+    if(encoded!=NativeJsonResult::Ok)return unsigned(encoded);
+    uint32_t newId=0;
+    if(insert)return unsigned(insertNativeRecipe(bank,expected,recipe,newId));
+    return unsigned(written);
+}
