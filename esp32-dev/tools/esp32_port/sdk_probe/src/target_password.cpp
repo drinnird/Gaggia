@@ -105,5 +105,6 @@ extern "C" __attribute__((noinline)) unsigned gaggia_https_listener_link_check(u
     if(op==1)return fixture->service.start(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());
     if(op==2){const bool active=fixture->service.step(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}
     if(op==3){delete fixture;fixture=nullptr;profileWebSessionsForLocalAuth().revokeAll();return 1;}
+    if(op==4){fixture->service.stop();profileWebSessionsForLocalAuth().revokeAll();return 1;}
     return 0;
 }
