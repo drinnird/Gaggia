@@ -193,6 +193,7 @@ public:
     ShotEstimate estimate()const{return brew_->estimate();}
     const control::Policy& telemetryPolicy()const{return s_.policy;}
     size_t phase()const{return brew_->phase();}
+    bool manualSelected()const{return manual_;}
 private:
     bool manualCommand(float target,float restriction){
         BrewCommand c{};c.target=target;c.restriction=restriction;

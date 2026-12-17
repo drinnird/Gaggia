@@ -213,7 +213,7 @@ bool peekTemperature(SamplePublication&);
 bool initRuntimeInputs();
 MachineInput readRuntimeInputs(uint64_t);
 bool publishTelemetry(const LiveTelemetry&);
-void publishMachineView(const MachineView& v){LiveTelemetry t{};t.captured=clockUs();t.view=v;publishTelemetry(t);}
+
 // Candidate single-owner task step: actual mailbox intake and shadow commit.
 // No task creation, watchdog registration or physical actuation in the probe.
 class RuntimeStep {
@@ -228,11 +228,12 @@ public:
             input.temperature=haveT?temperature_.consume(now,t):control::Sample{};
             input.inputFault|=pressure_.fault()||temperature_.fault();
             const bool committed=machineTransaction(machine,input,false);
-            publishTelemetry(telemetry_.capture(now,machine.view(),input,machine.estimate(),machine.telemetryPolicy(),committed)); // telemetry only
+            publishTelemetry(telemetry_.capture(clockUs(),machine.view(),input,machine.estimate(),machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected())); // telemetry only
             return committed;
-        },[&](){shadowCommand(0,0);machine.rejectCommit();publishMachineView(machine.view());},[&](){supervision=watchdogAfterCommit(true,feed,[&](){shadowCommand(0,0);machine.rejectCommit();publishMachineView(machine.view());});});
+        },[&](){shadowCommand(0,0);machine.rejectCommit();publishFault(machine);},[&](){supervision=watchdogAfterCommit(true,feed,[&](){shadowCommand(0,0);machine.rejectCommit();publishFault(machine);});});
         return ok&&supervision;
     }
+    void publishFault(MachineShadow& machine){publishTelemetry(telemetry_.capture(clockUs(),machine.view(),{}, {},machine.telemetryPolicy(),false));}
 private:
     RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;TelemetryCapture telemetry_;
 };
@@ -260,5 +261,5 @@ bool beginControllerTask(){
     return true;
 }
 bool controllerTaskStep(){return ownedRuntime().poll(ownedMachine(),[](){return esp_task_wdt_reset()==ESP_OK;});}
-void stopControllerTask(){shadowCommand(0,0);ownedMachine().rejectCommit();publishMachineView(ownedMachine().view());esp_task_wdt_delete(nullptr);}
+void stopControllerTask(){shadowCommand(0,0);ownedMachine().rejectCommit();ownedRuntime().publishFault(ownedMachine());esp_task_wdt_delete(nullptr);}
 }
