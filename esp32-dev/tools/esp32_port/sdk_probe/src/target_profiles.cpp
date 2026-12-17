@@ -97,3 +97,21 @@ gaggia::target::ProfileApi profileApi(bank,selection,limits,{20,1000000});
 extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(const gaggia::target::ProfileApiRequest& req,const gaggia::target::VerifiedAccess& access,uint64_t now,char* output,size_t capacity,size_t& written){
     profileApi.pollSelection();const auto result=profileApi.handle(req,access,now,output,capacity);written=result.length;return result.status;
 }
+// Compile-only authenticated header-to-profile path. No listener, credentials,
+// entropy source, certificate or session provisioning is installed. The probe
+// never calls this anchor. The external adapter must supply trusted TLS and
+// verified credential issuance, never a request-controlled boolean.
+#include "../../target/WebHeaders.h"
+namespace {
+gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
+gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi);
+gaggia::target::HeaderAuthenticatedProfileApi headerApi(authenticatedApi);
+}
+extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsigned operation,uint64_t now,bool trustedWrite,gaggia::target::WebEntropy entropy,void* context,gaggia::target::WebCredentials& credentials,bool verifiedTls,const gaggia::target::WebHeader* headers,size_t count,gaggia::target::ApiMethod method,std::string_view path,std::string_view body,char* output,size_t capacity,size_t& written){
+    written=0;
+    if(operation==1)return webSessions.issueAfterAuthentication(now,trustedWrite,entropy,context,credentials)?201:503;
+    if(operation==2){webSessions.revokeAll();return 204;}
+    if(operation==3)return webSessions.revoke(credentials.session.view())?204:404;
+    if(operation!=0)return 400;
+    profileApi.pollSelection();const auto result=headerApi.handle(verifiedTls,headers,count,method,path,body,now,output,capacity);written=result.length;return result.status;
+}
