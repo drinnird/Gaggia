@@ -1,0 +1,32 @@
+name: Gaggia Windows Flasher
+on:
+  push:
+    branches: [esp32-flasher, esp32-firmware]
+    paths:
+      - 'windows-flasher/**'
+      - '.github/workflows/gaggia-windows-flasher.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test package validation and build Windows flasher
+        shell: pwsh
+        run: ./windows-flasher/build-windows.ps1 -Output (Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GaggiaFlasher-Windows-x64
+          path: |
+            ${{ runner.temp }}/gaggia-flasher-output/GaggiaFlasher-Windows-x64.zip
+            ${{ runner.temp }}/gaggia-flasher-output/GaggiaFlasher-Windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
