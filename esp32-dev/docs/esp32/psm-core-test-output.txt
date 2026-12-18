@@ -1,1 +1,0 @@
-404000 steady-demand edge decisions matched; count, clamp, divider and OFF tests passed

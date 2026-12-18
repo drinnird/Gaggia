@@ -1,9 +1,0 @@
-#pragma once
-#include <cstdint>
-#include <cstddef>
-#include <cstdio>
-#define CONFIG_IDF_TARGET_ESP32 1
-#define ARDUINO_ARCH_ESP32 1
-#define bit(b) (1UL << (b))
-struct SerialStub {void begin(unsigned){} void println(const char*){} int printf(const char*,...) __attribute__((format(printf,2,3)));}; extern SerialStub Serial;
-struct EspStub {unsigned long getFlashChipSize();}; extern EspStub ESP;
