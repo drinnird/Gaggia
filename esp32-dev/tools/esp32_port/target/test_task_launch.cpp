@@ -1,4 +1,6 @@
+#define bit(b) (1UL << (b)) // Arduino.h compatibility canary
 #include "TaskLaunch.h"
+static_assert(bit(3)==8,"SDK bit macro must remain intact");
 #include <cassert>
 #include <thread>
 #include <array>

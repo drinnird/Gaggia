@@ -61,4 +61,8 @@ static void concurrency(){
     for(uint64_t i=0;i<20000;++i){auto v=point(1,i);if(trace.consume(v.captured,v))++writes;if(i%16==0)std::this_thread::yield();}done=true;reader.join();assert(writes&&reads);
     TraceSummary s{};assert(trace.summary(s)&&s.id==1&&s.count==64);std::cout<<"20000 concurrent publication attempts; "<<writes.load()<<" acquired writer snapshots, "<<reads.load()<<" coherent page copies; no waiting or controller coupling.\n";
 }
-int main(){routes();concurrency();}
+static void writerChecks(){
+    char b[12];std::memset(b,0x5a,sizeof b);BoundedTextWriter w{b,11};w.append("100%");w.format("%s:%u","x",2u);assert(w.ok&&w.pos==7&&std::string(b)=="100%x:2"&&b[11]==0x5a);w.append("long");assert(!w.ok&&!b[0]&&b[11]==0x5a);w.format("%d",9);assert(!b[0]);BoundedTextWriter no{nullptr,0};no.append("x");assert(!no.ok);BoundedTextWriter zero{b,0};b[0]='z';zero.format("%d",1);assert(!zero.ok&&b[0]=='z');
+    std::cout<<"Shared response writer literal percent, exact terminator, sticky failure, null and zero-capacity passed.\n";
+}
+int main(){writerChecks();routes();concurrency();}

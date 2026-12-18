@@ -4,6 +4,31 @@
 #include <iostream>
 #include <string>
 using namespace gaggia::target;
+// Historical standalone popup writer reference, not runtime code.
+class PopupOutput {
+public:
+    // Writer accepts at most n bytes, returns the count actually queued.
+    // No catch-up queue; latest state wins after any partial frame completes.
+    template<class Write> void step(uint64_t now,const MachineView& v,Write&& write){
+        const auto wanted=popupFrame(v);
+        // If no byte has left the FIFO, replace obsolete work immediately.
+        if(pending_.size&&!offset_)pending_=wanted;
+        if(!pending_.size){
+            if(!wanted.size)return;
+            if(haveSent_&&(now<lastAt_||now-lastAt_<1150000))return;
+            // Existing popup auto-dismisses, so repeat persistent messages
+            // at the legacy rate; never send a backlog of old countdowns.
+            pending_=wanted;offset_=0;
+        }
+        const size_t n=pending_.size-offset_;const size_t sent=write(pending_.bytes.data()+offset_,n);
+        if(sent>n)return;
+        offset_+=sent;
+        if(offset_==pending_.size){pending_={};offset_=0;lastAt_=now;haveSent_=true;}
+    }
+private:
+    PopupFrame pending_{};size_t offset_=0;uint64_t lastAt_=0;bool haveSent_=false;
+};
+
 static std::string text(const PopupFrame& f){return std::string(reinterpret_cast<const char*>(f.bytes.data()),f.size);}
 int main(){
     unsigned boundaries=0;

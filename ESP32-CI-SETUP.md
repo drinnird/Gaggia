@@ -1,8 +1,8 @@
-# Gaggia ESP32 automated diagnostic suite (WP34)
+# Gaggia ESP32 automated diagnostic suite (WP53)
 
 ## One-time setup (recommended: GitHub Actions)
 
-This ZIP is a repository-root overlay. It contains the cumulative WP34 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP33.1 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
+This ZIP is a repository-root overlay. It contains the cumulative WP53 development package, the automated diagnostic runner and virtual-time scenario suite, and an updated `.github/workflows/esp32-development.yml`. It replaces the previous WP52 automated diagnostics overlay, not the existing production firmware. No physical ESP32, PlatformIO installation, manual tests, secrets or Wokwi subscription are required on your computer.
 
 1. In your existing `drinnird/Gaggia` repository, create or select the branch **esp32-development**. Start from the verified build-5-1 commit `fa92ccacad4749b980c0c201c5eb3f32d8bfc025` if starting afresh. Do not use `main` or replace the existing production workflow. If using GitHub Desktop, select the branch before extracting the ZIP.
 2. Extract this ZIP into the root of that branch's local checkout, including the hidden `.github` directory. Allow replacement of the prior development overlay files. Commit the added/updated files and push to `esp32-development`. For example, if using a clean checkout with the desired branch selected:
@@ -10,7 +10,7 @@ This ZIP is a repository-root overlay. It contains the cumulative WP34 developme
    git branch --show-current
    # Must print esp32-development before continuing.
    git add esp32-dev .github/workflows/esp32-development.yml ESP32-CI-SETUP.md
-   git commit -m "Add WP34 embedded web monitor candidate"
+   git commit -m "WP53 corrective audit and standalone passive bench candidate"
    git push -u origin esp32-development
    ```
 3. On GitHub, open **Actions > Gaggia ESP32 Automated Diagnostics** and open the latest run for the development branch. It starts automatically on a push. Once the run finishes, download the single artifact named `Gaggia-diagnostics-<run ID>-<attempt>` (GitHub downloads a ZIP). Upload the ZIP unchanged to the development conversation, whether the run is green or red. No individual tests need to be run or interpreted by the user.
@@ -95,3 +95,6 @@ WP51 is cumulative over verified WP50 (58/58, 41 anchors). New required `runtime
 
 ### WP52 shadow runtime integration
 WP52 is cumulative over verified WP51 (59/59, 41 anchors). Required `runtime_integration_regressions` covers qualified advisory versus rejected adaptive runtime evidence, task health and corrected Nextion target state; existing machine and wizard gates additionally exercise phase provenance, canonical recipe recovery and prepared verification handoff. Expect 60 stages and 44 retained compile-only anchors. See `esp32-dev/RUNTIME-INTEGRATION-WP52.md` and `esp32-dev/WP53-AUDIT-GATE.md`. No deployment; WP53 hardware readiness remains conditional on audit evidence.
+
+### WP53 corrective audit and independent passive bench
+WP52 CI failed (53 PASS, 3 FAIL, 4 SKIPPED); WP51 is the last verified target. WP53 fixes the Arduino macro collision and splits the timed-out host test while preserving all comparisons and sanitizers. The required target run has 63 stages and 44 retained SDK-probe anchors. The new independent passive bench is compile-only pending GitHub verification. It has no machine source/forced anchors and is intended only for an electrically disconnected standalone USB ESP32 after review. No binaries are uploaded; never flash the full SDK probe. See `esp32-dev/WP53-AUDIT-RESULTS.md` for unresolved audit and qualification gates.

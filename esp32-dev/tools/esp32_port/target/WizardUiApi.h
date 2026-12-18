@@ -7,7 +7,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstdio>
-#include <cstdarg>
+#include "BoundedTextWriter.h"
 namespace gaggia::target::wizard {
 class WizardUiBridge {
 public:
@@ -55,17 +55,17 @@ public:
         if(!req.body.empty())return {400,0};
             if(!out||cap<MaxReplyBytes)return {507,0};
             if(!bridge_||!bridge_->fresh(now))return json(out,cap,"{\"schema\":1,\"available\":false}");
-            const auto& s=bridge_->snapshot();Writer w{out,cap};w.append("{\"schema\":1,\"available\":true,\"session\":\"%llu\",\"ticket\":\"%llu\",\"state\":%u,\"kind\":%u,\"index\":%u,\"total\":%u,\"revision\":%u,\"can_measure\":%s,\"review_accepted\":%s,\"verification\":[",static_cast<unsigned long long>(s.session),static_cast<unsigned long long>(s.ticket),unsigned(s.state),unsigned(s.kind),unsigned(s.index),unsigned(s.total),unsigned(s.revision),bridge_->canMeasure(now)?"true":"false",bridge_->reviewAccepted()?"true":"false");
+            const auto& s=bridge_->snapshot();Writer w{out,cap};w.format("{\"schema\":1,\"available\":true,\"session\":\"%llu\",\"ticket\":\"%llu\",\"state\":%u,\"kind\":%u,\"index\":%u,\"total\":%u,\"revision\":%u,\"can_measure\":%s,\"review_accepted\":%s,\"verification\":[",static_cast<unsigned long long>(s.session),static_cast<unsigned long long>(s.ticket),unsigned(s.state),unsigned(s.kind),unsigned(s.index),unsigned(s.total),unsigned(s.revision),bridge_->canMeasure(now)?"true":"false",bridge_->reviewAccepted()?"true":"false");
             bool first=true;for(size_t i=0;i<Holdouts;++i){const auto* v=bridge_->verification(i);
         if(!v){continue;}
                 const auto q=v->prediction();
         if(!q.runId)continue;
-        if(!first){w.append("%s",",");}
+        if(!first){w.append(",");}
                 first=false;
-                w.append("{\"ticket\":\"%llu\",\"legacy_ml\":%.17g,\"candidate_ml\":%.17g,\"legacy_g\":%.17g,\"candidate_g\":%.17g",static_cast<unsigned long long>(q.runId),q.summary.legacyMl,q.summary.candidateMl,q.legacyGrams,q.candidateGrams);
-                if(v->state()==VerifyState::Compared){const auto& a=v->review();w.append(",\"actual_ml\":%.17g,\"actual_g\":%.17g,\"legacy_error_percent\":%.17g,\"candidate_error_percent\":%.17g,\"uncertainty_ml\":%.17g,\"accepted\":%s}",a.measured.ml,a.measured.grams,100*a.legacyRelative,100*a.candidateRelative,a.measured.uncertaintyMl,a.accepted?"true":"false");}
-                else w.append("%s",",\"actual_ml\":null,\"actual_g\":null,\"legacy_error_percent\":null,\"candidate_error_percent\":null,\"uncertainty_ml\":null,\"accepted\":false}");}
-            w.append("%s", "]}");return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
+                w.format("{\"ticket\":\"%llu\",\"legacy_ml\":%.17g,\"candidate_ml\":%.17g,\"legacy_g\":%.17g,\"candidate_g\":%.17g",static_cast<unsigned long long>(q.runId),q.summary.legacyMl,q.summary.candidateMl,q.legacyGrams,q.candidateGrams);
+                if(v->state()==VerifyState::Compared){const auto& a=v->review();w.format(",\"actual_ml\":%.17g,\"actual_g\":%.17g,\"legacy_error_percent\":%.17g,\"candidate_error_percent\":%.17g,\"uncertainty_ml\":%.17g,\"accepted\":%s}",a.measured.ml,a.measured.grams,100*a.legacyRelative,100*a.candidateRelative,a.measured.uncertaintyMl,a.accepted?"true":"false");}
+                else w.append(",\"actual_ml\":null,\"actual_g\":null,\"legacy_error_percent\":null,\"candidate_error_percent\":null,\"uncertainty_ml\":null,\"accepted\":false}");}
+            w.append("]}");return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
         }
         if(req.path!="/api/v1/calibration/measurement")return {404,0};
         if(req.method!=ApiMethod::Post)return {405,0};
@@ -79,9 +79,7 @@ public:
         const auto r=json(out,cap,"{\"accepted\":true}");return r.status==200?ProfileApiReply{202,r.length}:r;
     }
 private:
-    struct Writer {char* out;size_t cap,pos=0;bool ok=true;
-        void append(const char* fmt,...) __attribute__((format(printf,2,3))){if(!ok)return;va_list a;va_start(a,fmt);const int n=std::vsnprintf(out+pos,cap-pos,fmt,a);va_end(a);
-        if(n<0||size_t(n)>=cap-pos){ok=false;return;}pos+=size_t(n);}};
+    using Writer=BoundedTextWriter;
     static ProfileApiReply json(char* out,size_t cap,const char* text){const size_t n=std::strlen(text);
         if(n>=cap){return {507,0};}
         std::memcpy(out,text,n+1);return {200,n};}

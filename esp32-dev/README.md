@@ -1,4 +1,4 @@
-# Gaggia ESP32 - WP36 cumulative development overlay
+# Gaggia ESP32 - WP53 cumulative development overlay
 
 **Not deployable machine firmware.** Retains all prior development candidates and mandatory legacy behavioral regression gates. No changes to legacy source or the STM32 production workflow. The ESP32 probe remains inert: task launch, timer, GPIO input, sensor and display functions are linked but never called. No physical actuator GPIO access. No imported profile can energize a machine.
 
@@ -27,3 +27,5 @@ WP43 incorporates the owner-approved adaptive-profile and automatic pump-calibra
 WP45 audits resource usage and removes the full duplicate journal bank, uses pure recipe validation, a byte-compatible nibble CRC and bounded contiguous trace-page copies. Retains all 35 probe anchors and every existing regression, adds resource-efficiency differential gate. See `EFFICIENCY-AUDIT.md`.
 
 WP52 adds shadow runtime adaptive observation, single selected recipe ownership, pre-launch mailbox initialization, task health, wizard verification preparation and a Nextion hot-water target-state correction. See [runtime integration](RUNTIME-INTEGRATION-WP52.md) and [mandatory WP53 audit gate](WP53-AUDIT-GATE.md). The probe is not deployable firmware.
+
+WP53 fixes both reported WP52 CI root failures, consolidates bounded service encoders, improves graph/Nextion work and fixes calibration report mappings. See [audit results](WP53-AUDIT-RESULTS.md). A separate standalone USB-only passive bench project is compile-only until verified; never flash the SDK probe or connect the passive bench to machine wiring. All prior required checks are retained.

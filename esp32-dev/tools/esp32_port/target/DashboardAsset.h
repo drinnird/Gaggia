@@ -228,24 +228,39 @@ function wizardMeasurement(session,ticket,unit,source,values){
   if(!wizardId(session)||!wizardId(ticket)||![0,1].includes(unit)||![0,1].includes(source)||values.length!==6||values.some(v=>typeof v!=='string'||v.length>63||!/^(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(v)||!Number.isFinite(Number(v))))throw Error('Enter valid nonnegative measurements.');
   return '['+[JSON.stringify(session),JSON.stringify(ticket),unit,source,...values].join(',')+']';
 }
+// Validate complete replies before changing the editable ticket or showing a prediction.
+function wizardSnapshot(d){
+  if(!d||d.schema!==1||typeof d.available!=='boolean')throw Error('Invalid calibration reply');
+  if(!d.available)return [];
+  const integer=v=>Number.isSafeInteger(v)&&v>=0;
+  const amount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+  if(!wizardId(d.session)||!wizardId(d.ticket)||!integer(d.state)||d.state>10||!integer(d.kind)||d.kind>2||!integer(d.index)||!integer(d.total)||d.index>d.total||!integer(d.revision)||typeof d.can_measure!=='boolean'||typeof d.review_accepted!=='boolean'||(d.can_measure&&d.state!==6)||!Array.isArray(d.verification)||d.verification.length>3)throw Error('Invalid calibration snapshot');
+  const seen=new Set();return d.verification.map(v=>{
+    if(!v||!wizardId(v.ticket)||seen.has(v.ticket)||!['legacy_ml','candidate_ml','legacy_g','candidate_g'].every(k=>amount(v[k]))||typeof v.accepted!=='boolean')throw Error('Invalid prediction');
+    seen.add(v.ticket);const frozen='Run '+v.ticket+' · Frozen factory '+v.legacy_ml.toFixed(2)+' mL / '+v.legacy_g.toFixed(2)+' g · Comparison '+v.candidate_ml.toFixed(2)+' mL / '+v.candidate_g.toFixed(2)+' g';
+    const measured=['actual_ml','actual_g','legacy_error_percent','candidate_error_percent','uncertainty_ml'];
+    if(v.actual_ml===null){if(v.accepted||!measured.every(k=>v[k]===null))throw Error('Invalid unmeasured prediction');return frozen+' · awaiting measurement'}
+    if(!measured.every(k=>amount(v[k]))||v.actual_ml<=0||v.actual_g<=0)throw Error('Invalid measured prediction');
+    return frozen+' · measured '+v.actual_ml.toFixed(2)+' mL / '+v.actual_g.toFixed(2)+' g · factory error '+v.legacy_error_percent.toFixed(2)+'% · comparison error '+v.candidate_error_percent.toFixed(2)+'% · uncertainty ±'+v.uncertainty_ml.toFixed(2)+' mL · '+(v.accepted?'accepted':'not accepted');
+  });
+}
 function wizardPanel($,enqueue){
   let current=null,locked=false,submitted='';const ids=['wizardGross','wizardTare','wizardResolution','wizardTemp','wizardTempUncertainty','wizardInstrument'];
   const status=t=>$('wizardStatus').textContent=t;
   function render(){const ready=current&&current.can_measure&&submitted!==current.session+':'+current.ticket;$('wizardEntry').hidden=!ready;for(const el of $('wizardEntry').querySelectorAll('input,select,button'))el.disabled=locked||!ready}
   function clear(){current=null;submitted='';for(const id of ids)$(id).value='';$('wizardReports').replaceChildren();render();status('No locally authorized calibration session.')}
   function readJob(){return {path:'/api/v1/calibration',expected:200,done:d=>{
-    if(d.schema!==1||typeof d.available!=='boolean')throw Error('Invalid calibration reply');
+    const reports=wizardSnapshot(d);
     if(!d.available){clear();return}
-    if(!wizardId(d.session)||!wizardId(d.ticket)||!Number.isInteger(d.state)||d.state<0||d.state>10||typeof d.can_measure!=='boolean'||!Array.isArray(d.verification)||d.verification.length>3)throw Error('Invalid calibration snapshot');
     const labels=['Idle','Waiting for local readiness','Running','Settling','Fitting','Freezing prediction','Waiting for measurement','Review','Preview complete','Cancelled','Failed'];
     if(!current||current.session!==d.session||current.ticket!==d.ticket)for(const id of ids)$(id).value='';
-    current=d;$('wizardReports').replaceChildren();status(labels[d.state]+' · stage '+String(d.index)+' / '+String(d.total)+(d.review_accepted?' · verification accepted (not applied)':''));
-    for(const v of d.verification){if(!wizardId(v.ticket)||!Number.isFinite(v.legacy_ml)||!Number.isFinite(v.candidate_ml)||!(v.actual_ml===null||Number.isFinite(v.actual_ml)))throw Error('Invalid prediction');const p=document.createElement('p');p.textContent='Run '+v.ticket+' · Frozen factory '+v.legacy_ml.toFixed(2)+' mL · Candidate '+v.candidate_ml.toFixed(2)+' mL'+(v.actual_ml===null?' · awaiting measurement':' · measured '+v.actual_ml.toFixed(2)+' mL · candidate error '+Number(v.candidate_error_percent).toFixed(2)+'%');$('wizardReports').append(p)}render();
-  },fail:()=>{current=null;render();status('Calibration status unavailable. Local controls remain authoritative.')}}}
+    current=d;$('wizardReports').replaceChildren();status(labels[d.state]+(d.total?' · stage '+String(Math.min(d.index+1,d.total))+' / '+String(d.total):'')+(d.review_accepted?' · verification accepted (not applied)':''));
+    for(const report of reports){const p=document.createElement('p');p.textContent=report;$('wizardReports').append(p)}render();
+  },fail:()=>{current=null;$('wizardReports').replaceChildren();render();status('Calibration status unavailable. Local controls remain authoritative.')}}}
   $('wizardEntry').addEventListener('submit',ev=>{ev.preventDefault();if(!current||!current.can_measure||locked)return;try{const key=current.session+':'+current.ticket;const body=wizardMeasurement(current.session,current.ticket,Number($('wizardUnit').value),Number($('wizardSource').value),ids.map(id=>$(id).value));enqueue({path:'/api/v1/calibration/measurement',method:'POST',write:true,body,expected:202,done:d=>{if(d.accepted!==true)throw Error('Measurement not confirmed');submitted=key;render();status('Measurement accepted by service; await local controller.')},fail:()=>{submitted=key;render();status('Outcome unconfirmed; inspect the next local snapshot. No automatic retry.')}})}catch(e){status(e.message)}});
   clear();return {clear,readJob,refresh:()=>{current=null;render()},setLock:v=>{locked=v;render()}};
 }
-if(typeof module!=='undefined')module.exports={wizardMeasurement};
+if(typeof module!=='undefined')module.exports={wizardMeasurement,wizardSnapshot};
 
 'use strict';
 // No dependencies, actuator calls, persistent tokens, concurrent fetches or
@@ -267,11 +282,12 @@ class SerialRequests {
   cancel(){if(this.abort)this.abort.abort()}
 }
 function graphSegments(points,key){const parts=[];let part=[];for(const p of points){if(p.gap_before||!number(p[key])){if(part.length)parts.push(part);part=[]}if(number(p[key]))part.push([p.elapsed_us/1e6,p[key]])}if(part.length)parts.push(part);return parts}
+function graphBounds(parts,base){let maxX=30,maxY=base,minY=0;for(const part of parts)for(const [x,y] of part){maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);minY=Math.min(minY,y)}return {maxX,maxY,minY}}
 function boot(){
 const $=id=>document.getElementById(id),requests=new SerialRequests(fetch.bind(window)),trace=new TraceCache();let freshnessTimer=null;let auth=null,view='live',timer=null,epoch=0,slot=0,backoff=1000,queued=null,explicit=false,background=false;const graphs=[['pressureChart',fields[0],12,'#8ed3b7'],['temperatureChart',fields[1],110,'#f3b779'],['flowChart',fields[2],8,'#8dbde7'],['weightChart',fields[3],40,'#d3a7e6']];
 function status(s){$('status').textContent=s}
 function clearMetrics(){clearTimeout(freshnessTimer);for(const id of ['pressure','temperature','flow','weight'])$(id).textContent='—';$('machine').textContent='Live measurements unavailable'}
-function draw(){if(view!=='live'||document.hidden)return;for(const [id,key,base,color] of graphs){const c=$(id),w=Math.max(1,c.clientWidth),h=170,dpr=Math.min(2,window.devicePixelRatio||1);c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);const parts=graphSegments(trace.points,key),values=parts.flat();const maxX=Math.max(30,...values.map(v=>v[0])),maxY=Math.max(base,...values.map(v=>v[1])),minY=Math.min(0,...values.map(v=>v[1]));const x=v=>35+(w-47)*v/maxX,y=v=>h-24-(h-38)*(v-minY)/(maxY-minY);ctx.font='11px system-ui';ctx.fillStyle='#a6b8b5';ctx.strokeStyle='#435853';for(let i=0;i<=3;i++){const v=minY+(maxY-minY)*i/3,yy=y(v);ctx.fillText(v.toFixed(1),0,yy+3);ctx.beginPath();ctx.moveTo(35,yy);ctx.lineTo(w-12,yy);ctx.stroke()}ctx.fillText('0s',35,h-7);ctx.fillText(Math.round(maxX)+'s',Math.max(35,w-42),h-7);ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;for(const p of parts){ctx.beginPath();p.forEach(([t,v],i)=>i?ctx.lineTo(x(t),y(v)):ctx.moveTo(x(t),y(v)));ctx.stroke();if(p.length===1){ctx.beginPath();ctx.arc(x(p[0][0]),y(p[0][1]),2,0,2*Math.PI);ctx.fill()}}}}
+function draw(){if(view!=='live'||document.hidden)return;for(const [id,key,base,color] of graphs){const c=$(id),w=Math.max(1,c.clientWidth),h=170,dpr=Math.min(2,window.devicePixelRatio||1);c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);const parts=graphSegments(trace.points,key),{maxX,maxY,minY}=graphBounds(parts,base);const x=v=>35+(w-47)*v/maxX,y=v=>h-24-(h-38)*(v-minY)/(maxY-minY);ctx.font='11px system-ui';ctx.fillStyle='#a6b8b5';ctx.strokeStyle='#435853';for(let i=0;i<=3;i++){const v=minY+(maxY-minY)*i/3,yy=y(v);ctx.fillText(v.toFixed(1),0,yy+3);ctx.beginPath();ctx.moveTo(35,yy);ctx.lineTo(w-12,yy);ctx.stroke()}ctx.fillText('0s',35,h-7);ctx.fillText(Math.round(maxX)+'s',Math.max(35,w-42),h-7);ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;for(const p of parts){ctx.beginPath();p.forEach(([t,v],i)=>i?ctx.lineTo(x(t),y(v)):ctx.moveTo(x(t),y(v)));ctx.stroke();if(p.length===1){ctx.beginPath();ctx.arc(x(p[0][0]),y(p[0][1]),2,0,2*Math.PI);ctx.fill()}}}}
 function schedule(ms=backoff){clearTimeout(timer);if(auth&&!document.hidden)timer=setTimeout(tick,ms)}
 function headers(write=false,body=false){return {Authorization:'Bearer '+auth.session,...(write?{'X-CSRF-Token':auth.csrf}:{}),...(body?{'Content-Type':'application/json'}:{})}}
 const profiles=profilePanel($,enqueue),settingsPanel=machineSettingsPanel($,enqueue),calPanel=wizardPanel($,enqueue);
@@ -300,8 +316,8 @@ function change(next){if(queued||explicit)return;profiles.cancelCommunityRead();
 $('live').addEventListener('click',()=>change('live'));$('library').addEventListener('click',()=>change('catalog'));$('refresh').addEventListener('click',()=>change('catalog'));$('settings').addEventListener('click',()=>change('settings'));$('calibration').addEventListener('click',()=>change('calibration'));$('readSettings').addEventListener('click',()=>schedule(1000));document.addEventListener('visibilitychange',()=>{if(document.hidden){profiles.cancelCommunityRead();epoch++;clearTimeout(timer);if(background)requests.cancel();if(queued){const cancelled=queued;queued=null;lock(false);if(cancelled.cancel)cancelled.cancel();profiles.notice('Unsent request cancelled when tab was hidden. Nothing was submitted.')}clearMetrics()}else{draw();schedule(1000)}});window.addEventListener('resize',()=>requestAnimationFrame(draw));
 }
 if(typeof document!=='undefined')boot();
-if(typeof module!=='undefined')module.exports={TraceCache,SerialRequests,graphSegments};
+if(typeof module!=='undefined')module.exports={TraceCache,SerialRequests,graphSegments,graphBounds};
 </script></body></html>
 )GAGGIAHTML";
-inline constexpr char DashboardCsp[]="default-src 'none'; script-src 'sha256-4LzD/zqvpwth3khNWV8ZuS0WvxryjvLHKkj9rSKPYzs='; style-src 'sha256-h4ektzFsmhC3fHYhdvYC7PLBxam2VJUAkbabedZgj6I='; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+inline constexpr char DashboardCsp[]="default-src 'none'; script-src 'sha256-IKEZk9KE9dXf/pqBTECZF1IlkzAR0KelQpe/u2MygYw='; style-src 'sha256-h4ektzFsmhC3fHYhdvYC7PLBxam2VJUAkbabedZgj6I='; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 }

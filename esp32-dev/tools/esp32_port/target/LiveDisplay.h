@@ -46,9 +46,10 @@ inline DisplayBatch liveBatch(uint64_t now,const LiveTelemetry& s,int page){
     b.number("targetState",(s.view.mode==MachineMode::Steam||s.view.mode==MachineMode::HotWater)?1:0);
     b.number("timerState",s.shotRunning?1:0);
     if(s.shotRunning||s.shotAvailable)b.number("activeBrewTime",int(std::min<uint64_t>(s.shotUs/1000000,INT_MAX)));
-    if(graph&&s.shotAvailable){
-        if(std::isfinite(s.shot.flow)&&s.shot.flow>=0&&s.shot.flow<=1000)b.number("flow.val",displayTenths(s.shot.flow));
-        if(std::isfinite(s.shot.weight)&&s.shot.weight>=-999&&s.shot.weight<=9999){char w[40];const float g=std::fmax(-.9f,s.shot.weight);int n=std::snprintf(w,sizeof w,"weight.txt=\"%.1fg\"",double(g));if(n>0&&size_t(n)<sizeof w)b.append(w);}
+    if(graph){
+        if(s.shotAvailable&&std::isfinite(s.shot.flow)&&s.shot.flow>=0&&s.shot.flow<=1000)b.number("flow.val",displayTenths(s.shot.flow));
+        if(s.shotAvailable&&std::isfinite(s.shot.weight)&&s.shot.weight>=-999&&s.shot.weight<=9999){char w[40];const float g=std::fmax(-.9f,s.shot.weight);int n=std::snprintf(w,sizeof w,"weight.txt=\"%.1fg\"",double(g));if(n>0&&size_t(n)<sizeof w)b.append(w);}
+        else b.append("weight.txt=\"--\""); // missing estimate is not a zero or previous-shot weight
     }
     return b;
 }
@@ -62,9 +63,9 @@ public:
     template<class Write> void step(uint64_t now,const LiveTelemetry* s,Write&& write){
         if(haveClock_&&now<last_){pages_.reset();havePopup_=haveQuery_=haveLive_=false;}
         haveClock_=true;last_=now;
-        if(!offset_){pending_={};kind_=Kind::None;
-            const auto popup=s&&displayFresh(now,*s)?popupFrame(s->view):PopupFrame{};
-            if(popup.size&&due(now,havePopup_,popupAt_,1150000)){pending_.popup(popup);kind_=Kind::Popup;}
+        if(!offset_){pending_.size=0;kind_=Kind::None;
+            const auto popup=s&&due(now,havePopup_,popupAt_,1150000)&&displayFresh(now,*s)?popupFrame(s->view):PopupFrame{};
+            if(popup.size){pending_.popup(popup);kind_=Kind::Popup;}
             else if(due(now,haveQuery_,queryAt_,500000)){pending_.append("sendme");kind_=Kind::Query;}
             else if(s&&due(now,haveLive_,liveAt_,150000)){pending_=liveBatch(now,*s,pages_.page(now));kind_=Kind::Live;}
         }
@@ -76,7 +77,7 @@ public:
             if(kind_==Kind::Popup){havePopup_=true;popupAt_=now;}
             if(kind_==Kind::Query){haveQuery_=true;queryAt_=now;}
             if(kind_==Kind::Live){haveLive_=true;liveAt_=now;}
-            pending_={};offset_=0;kind_=Kind::None;
+            pending_.size=0;offset_=0;kind_=Kind::None;
         }
     }
 private:

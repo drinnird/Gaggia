@@ -6,7 +6,7 @@
 #include "ProfileApi.h"
 #include "TelemetryJson.h"
 #include <atomic>
-#include <cstdarg>
+#include "BoundedTextWriter.h"
 #include <cstdio>
 #include <cstring>
 namespace gaggia::target {
@@ -81,25 +81,7 @@ public:
     }
 private:
     static bool number(std::string_view s,uint64_t& result){result=0;if(s.empty()||s.size()>20||(s.size()>1&&s.front()=='0'))return false;for(char c:s){if(c<'0'||c>'9'||result>(UINT64_MAX-unsigned(c-'0'))/10)return false;result=result*10+unsigned(c-'0');}return true;}
-    struct Writer {
-        char* out;size_t cap,pos=0;bool ok=true;
-        void fail(){ok=false;out[0]=0;}
-        // Literal/data append never interprets its input as a printf format.
-        void append(std::string_view text){
-            if(!ok)return;
-            if(text.size()>=cap-pos){fail();return;}
-            std::memcpy(out+pos,text.data(),text.size());pos+=text.size();out[pos]=0;
-        }
-        // Compiler checks the format and argument types at every call site.
-        void format(const char* fmt,...) __attribute__((format(printf,2,3))){
-            if(!ok)return;
-            va_list args;va_start(args,fmt);
-            const int n=std::vsnprintf(out+pos,cap-pos,fmt,args);
-            va_end(args);
-            if(n<0||size_t(n)>=cap-pos){fail();return;}
-            pos+=size_t(n);
-        }
-    };
+    using Writer=BoundedTextWriter;
     static unsigned long long u(uint64_t v){return static_cast<unsigned long long>(v);}
     static bool pageJson(const TracePage& p,char* out,size_t cap){
         Writer w{out,cap};w.format("{\"schema\":1,\"shot_id\":\"%llu\",\"first_ordinal\":\"%llu\",\"next_ordinal\":\"%llu\",\"available_end\":\"%llu\",\"points\":[",u(p.summary.id),u(p.first),u(p.first+p.count),u(p.summary.discarded+p.summary.count));

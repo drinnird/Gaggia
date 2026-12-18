@@ -22,11 +22,11 @@ enum class RuntimeRole:uint8_t {Pressure,Temperature,Controller,Display};
 struct TaskHealthSnapshot {uint8_t initialized=0,failed=0,exited=0;};
 class TaskHealth {
 public:
-    void initialized(RuntimeRole role,bool ok){bits_.fetch_or(bit(role)<<(ok?0:4),std::memory_order_release);}
-    void exited(RuntimeRole role){bits_.fetch_or(bit(role)<<8,std::memory_order_release);}
+    void initialized(RuntimeRole role,bool ok){bits_.fetch_or(roleMask(role)<<(ok?0:4),std::memory_order_release);}
+    void exited(RuntimeRole role){bits_.fetch_or(roleMask(role)<<8,std::memory_order_release);}
     TaskHealthSnapshot snapshot()const{const auto b=bits_.load(std::memory_order_acquire);return {uint8_t(b&15),uint8_t((b>>4)&15),uint8_t((b>>8)&15)};}
 private:
-    static uint32_t bit(RuntimeRole r){return 1u<<static_cast<unsigned>(r);}
+    static uint32_t roleMask(RuntimeRole r){return 1u<<static_cast<unsigned>(r);}
     static_assert(std::atomic<uint32_t>::is_always_lock_free,"Require lock-free task health");
     std::atomic<uint32_t> bits_{0};
 };

@@ -24,7 +24,7 @@ int main(){
     auto bad=c.capture(t+1,v,invalid,e,policy,true);assert(!bad.pressure.valid&&!bad.temperature.valid&&!bad.shotAvailable);
     e.weight=18.7f;in.pressure.time=t+2000000;in.temperature.time=t+2000000;auto later=c.capture(t+2000000,v,in,e,policy,true);assert(later.shotUs==2000000&&later.shotAvailable);
     v.mode=MachineMode::ShotComplete;e.valid=false;auto finished=c.capture(t+2100000,v,in,e,policy,true);assert(finished.shotAvailable&&!finished.shotRunning&&finished.shotUs==2100000);
-    v.mode=MachineMode::Brew;auto next=c.capture(t+2200000,v,in,e,policy,true);assert(next.shotRunning&&!next.shotAvailable&&next.shotUs==0);
+    v.mode=MachineMode::Brew;auto next=c.capture(t+2200000,v,in,e,policy,true);assert(next.shotRunning&&!next.shotAvailable&&next.shotUs==0);assert(has(str(liveBatch(t+2200000,next,9)),"weight.txt=\"--\""));assert(!has(str(liveBatch(t+2200000,next,0)),"weight.txt=\"--\""));
     v.mode=MachineMode::Critical;auto rejected=c.capture(t+2200001,v,in,e,policy,false);assert(!rejected.pressure.valid&&!rejected.shotAvailable&&rejected.view.mode==MachineMode::Critical);
     // Standard fixed-length numeric/touch frames can contain FF bytes; do not
     // interpret their payloads as page reports. A corrupt packet must not set page.

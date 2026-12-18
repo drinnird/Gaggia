@@ -3,7 +3,7 @@
 // selection, flash or actuator authority. Single service owner, bounded scratch.
 #include "ProfileApi.h"
 #include "Gen3Compatibility.h"
-#include <cstdio>
+#include "BoundedTextWriter.h"
 namespace gaggia::target {
 class CommunityPreviewApi {
 public:
@@ -38,7 +38,7 @@ public:
         case Gen3ScreenResult::OutsidePolicy:screening="outside_preview_envelope";break;
         case Gen3ScreenResult::Unsupported:screening="unsupported";break;
         }
-        Writer w{output,cap};
+        Writer w{{output,cap}};
         w.append("{\"schema\":1,\"executable\":false,\"screening\":\"");w.append(screening);w.append("\",\"profile_gaps\":");w.num(report.profile);
         w.append(",\"issues\":");w.num(preview_.issues);w.append(",\"phase_count\":");w.num(uint32_t(report.phases));w.append(",\"active_phases\":");w.num(uint32_t(report.activePhases));
         w.append(",\"temperature_token\":");w.token(req.body,preview_.temperature);w.append(",\"phases\":[");
@@ -49,8 +49,7 @@ public:
         w.append("]}");return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
     }
 private:
-    struct Writer {char* out;size_t cap,pos=0;bool ok=true;
-        void append(std::string_view s){if(!ok)return;if(s.size()>=cap-pos){ok=false;out[0]=0;return;}std::memcpy(out+pos,s.data(),s.size());pos+=s.size();out[pos]=0;}
+    struct Writer:BoundedTextWriter {
         void num(uint32_t n){char b[11];size_t i=sizeof b;do{b[--i]=char('0'+n%10);n/=10;}while(n);append({b+i,sizeof b-i});}
         // Only structural-parser-validated numeric spans; quote to preserve the
         // exact decimal token, including missing vs zero and exponent spelling.
