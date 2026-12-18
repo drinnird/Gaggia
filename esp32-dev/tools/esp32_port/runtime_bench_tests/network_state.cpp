@@ -22,12 +22,12 @@ int main(){
     const std::string get="GET /api/v1/bench HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n";
     start(get);tick(150);assert(net.stats().apiOk==1&&net.stats().epochOk==1&&fake::closes==1);assert(fake::reply.find("HTTP/1.1 200 OK") ==0&&fake::reply.find("\"pressure_bar\":3")!=std::string::npos);
     start("POST /api/v1/bench HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");tick(150);assert(net.stats().apiOk==1&&net.stats().rejected==1&&fake::reply.find("400 Bad Request")!=std::string::npos);
-    start("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");tick(200);assert(fake::reply.find("Gaggia WP58 network bench")!=std::string::npos);
+    start("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");tick(200);assert(fake::reply.find("Gaggia WP60 network bench")!=std::string::npos);
     start(get);const auto beforeCross=net.stats().handshakes;for(unsigned i=0;i<100&&net.stats().handshakes==beforeCross;++i)tick(1);assert(net.stats().handshakes==beforeCross+1);s.epoch=3;active.store(3);data=nullptr;tick(150);assert(net.stats().apiOk==2&&net.stats().epochOk==0&&net.stats().crossEpoch==1&&fake::reply.find("\"telemetry\":null")!=std::string::npos);
     start(get);fake::blockHandshake=true;tick(5100);assert(net.stats().timeouts==1&&net.stats().apiOk==2);fake::blockHandshake=false;
     start(get);tick(150);assert(net.stats().apiOk==3&&net.stats().epochOk==1&&net.stats().errors==0);
     assert(net.stats().httpsApi==3&&net.stats().httpApi==0);
     const auto hs=net.stats().handshakes;fake::plain=true;start(get);tick(250);assert(net.stats().httpApi==1&&net.stats().httpsApi==3&&net.stats().handshakes==hs&&net.stats().apiOk==4);assert(fake::reply.find("HTTP/1.1 200 OK")==0);
     start("POST /api/v1/bench HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");tick(250);assert(net.stats().httpApi==1&&net.stats().rejected==2);
-    std::cout<<"WP58 network state double: fragmented reads, retry-stable partial writes, read-only rejection, page, cross-epoch exclusion, handshake timeout and recovery, plain HTTP partial IO, separate transport counters and write rejection passed. No real TLS/SDK execution.\n";
+    std::cout<<"WP60 network state double: fragmented reads, retry-stable partial writes, read-only rejection, page, cross-epoch exclusion, handshake timeout and recovery, plain HTTP partial IO, separate transport counters and write rejection passed. No real TLS/SDK execution.\n";
 }

@@ -12,6 +12,7 @@
 #include <freertos/queue.h>
 #include <atomic>
 #include <optional>
+#include <cstring>
 #include "BenchScenario.h"
 #include "BenchNetwork.h"
 static_assert(ESP_ARDUINO_VERSION==ESP_ARDUINO_VERSION_VAL(2,0,17),"Pinned Arduino SDK");
@@ -25,13 +26,16 @@ constexpr uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
 constexpr unsigned rates[]={50,60,100,120};
 struct Publication {uint32_t epoch=0;gaggia::target::LiveTelemetry sample{};};
 struct ControlReport {uint32_t epoch=0,rate=0,loaded=0,complete=0,skipped=0,lateMax=0,execMax=0,overBudget=0,deadlineMiss=0,stack=0;uint64_t execTotal=0;Result result{};};
-struct ServiceReport {uint32_t epoch=0,reads=0,frames=0,bytes=0,errors=0,maxUs=0,stack=0;net::NetworkStats network{};};
+struct ServiceReport {uint32_t epoch=0,reads=0,frames=0,bytes=0,errors=0,maxUs=0,stack=0;};
+struct TelemetrySnapshot {uint32_t epoch=0;uint64_t sampledAt=0;char json[2048]{};};
+struct NetworkReport {net::NetworkStats stats{};uint32_t stack=0;};
+static_assert(std::is_trivially_copyable<TelemetrySnapshot>::value,"snapshot queue payload");
 static_assert(std::is_trivially_copyable<Publication>::value,"queue payload");
-QueueHandle_t sampleQueue=nullptr,controlQueue=nullptr,serviceQueue=nullptr,completedQueue=nullptr,networkCompletedQueue=nullptr;
-StaticQueue_t sampleQ{},controlQ{},serviceQ{},completedQ{},networkCompletedQ{};
-alignas(4) uint8_t sampleBytes[sizeof(Publication)],controlBytes[sizeof(ControlReport)],serviceBytes[sizeof(ServiceReport)],completedBytes[4*sizeof(ControlReport)],networkCompletedBytes[4*sizeof(net::NetworkStats)];
+QueueHandle_t sampleQueue=nullptr,controlQueue=nullptr,serviceQueue=nullptr,completedQueue=nullptr,networkCompletedQueue=nullptr,telemetryQueue=nullptr,networkQueue=nullptr;
+StaticQueue_t sampleQ{},controlQ{},serviceQ{},completedQ{},networkCompletedQ{},telemetryQ{},networkQ{};
+alignas(4) uint8_t sampleBytes[sizeof(Publication)],controlBytes[sizeof(ControlReport)],serviceBytes[sizeof(ServiceReport)],completedBytes[4*sizeof(ControlReport)],networkCompletedBytes[4*sizeof(net::NetworkStats)],telemetryBytes[sizeof(TelemetrySnapshot)],networkBytes[sizeof(NetworkReport)];
 std::optional<Scenario> scenario;std::optional<Service> service;
-std::atomic<uint32_t> failures{0},epochSignal{0};TaskHandle_t controlHandle=nullptr,serviceHandle=nullptr;
+std::atomic<uint32_t> failures{0},epochSignal{0};TaskHandle_t controlHandle=nullptr,serviceHandle=nullptr,networkHandle=nullptr;
 uint64_t clockUs(){return uint64_t(esp_timer_get_time());}
 uint32_t bounded(uint64_t v){return uint32_t(std::min<uint64_t>(UINT32_MAX,v));}
 void controller(void*){
@@ -64,29 +68,42 @@ void controller(void*){
 }
 void services(void*){
     if(!ulTaskNotifyTake(pdTRUE,portMAX_DELAY)){vTaskDelete(nullptr);return;}
-    static net::Network network; // fixed service-owned storage, not stack
-    const bool networkReady=network.begin();
-    Serial.printf("WP58_NETWORK ready=%u synthetic_only=1 physical_outputs=0\r\n",unsigned(networkReady));
-    // Radio/cert setup excluded from periodic timing. No TLS on controller core.
-    xTaskNotifyGive(controlHandle);
-    ServiceReport r{};Publication p{};uint64_t lastSampleWall=0,nextReport=0;bool goodSample=false;
-    uint32_t lastNetworkEpoch=0,networkReportDrops=0;
+    ServiceReport r{};Publication p{};TelemetrySnapshot snap{};uint64_t nextSnapshot=0,nextReport=0;
     for(;;){
         const bool received=xQueueReceive(sampleQueue,&p,0)==pdPASS;
         if(received){
-            if(p.epoch!=r.epoch){const auto oldNet=r.network;r={};r.network=oldNet;r.epoch=p.epoch;service.emplace();}
+            if(p.epoch!=r.epoch){r={};r.epoch=p.epoch;service.emplace();nextSnapshot=0;}
             const auto start=clockUs();const auto out=service->consume(p.sample);
             r.maxUs=std::max(r.maxUs,bounded(clockUs()-start));++r.reads;r.frames+=out.frames;r.bytes+=out.bytes;r.errors+=out.errors;
-            goodSample=!out.errors;lastSampleWall=clockUs();if(out.errors)failures.fetch_or(32);
+            if(out.errors)failures.fetch_or(32);
+            if(!out.errors&&start>=nextSnapshot){
+                snap.epoch=p.epoch;snap.sampledAt=clockUs();
+                std::memcpy(snap.json,service->latestJson(),sizeof snap.json);snap.json[sizeof snap.json-1]=0;
+                xQueueOverwrite(telemetryQueue,&snap);nextSnapshot=start+100000;
+            }
         }
+        const auto now=clockUs();
+        if(received||now>=nextReport){r.stack=uxTaskGetStackHighWaterMark(nullptr);xQueueOverwrite(serviceQueue,&r);nextReport=now+100000;}
+        vTaskDelay(1);
+    }
+}
+void networkWorker(void*){
+    if(!ulTaskNotifyTake(pdTRUE,portMAX_DELAY)){vTaskDelete(nullptr);return;}
+    static net::Network network;
+    const bool networkReady=network.begin();
+    Serial.printf("WP60_NETWORK ready=%u synthetic_only=1 physical_outputs=0\r\n",unsigned(networkReady));
+    xTaskNotifyGive(serviceHandle);xTaskNotifyGive(controlHandle);
+    uint32_t lastNetworkEpoch=0,networkReportDrops=0;TelemetrySnapshot snap{};uint64_t nextReport=0;
+    for(;;){
         const uint32_t epoch=epochSignal.load(std::memory_order_acquire);
         if(lastNetworkEpoch&&epoch!=lastNetworkEpoch){const auto finalNet=network.stats();if(xQueueSend(networkCompletedQueue,&finalNet,0)!=pdPASS)++networkReportDrops;}
         lastNetworkEpoch=epoch;
         const auto now=clockUs();net::Status status{};status.epoch=epoch;status.rate=epoch?rates[((epoch-1)/2)%4]:0;status.loaded=epoch&&!(epoch%2);
         ControlReport c{};if(xQueuePeek(controlQueue,&c,0)==pdPASS&&c.epoch==epoch){status.steps=c.result.steps;status.skipped=c.skipped;status.deadlineMiss=c.deadlineMiss;status.maxExecUs=c.execMax;}
-        const char* telemetry=status.loaded&&p.epoch==epoch&&goodSample&&service&&now-lastSampleWall<=500000?service->latestJson():nullptr;
+        xQueuePeek(telemetryQueue,&snap,0);
+        const char* telemetry=status.loaded&&snap.epoch==epoch&&snap.sampledAt<=now&&now-snap.sampledAt<=500000?snap.json:nullptr;
         network.step(now,status,telemetry,epochSignal);
-        if(received||now>=nextReport){r.network=network.stats();r.network.errors+=networkReportDrops;r.stack=uxTaskGetStackHighWaterMark(nullptr);xQueueOverwrite(serviceQueue,&r);nextReport=now+100000;}
+        if(now>=nextReport){NetworkReport r{};r.stats=network.stats();r.stats.errors+=networkReportDrops;r.stack=uxTaskGetStackHighWaterMark(nullptr);xQueueOverwrite(networkQueue,&r);nextReport=now+100000;}
         vTaskDelay(1);
     }
 }
@@ -100,14 +117,16 @@ CycleEvidence cycleEvidence{};
 }
 void setup(){
     Serial.begin(115200);Serial.println("GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED");
-    Serial.println("WP58 NETWORK RUNTIME - WP54-compatible release protocol v1");
-    Serial.println("WP58 RC1 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
+    Serial.println("WP60 NETWORK RUNTIME - WP54-compatible release protocol v1");
+    Serial.println("WP60 RC1 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
     Serial.printf("reset_reason=%u flash_bytes=%lu period_us=5000 synthetic_only=1 wifi_ap_only=1 hardware_outputs=0 tick_hz=%u\r\n",unsigned(esp_reset_reason()),static_cast<unsigned long>(ESP.getFlashChipSize()),unsigned(configTICK_RATE_HZ));
     sampleQueue=xQueueCreateStatic(1,sizeof(Publication),sampleBytes,&sampleQ);controlQueue=xQueueCreateStatic(1,sizeof(ControlReport),controlBytes,&controlQ);serviceQueue=xQueueCreateStatic(1,sizeof(ServiceReport),serviceBytes,&serviceQ);completedQueue=xQueueCreateStatic(4,sizeof(ControlReport),completedBytes,&completedQ);networkCompletedQueue=xQueueCreateStatic(4,sizeof(net::NetworkStats),networkCompletedBytes,&networkCompletedQ);
-    if(!sampleQueue||!controlQueue||!serviceQueue||!completedQueue||!networkCompletedQueue){failures.store(1);return;}
-    if(xTaskCreatePinnedToCore(services,"bench_service",16384,nullptr,2,&serviceHandle,0)!=pdPASS){failures.store(1);return;}
+    telemetryQueue=xQueueCreateStatic(1,sizeof(TelemetrySnapshot),telemetryBytes,&telemetryQ);networkQueue=xQueueCreateStatic(1,sizeof(NetworkReport),networkBytes,&networkQ);
+    if(!sampleQueue||!controlQueue||!serviceQueue||!completedQueue||!networkCompletedQueue||!telemetryQueue||!networkQueue){failures.store(1);return;}
+    if(xTaskCreatePinnedToCore(services,"bench_service",12288,nullptr,3,&serviceHandle,0)!=pdPASS){failures.store(1);return;}
     if(xTaskCreatePinnedToCore(controller,"bench_control",8192,nullptr,4,&controlHandle,1)!=pdPASS){vTaskDelete(serviceHandle);failures.store(1);return;}
-    xTaskNotifyGive(serviceHandle);
+    if(xTaskCreatePinnedToCore(networkWorker,"bench_network",16384,nullptr,2,&networkHandle,0)!=pdPASS){vTaskDelete(serviceHandle);vTaskDelete(controlHandle);failures.store(1);return;}
+    xTaskNotifyGive(networkHandle);
 }
 void loop(){
     vTaskDelay(pdMS_TO_TICKS(1000));ControlReport r{};ServiceReport s{};
@@ -128,5 +147,5 @@ void loop(){
     if(controlQueue)xQueuePeek(controlQueue,&r,0);
     if(serviceQueue)xQueuePeek(serviceQueue,&s,0);
     Serial.printf("STATUS uptime_us=%llu epoch=%u steps=%u skipped=%u max_late_us=%u max_exec_us=%u over_budget=%u deadline_miss=%u service_epoch=%u service_reads=%u service_frames=%u service_bytes=%u service_errors=%u service_max_us=%u internal_free=%lu internal_min=%lu internal_largest=%lu control_stack_raw=%u service_stack_raw=%u loop_stack_raw=%u failures=%u\r\n",u64(clockUs()),r.epoch,r.result.steps,r.skipped,r.lateMax,r.execMax,r.overBudget,r.deadlineMiss,s.epoch,s.reads,s.frames,s.bytes,s.errors,s.maxUs,static_cast<unsigned long>(heap_caps_get_free_size(caps)),static_cast<unsigned long>(heap_caps_get_minimum_free_size(caps)),static_cast<unsigned long>(heap_caps_get_largest_free_block(caps)),r.stack,s.stack,unsigned(uxTaskGetStackHighWaterMark(nullptr)),unsigned(failures.load()));
-    n=s.network;Serial.printf("NET_STATUS epoch=%u ready=%u api_ok=%u total_api=%u tls_handshakes=%u responses=%u rejected=%u errors=%u timeouts=%u cross_epoch=%u max_step_us=%u clients=%u http_api=%u https_api=%u\r\n",n.epoch,n.ready,n.epochOk,n.apiOk,n.handshakes,n.replies,n.rejected,n.errors,n.timeouts,n.crossEpoch,n.maxStepUs,n.clients,n.httpApi,n.httpsApi);
+    NetworkReport nr{};if(networkQueue)xQueuePeek(networkQueue,&nr,0);n=nr.stats;Serial.printf("NET_STATUS epoch=%u ready=%u api_ok=%u total_api=%u tls_handshakes=%u responses=%u rejected=%u errors=%u timeouts=%u cross_epoch=%u max_step_us=%u clients=%u http_api=%u https_api=%u network_stack_raw=%u\r\n",n.epoch,n.ready,n.epochOk,n.apiOk,n.handshakes,n.replies,n.rejected,n.errors,n.timeouts,n.crossEpoch,n.maxStepUs,n.clients,n.httpApi,n.httpsApi,nr.stack);
 }

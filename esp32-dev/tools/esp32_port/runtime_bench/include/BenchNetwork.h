@@ -1,5 +1,5 @@
 #pragma once
-// WP58: open isolated AP, HTTP and optional TLS, one bounded read-only peer. No machine IO.
+// WP60: open isolated AP, HTTP and optional TLS, one bounded read-only peer. No machine IO.
 // Runs only in the existing Core-0 service task; no controller calls or locks.
 #include "BenchHttp.h"
 #include <WiFi.h>
@@ -30,7 +30,7 @@ public:
         WiFi.persistent(false);if(!WiFi.mode(WIFI_AP)){WiFi.mode(WIFI_OFF);return false;}
         // Radio enabled before entropy is requested. No stored SSID or secret.
         // Open AP is restricted to this synthetic-only executable.
-        if(!WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0))||!WiFi.softAP("Gaggia-WP58-USB",nullptr,6,false,1)){WiFi.mode(WIFI_OFF);return false;}
+        if(!WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0))||!WiFi.softAP("Gaggia-WP60-USB",nullptr,6,false,1)){WiFi.mode(WIFI_OFF);return false;}
         mbedtls_ssl_init(&ssl_);mbedtls_ssl_config_init(&conf_);mbedtls_pk_init(&key_);mbedtls_x509_crt_init(&cert_);initialized_=true;
         if(!certificate()||mbedtls_ssl_config_defaults(&conf_,MBEDTLS_SSL_IS_SERVER,MBEDTLS_SSL_TRANSPORT_STREAM,MBEDTLS_SSL_PRESET_DEFAULT)!=0){shutdown();return false;}
         mbedtls_ssl_conf_min_version(&conf_,MBEDTLS_SSL_MAJOR_VERSION_3,MBEDTLS_SSL_MINOR_VERSION_3);mbedtls_ssl_conf_max_version(&conf_,MBEDTLS_SSL_MAJOR_VERSION_3,MBEDTLS_SSL_MINOR_VERSION_3);
@@ -44,7 +44,7 @@ public:
         plainListener_=lwip_socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);local.sin_port=htons(80);
         if(plainListener_<0||!nonblock(plainListener_)||lwip_bind(plainListener_,reinterpret_cast<sockaddr*>(&local),sizeof local)!=0||lwip_listen(plainListener_,1)!=0){shutdown();return false;}
         unsigned char hash[32];char fingerprint[65];if(mbedtls_sha256_ret(cert_.raw.p,cert_.raw.len,hash,0)!=0){shutdown();return false;}hex(hash,sizeof hash,fingerprint);
-        stats_.ready=1;Serial.printf("WP58_AP ssid=Gaggia-WP58-USB open=1 url=http://192.168.4.1 tls_url=https://192.168.4.1 cert_sha256=%s\r\n",fingerprint);return true;
+        stats_.ready=1;Serial.printf("WP60_AP ssid=Gaggia-WP60-USB open=1 url=http://192.168.4.1 tls_url=https://192.168.4.1 cert_sha256=%s\r\n",fingerprint);return true;
     }
     const NetworkStats& stats()const{return stats_;}
     // One TLS state operation at a time; sockets never wait on the service.
@@ -97,7 +97,7 @@ private:
         const char* body="Not found\n";const char* type="text/plain; charset=utf-8";const char* code="404 Not Found";
         if(route_==Route::Page){body=page;type="text/html; charset=utf-8";code="200 OK";}
         else if(route_==Route::Script){body=script;type="application/javascript; charset=utf-8";code="200 OK";}
-        else if(route_==Route::Status){const auto n=std::snprintf(json_,sizeof json_,"{\"revision\":58,\"synthetic_only\":true,\"epoch\":%u,\"rate\":%u,\"loaded\":%s,\"steps\":%u,\"skipped\":%u,\"deadline_miss\":%u,\"max_exec_us\":%u,\"handshakes\":%u,\"api_ok\":%u,\"http_api\":%u,\"https_api\":%u,\"heap\":%lu,\"telemetry\":%s}",s.epoch,s.rate,s.loaded?"true":"false",s.steps,s.skipped,s.deadlineMiss,s.maxExecUs,stats_.handshakes,stats_.apiOk,stats_.httpApi,stats_.httpsApi,static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),telemetry?telemetry:"null");if(n<0||size_t(n)>=sizeof json_)return false;body=json_;type="application/json";code="200 OK";}
+        else if(route_==Route::Status){const auto n=std::snprintf(json_,sizeof json_,"{\"revision\":60,\"synthetic_only\":true,\"epoch\":%u,\"rate\":%u,\"loaded\":%s,\"steps\":%u,\"skipped\":%u,\"deadline_miss\":%u,\"max_exec_us\":%u,\"handshakes\":%u,\"api_ok\":%u,\"http_api\":%u,\"https_api\":%u,\"heap\":%lu,\"telemetry\":%s}",s.epoch,s.rate,s.loaded?"true":"false",s.steps,s.skipped,s.deadlineMiss,s.maxExecUs,stats_.handshakes,stats_.apiOk,stats_.httpApi,stats_.httpsApi,static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),telemetry?telemetry:"null");if(n<0||size_t(n)>=sizeof json_)return false;body=json_;type="application/json";code="200 OK";}
         else {++stats_.rejected;if(route_==Route::Reject){body="Bad request\n";code="400 Bad Request";}}
         const size_t n=std::strlen(body);const int k=std::snprintf(reply_,sizeof reply_,"HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",code,type,unsigned(n));if(k<0||size_t(k)+n>sizeof reply_)return false;std::memcpy(reply_+k,body,n);total_=size_t(k)+n;sent_=0;return true;
     }

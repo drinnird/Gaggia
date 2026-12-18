@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "candidate": "WP60 RC1",
+  "machine_firmware": false,
+  "physical_authority": false,
+  "physical_qualification": "NOT PERFORMED",
+  "stages": [
+    {
+      "id": "P01",
+      "name": "Adapter revision and schematic review",
+      "depends_on": [],
+      "required_evidence": "Exact board revision, connector/pin mapping, isolation and electrical review by qualified person",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P02",
+      "name": "Independent output inhibition and reset/fault safe states",
+      "depends_on": [
+        "P01"
+      ],
+      "required_evidence": "Measured startup, reset, watchdog, brownout and disconnected control output states with independent inhibition",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P03",
+      "name": "Sensor calibration and fault behavior",
+      "depends_on": [
+        "P01",
+        "P02"
+      ],
+      "required_evidence": "Calibrated reference measurements and open/short/out-of-range fault evidence",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P04",
+      "name": "Interrupt and scheduling qualification",
+      "depends_on": [
+        "P01",
+        "P02"
+      ],
+      "required_evidence": "Resolve indirect ISR reachability; inspect exact ELF/DRAM placement; measured electrical-event timing, cache contention and bounds",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P05",
+      "name": "Physical Nextion display qualification",
+      "depends_on": [
+        "P01",
+        "P02"
+      ],
+      "required_evidence": "All 16 pages, nine event triggers, numeric scaling, stale clearing, UART disconnect/reconnect, nonblocking behavior",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P06",
+      "name": "Operational integration and authority review",
+      "depends_on": [
+        "P03",
+        "P04",
+        "P05"
+      ],
+      "required_evidence": "Complete production startup/runtime, local switch authority, calibrated input capture, persistence safeguards, profile and adaptive fallback",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P07",
+      "name": "Independent protection and supervised actuator qualification",
+      "depends_on": [
+        "P06"
+      ],
+      "required_evidence": "Qualified review and signed measured evidence for independent thermal/pressure protections and controlled output behavior",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "P08",
+      "name": "Whole machine release qualification",
+      "depends_on": [
+        "P07"
+      ],
+      "required_evidence": "All legacy modes, fault recovery, endurance, electrical and software review with exact build identity",
+      "status": "NOT_RUN",
+      "evidence": []
+    }
+  ]
+}

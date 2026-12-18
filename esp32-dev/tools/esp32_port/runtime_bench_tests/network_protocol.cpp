@@ -26,6 +26,6 @@ int main(){
     std::string prefix=valid+"Host: 192.168.4.1\r\nX-Long: ";assert(parse(prefix+std::string(requestCap-prefix.size()-4,'a')+"\r\n\r\n")==Route::Status);assert(parse(prefix+std::string(requestCap-prefix.size()-3,'a')+"\r\n\r\n")==Route::Reject);
     std::mt19937 rng(55);for(unsigned i=0;i<10000;++i){std::string s(rng()%4097,'\0');for(char& c:s)c=char(rng()%256);auto r=parse(s);assert(r==Route::Reject||r==Route::Pending);}
     // Content and header lengths must fit actual fixed response storage.
-    assert(sizeof page<3500&&sizeof script<3500);assert(std::string_view(page).find("WP58")!=std::string_view::npos);
+    assert(sizeof page<3500&&sizeof script<3500);assert(std::string_view(page).find("WP60")!=std::string_view::npos);
     std::cout<<fragments<<" fragmented HTTP prefixes; 31 malformed/authority/route cases; exact capacity; 10000 randomized bytestrings passed.\n";
 }

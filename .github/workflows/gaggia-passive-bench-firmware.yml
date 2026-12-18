@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11.18'
-      - name: Verify and isolate exact WP58 source tree (WP54 release protocol v1)
+      - name: Verify and isolate exact WP60 source tree (WP54 release protocol v1)
         run: python -B .github/scripts/stage_wp54_development.py
       - name: Compute exact host regression input fingerprint
         id: regression-key
@@ -113,6 +113,6 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/bundle"
           TAG="gaggia-wp54-validated-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" Gaggia-WP54-Runtime-USB-Bench.zip Gaggia-WP54-Runtime-USB-Bench.zip.sha256 Gaggia-WP54-release-gate.json "Gaggia-diagnostics-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip" --target "$GITHUB_SHA" --prerelease --latest=false --title "WP58 RC1 verified network runtime USB bench ($GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT)" --notes 'WP58 (WP54-compatible flasher protocol v1). All 71 diagnostic groups satisfied; unchanged eligible host results may be reused with exact-input provenance. All network/security, compilation and packaging checks run fresh. See diagnostics for fresh/reused counts. Read-only open isolated AP HTTP/TLS dashboard; synthetic controller inputs and logical outputs only; standalone original ESP32 powered by USB and physically disconnected from the machine and adapter. Not operational machine firmware. Download the flat firmware ZIP directly from Assets, not the Actions artifact wrapper. No automatic flash or erase.'
+          gh release create "$TAG" Gaggia-WP54-Runtime-USB-Bench.zip Gaggia-WP54-Runtime-USB-Bench.zip.sha256 Gaggia-WP54-release-gate.json "Gaggia-diagnostics-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip" --target "$GITHUB_SHA" --prerelease --latest=false --title "WP60 RC1 verified network runtime USB bench ($GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT)" --notes 'WP60 RC1 (WP54 release asset protocol v1, three-task composition requires Windows flasher v1.3). All 71 diagnostic groups satisfied; unchanged eligible host results may be reused with exact-input provenance. All network/security, compilation and packaging checks run fresh. See diagnostics for fresh/reused counts. Read-only open isolated AP HTTP/TLS dashboard; synthetic controller inputs and logical outputs only; standalone original ESP32 powered by USB and physically disconnected from the machine and adapter. Not operational machine firmware. Download the flat firmware ZIP directly from Assets, not the Actions artifact wrapper. No automatic flash or erase.'
           echo "Prerelease: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
           echo "Direct flat firmware ZIP: https://github.com/$GH_REPO/releases/download/$TAG/Gaggia-WP54-Runtime-USB-Bench.zip" >> "$GITHUB_STEP_SUMMARY"
