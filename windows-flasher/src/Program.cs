@@ -30,6 +30,7 @@ internal sealed class MainForm : Form
     private readonly Button flash = new(){Text="Flash ESP32",AutoSize=true,BackColor=Color.FromArgb(19,103,94),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Padding=new Padding(12,5,12,5)};
     private readonly Button monitor = new(){Text="Open serial monitor",AutoSize=true};
     private readonly Button save = new(){Text="Save log...",AutoSize=true};
+    private readonly Button browser = new(){Text="Open bench dashboard",AutoSize=true};
     private readonly Button clear = new(){Text="Clear log",AutoSize=true};
     private readonly Label firmware = new(){Text="No validated firmware loaded.",AutoSize=true,MaximumSize=new Size(820,0)};
     private readonly Label toolLabel = new(){AutoSize=true,MaximumSize=new Size(820,0)};
@@ -45,7 +46,7 @@ internal sealed class MainForm : Form
     private SerialPort? serial;
     public MainForm()
     {
-        Text="Gaggia ESP32 Firmware Flasher v1.2 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
+        Text="Gaggia ESP32 Firmware Flasher v1.3 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(244,247,248); ForeColor=Color.FromArgb(27,43,49);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),ColumnCount=1,RowCount=11};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -56,7 +57,7 @@ internal sealed class MainForm : Form
         layout.Controls.Add(Row(new Label{Text="COM port",AutoSize=true,Padding=new Padding(0,7,0,0)},ports,refresh,new Label{Text="Flash baud",AutoSize=true,Padding=new Padding(12,7,0,0)},baud),0,2);
         layout.Controls.Add(Row(list,local),0,3);
         var releaseRow=new TableLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2};releaseRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));releaseRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));releaseRow.Controls.Add(releases,0,0);releaseRow.Controls.Add(download,1,0);layout.Controls.Add(releaseRow,0,4);
-        layout.Controls.Add(firmware,0,5);layout.Controls.Add(Row(tool,toolLabel),0,6);layout.Controls.Add(Row(flash,monitor,save,clear),0,7);layout.Controls.Add(progress,0,8);layout.Controls.Add(log,0,9);layout.Controls.Add(status,0,10);Controls.Add(layout);
+        layout.Controls.Add(firmware,0,5);layout.Controls.Add(Row(tool,toolLabel),0,6);layout.Controls.Add(Row(flash,monitor,save,clear,browser),0,7);layout.Controls.Add(progress,0,8);layout.Controls.Add(log,0,9);layout.Controls.Add(status,0,10);Controls.Add(layout);
         baud.Items.AddRange([115200,460800]);baud.SelectedIndex=0;
         var bundled=Path.Combine(AppContext.BaseDirectory,"tools","esptool.exe"); if(File.Exists(bundled))toolPath=bundled;
         toolLabel.Text=toolPath==null?"esptool v4.9.0 not selected": "Bundled esptool selected";
@@ -65,7 +66,7 @@ internal sealed class MainForm : Form
         download.Click+=async(_,_)=>{if(releases.SelectedItem is ReleaseItem item)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));return await ReleaseClient.Download(item,c.Token);});};
         local.Click+=async(_,_)=>{using var dialog=new OpenFileDialog{Filter="Firmware ZIP (*.zip)|*.zip",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));var bytes=await Task.Run(()=>{using var f=File.OpenRead(dialog.FileName);return FirmwarePackage.BoundedRead(f,FirmwarePackage.MaxZip);});return await ReleaseClient.LoadLocal(bytes,c.Token);});};
         tool.Click+=(_,_)=>{using var dialog=new OpenFileDialog{Filter="Espressif executable (esptool.exe)|esptool.exe",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK){toolPath=dialog.FileName;toolLabel.Text=Path.GetFileName(toolPath)+" (user-selected; trusted source required)";UpdateUi();}};
-        flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog();
+        flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://192.168.4.1/"){UseShellExecute=true});Append("Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
         serialTimer.Tick+=(_,_)=>ReadSerial(); portsTimer.Tick+=(_,_)=>{if(!busy&&serial==null)RefreshPorts(false);};portsTimer.Start(); FormClosing+=(_,e)=>{if(busy){e.Cancel=true;MessageBox.Show(this,"An operation is in progress. Do not disconnect the device.");}else {portsTimer.Stop();CloseMonitor();}};
         RefreshPorts();UpdateUi();Append("Select the isolated board's COM port. Flash ESP32 resets the board to identify it, then asks before writing. Close other serial monitors first.");
     }

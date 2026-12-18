@@ -67,4 +67,22 @@ foreach(var z in new[]{RuntimeZip(m=>m["machine_firmware"]=true),RuntimeZip(m=>m
 Assert(ReleaseClient.IsRuntimeTag(tag)&&!ReleaseClient.IsRuntimeTag("gaggia-wp54-runtime-12345-1")&&!ReleaseClient.IsRuntimeTag("../../evil"),"release discovery filter");
 var text=new SerialText();Assert(text.Feed("hello\nworld\r")=="hello\r\nworld"&&text.Feed("\nnext\r")=="\r\nnext"&&text.Feed("end")=="\r\nend"&&text.Flush()=="","serial CR/LF chunk normalization");
 Assert(text.Feed("discard\r")=="discard","clear log pending CR setup");text.Reset();Assert(text.Feed("fresh")=="fresh"&&text.Flush()=="","clear log resets pending newline");
+
+Assert(ReleaseClient.VersionFromName("Gaggia WP55.1 Network Runtime USB Bench")=="WP55.1","historical minor version label");
+Assert(ReleaseClient.VersionFromName("WP60 RC1 verified runtime")=="WP60 RC1","candidate label");
+var pacific=TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
+Assert(ReleaseClient.LocalTimestamp(ReleaseClient.ParseTimestamp("2026-12-18T20:00:00Z")!.Value,pacific).Contains("12:00 PM UTC-08:00"),"winter local build timestamp");
+Assert(ReleaseClient.LocalTimestamp(ReleaseClient.ParseTimestamp("2026-07-18T20:00:00Z")!.Value,pacific).Contains("1:00 PM UTC-07:00"),"summer local build timestamp");
+Assert(ReleaseClient.ParseTimestamp("2026-12-18T20:00:00")==null,"reject timezone-free timestamp");
+Reject(()=>TestProof(rz,g=>g["development_revision"]=60),"new revision missing identity");
+var modern=TestProof(rz,g=>{g["development_revision"]=60;g["release_protocol"]="wp54-runtime-v1";g["firmware_version"]="WP60 RC1";g["build_completed_utc"]="2026-12-18T20:00:00+00:00";});
+Assert(modern.Revision==60&&modern.Version=="WP60 RC1"&&modern.BuildTime.HasValue,"verified modern identity");
+Reject(()=>FirmwarePackage.Load(rz,rs,tag,modern),"modern gate cannot authorize older composition");
+
+runtimeApp=runtimeApp.Concat(Encoding.ASCII.GetBytes(" WP60 RC1 DEVICE REGRESSION SUMMARY")).ToArray();
+const string builtUtc="2026-12-18T20:00:00+00:00";
+byte[] ModernZip(int tasks=3,string version="WP60 RC1",string stamp=builtUtc)=>RuntimeZip(m=>{m["development_revision"]=60;m["release_protocol"]="wp54-runtime-v1";m["firmware_version"]=version;m["build_completed_utc"]=stamp;},e=>{e["development_revision"]=60;e["runtime_tasks"]=tasks;e["build_completed_utc"]=builtUtc;});
+RuntimeProof ModernProof(byte[] z)=>TestProof(z,g=>{g["development_revision"]=60;g["release_protocol"]="wp54-runtime-v1";g["firmware_version"]="WP60 RC1";g["build_completed_utc"]=builtUtc;});
+var mz=ModernZip();Assert(FirmwarePackage.Load(mz,proof:ModernProof(mz)).Label.StartsWith("WP60 RC1 verified"),"modern three-task version verified");
+foreach(var bad in new[]{ModernZip(2),ModernZip(version:"WP60 RC2"),ModernZip(stamp:"2026-12-18T21:00:00+00:00")})Reject(()=>FirmwarePackage.Load(bad,proof:ModernProof(bad)),"modern gate rejects task or identity mismatch");
 Console.WriteLine($"{checks} checks passed. No device access.");

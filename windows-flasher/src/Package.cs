@@ -10,7 +10,7 @@ namespace Gaggia.Flasher;
 internal sealed record FlashPart(string Name, int Offset, byte[] Data, string Hash);
 // Only ReleaseClient constructs a proof from GitHub HTTPS release metadata and
 // the separate full diagnostic gate record. A ZIP cannot authorize itself.
-internal sealed record RuntimeProof(string Tag, string Commit, string RunId, string Attempt, string ZipHash, int ZipBytes);
+internal sealed record RuntimeProof(string Tag, string Commit, string RunId, string Attempt, string ZipHash, int ZipBytes, int Revision=54, string? Version=null, DateTimeOffset? BuildTime=null);
 internal sealed record PackageIdentity(string Kind,string Commit,string RunId,string Attempt)
 {
     internal bool Runtime => Kind=="runtime-usb-bench";
@@ -112,15 +112,26 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
         using var evidence=JsonDocument.Parse(ReadEntry(entries["composition-evidence.json"],32768));var e=evidence.RootElement;UniqueJson(e);
         int E(string k)=>e.GetProperty(k).GetInt32();bool EB(string k)=>e.GetProperty(k).GetBoolean();
         Require(E("forced_anchors")==0&&!EB("hardware_qualification")&&E("binary_bytes")==result[3].Data.Length&&e.GetProperty("binary_sha256").GetString()==result[3].Hash,"Composition mismatch.");
+        string version=id.Runtime?"WP54":"WP53";
         if(id.Runtime)
         {
-            Require(E("machine_driver_symbols")==0&&E("project_machine_driver_sources")==0&&E("runtime_tasks")==2&&E("synthetic_controller_headers")==25&&EB("synthetic_only"),"WP54 runtime composition mismatch.");
+            int rev=r.TryGetProperty("development_revision",out var rv)?rv.GetInt32():54;
+            int evidenceRev=e.TryGetProperty("development_revision",out var er)?er.GetInt32():54;
+            Require(rev==evidenceRev&&rev==proof!.Revision,"Runtime revision mismatch between gate, manifest and composition.");
+            int expectedTasks=rev>=60?3:2;
+            version=ReleaseClient.VersionFromName(r.TryGetProperty("name",out var nm)?nm.GetString():null)??$"WP{rev}";
+            if(proof!.Version!=null){
+                Require(S("release_protocol")=="wp54-runtime-v1"&&S("firmware_version")==proof.Version&&ReleaseClient.ParseTimestamp(S("build_completed_utc"))==proof.BuildTime&&ReleaseClient.ParseTimestamp(e.GetProperty("build_completed_utc").GetString())==proof.BuildTime,"Verified firmware identity mismatch.");
+                version=proof.Version;
+                Require(Encoding.ASCII.GetString(result[3].Data).Contains(version+" DEVICE REGRESSION SUMMARY",StringComparison.Ordinal),"Version-specific binary identity missing.");
+            }
+            Require(E("machine_driver_symbols")==0&&E("project_machine_driver_sources")==0&&E("runtime_tasks")==expectedTasks&&E("synthetic_controller_headers")==25&&EB("synthetic_only"),"WP54 runtime composition mismatch.");
             Require(result[3].Data.AsSpan().IndexOf("GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED"u8)>=0,"WP54 bench identity missing.");
         }
         else Require(E("project_machine_sources")==0&&E("machine_symbols")==0,"WP53 composition mismatch.");
         var units=e.GetProperty("translation_units");Require(units.GetArrayLength()==1&&units[0].GetString()=="src/main.cpp","Unexpected source composition.");
         _=ReadEntry(entries["README.txt"],8192);
-        return new(id.Commit,id.RunId+"-"+id.Attempt,result.ToArray(),id.Runtime?"WP54 verified synthetic runtime USB bench":"WP53 pinned passive USB bench");
+        return new(id.Commit,id.RunId+"-"+id.Attempt,result.ToArray(),id.Runtime?version+" verified synthetic runtime USB bench"+(proof!.BuildTime is DateTimeOffset t?" | Built "+ReleaseClient.LocalTimestamp(t,TimeZoneInfo.Local):""):"WP53 pinned passive USB bench");
     }
     internal void Stage(string dir)
     {

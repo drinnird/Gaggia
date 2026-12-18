@@ -1,16 +1,17 @@
 using System.Net.Http;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Gaggia.Flasher;
-internal sealed record ReleaseItem(string Tag,string Label){public override string ToString()=>Label;}
+internal sealed record ReleaseItem(string Tag,string Label,DateTimeOffset? Timestamp=null){public override string ToString()=>Label;}
 internal static class ReleaseClient
 {
     private const string Api="https://api.github.com/repos/drinnird/Gaggia/releases";
     private const string Assets="https://github.com/drinnird/Gaggia/releases/download/";
     private static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(60)};
-    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/1.1");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
+    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/1.3");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
     internal static bool IsRuntimeTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp54-validated-[0-9]{1,20}-[0-9]{1,10}\z");
     internal static bool IsPassiveTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp53-passive-[0-9]{1,20}-[0-9]{1,10}\z");
     private static async Task<byte[]> Get(string url,int limit,CancellationToken token)
@@ -31,6 +32,21 @@ internal static class ReleaseClient
     }
     private static void CheckAsset(JsonElement a,byte[] bytes){FirmwarePackage.Require(a.GetProperty("size").GetInt64()==bytes.LongLength&&Digest(a)==FirmwarePackage.Sha(bytes),"GitHub asset digest/size mismatch.");}
     private static string Url(string tag,string asset)=>Assets+tag+"/"+asset;
+    internal static string? VersionFromName(string? name)
+    {
+        var m=Regex.Match(name??"",@"(?:\A|\s)(WP[0-9]{1,4}(?:\.[0-9]{1,3})?(?: RC[0-9]{1,3})?)(?:\s|\z)",RegexOptions.CultureInvariant);
+        return m.Success?m.Groups[1].Value:null;
+    }
+    internal static DateTimeOffset? ParseTimestamp(string? text)
+    {
+        if(text==null||!Regex.IsMatch(text,@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?(?:Z|[+-][0-9]{2}:[0-9]{2})\z"))return null;
+        return DateTimeOffset.TryParse(text,CultureInfo.InvariantCulture,DateTimeStyles.None,out var value)?value:null;
+    }
+    internal static string LocalTimestamp(DateTimeOffset value,TimeZoneInfo zone)
+    {
+        var local=TimeZoneInfo.ConvertTime(value,zone);
+        return local.ToString("MMM d, yyyy, h:mm tt 'UTC'zzz",CultureInfo.GetCultureInfo("en-US"));
+    }
     internal static async Task<ReleaseItem[]> List(CancellationToken token)
     {
         var found=new List<ReleaseItem>();
@@ -43,11 +59,29 @@ internal static class ReleaseClient
                 bool runtime=IsRuntimeTag(tag);if(!runtime&&!IsPassiveTag(tag))continue;
                 var names=r.GetProperty("assets").EnumerateArray().Select(x=>x.GetProperty("name").GetString()).ToArray();string name=runtime?FirmwarePackage.RuntimeAssetName:FirmwarePackage.AssetName;
                 if(!names.Contains(name)||!names.Contains(name+".sha256")||(runtime&&!names.Contains(FirmwarePackage.GateAssetName)))continue;
-                found.Add(new(tag,(runtime?"WP54 verified runtime":"WP53 pinned passive")+" | "+tag+" | "+r.GetProperty("published_at").GetString()));
+                string version=runtime?(VersionFromName(r.TryGetProperty("name",out var title)?title.GetString():null)??"WP54"):"WP53";
+                DateTimeOffset? built=null;bool verified=false;
+                if(runtime)
+                {
+                    try
+                    {
+                        var fw=Asset(r,FirmwarePackage.RuntimeAssetName);var ga=Asset(r,FirmwarePackage.GateAssetName);
+                        string dn="Gaggia-diagnostics-"+tag["gaggia-wp54-validated-".Length..]+".zip";
+                        var bytesGate=await Get(Url(tag,FirmwarePackage.GateAssetName),32768,token);CheckAsset(ga,bytesGate);
+                        var proof=ParseGate(bytesGate,tag,Digest(fw),fw.GetProperty("size").GetInt32(),dn,Digest(Asset(r,dn)));
+                        if(proof.Version!=null){version=proof.Version;built=proof.BuildTime;verified=true;}
+                    }
+                    catch(Exception ex) when(ex is HttpRequestException or InvalidDataException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+                    { /* Listing is not authorization. Download still requires the full gate. */ }
+                }
+                var stamp=built??ParseTimestamp(r.GetProperty("published_at").GetString());
+                var date=stamp.HasValue?LocalTimestamp(stamp.Value,TimeZoneInfo.Local):"time unavailable";
+                var kind=runtime?(verified?"verified bench":"release label; validate ZIP"):"pinned passive";
+                found.Add(new(tag,$"{version} | {kind} | {(built.HasValue?"Built":"Published")} {date} | {tag}",stamp));
             }
             if(doc.RootElement.GetArrayLength()<30)break;
         }
-        return found.ToArray();
+        return found.OrderByDescending(x=>x.Timestamp??DateTimeOffset.MinValue).ToArray();
     }
     // Pure gate parser. Its input must have been independently matched to the
     // GitHub API asset digests by the caller, never extracted from a local ZIP.
@@ -60,7 +94,15 @@ internal static class ReleaseClient
         FirmwarePackage.Require(N("schema_version")==1&&S("kind")=="gaggia-wp54-validated-runtime"&&S("repository")=="drinnird/Gaggia"&&S("branch")=="esp32-firmware"&&S("overall")=="PASS"&&N("mandatory_stages")==71&&!B("machine_firmware")&&!B("hardware_qualified")&&B("requires_isolated_usb_module"),"WP54 mandatory release gate is missing or failed.");
         FirmwarePackage.Require(S("firmware_asset")==FirmwarePackage.RuntimeAssetName&&FirmwarePackage.IsHash(zipHash)&&S("firmware_sha256")==zipHash&&N("firmware_bytes")==zipSize&&zipSize>0&&zipSize<=FirmwarePackage.MaxZip,"Gate firmware digest mismatch.");
         FirmwarePackage.Require(diagnosticsName==$"Gaggia-diagnostics-{run}-{attempt}.zip"&&S("diagnostics_asset")==diagnosticsName&&FirmwarePackage.IsHash(diagnosticsHash)&&S("diagnostics_sha256")==diagnosticsHash,"Gate diagnostics asset mismatch.");
-        return new(tag,commit,run,attempt,zipHash,zipSize);
+        int revision=g.TryGetProperty("development_revision",out var dr)?dr.GetInt32():54;
+        string? version=null;DateTimeOffset? built=null;
+        if(g.TryGetProperty("firmware_version",out var fv)){
+            version=fv.GetString();FirmwarePackage.Require(version!=null&&VersionFromName(version)==version,"Invalid firmware version.");
+            FirmwarePackage.Require(Regex.Match(version!,@"^WP([0-9]+)").Groups[1].Value==revision.ToString(CultureInfo.InvariantCulture),"Version/revision mismatch.");
+            built=ParseTimestamp(S("build_completed_utc"));FirmwarePackage.Require(built.HasValue&&built.Value.Offset==TimeSpan.Zero,"Invalid UTC build time.");
+        }
+        FirmwarePackage.Require(revision>=54&&revision<=9999&&(revision<60||(version!=null&&S("release_protocol")=="wp54-runtime-v1")),"Unsupported runtime revision metadata or release protocol.");
+        return new(tag,commit,run,attempt,zipHash,zipSize,revision,version,built);
     }
     private static async Task<FirmwarePackage> LoadRuntime(string tag,byte[]? local,CancellationToken token)
     {
