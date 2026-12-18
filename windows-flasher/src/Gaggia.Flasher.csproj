@@ -7,7 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>GaggiaFlasher</AssemblyName>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
+    <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="System.IO.Ports" Version="10.0.0" /></ItemGroup>

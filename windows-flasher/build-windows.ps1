@@ -1,4 +1,4 @@
-param([string]$Output = (Join-Path $PSScriptRoot 'dist'))
+param([string]$Output = (Join-Path $PSScriptRoot 'dist'), [switch]$Portable)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Output = [System.IO.Path]::GetFullPath($Output)
@@ -7,14 +7,23 @@ $fixture = Join-Path $PSScriptRoot 'fixtures/Gaggia-WP53-Passive-USB-Bench.zip'
 & dotnet run --project (Join-Path $PSScriptRoot 'tests/Gaggia.Flasher.Tests.csproj') -c Release -- $fixture
 if ($LASTEXITCODE -ne 0) { throw 'Validation tests failed' }
 $app = Join-Path $Output 'GaggiaFlasher'
-& dotnet publish (Join-Path $PSScriptRoot 'src/Gaggia.Flasher.csproj') -c Release -r win-x64 --self-contained true -o $app
+$selfContained = if ($Portable) { 'true' } else { 'false' }
+$mode = if ($Portable) { 'portable-self-contained' } else { 'compact-framework-dependent' }
+& dotnet publish (Join-Path $PSScriptRoot 'src/Gaggia.Flasher.csproj') -c Release -r win-x64 --self-contained $selfContained -o $app
 if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
 if (!(Test-Path (Join-Path $app 'GaggiaFlasher.exe'))) { throw 'Expected executable missing' }
+# The app uses neutral English resources. Do not remove arbitrary DLLs or trim WinForms.
+$nonEnglish = @(Get-ChildItem $app -Recurse -File -Filter '*.resources.dll' | Where-Object { $_.Directory.Name -notin @('en', 'en-US') })
+$nonEnglish | Remove-Item -Force
+Get-ChildItem $app -Recurse -File -Filter '*.pdb' | Remove-Item -Force
+if (!$Portable -and (Test-Path (Join-Path $app 'coreclr.dll'))) { throw 'Compact publish unexpectedly contains the .NET runtime' }
+if ($Portable -and !(Test-Path (Join-Path $app 'coreclr.dll'))) { throw 'Portable publish is missing its .NET runtime' }
+$appBytes = [long](Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ('gaggia-esptool-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     $asset = 'esptool-v4.9.0-windows-amd64.zip'
-    $api = Invoke-RestMethod -Uri 'https://api.github.com/repos/espressif/esptool/releases/tags/v4.9.0' -Headers @{'User-Agent'='GaggiaFlasher-build/1.0'}
+    $api = Invoke-RestMethod -Uri 'https://api.github.com/repos/espressif/esptool/releases/tags/v4.9.0' -Headers @{'User-Agent'='GaggiaFlasher-build/1.2'}
     $matches = @($api.assets | Where-Object name -eq $asset)
     if ($matches.Count -ne 1) { throw 'Pinned Espressif asset not found' }
     $zip = Join-Path $stage $asset
@@ -34,8 +43,26 @@ try {
     @("Espressif esptool v4.9.0 official Windows amd64 distribution", "Asset SHA-256: $sha", 'Source: https://github.com/espressif/esptool/tree/v4.9.0', 'Release: https://github.com/espressif/esptool/releases/tag/v4.9.0') | Set-Content (Join-Path $tools 'UPSTREAM.txt')
 } finally { Remove-Item -LiteralPath $stage -Recurse -Force }
 Copy-Item (Join-Path $PSScriptRoot 'README.md') (Join-Path $app 'README.md')
-$archive = Join-Path $Output 'GaggiaFlasher-Windows-x64.zip'
+$toolBytes = [long](Get-ChildItem (Join-Path $app 'tools') -Recurse -File | Measure-Object Length -Sum).Sum
+$info = [ordered]@{
+    version = '1.2.0'
+    mode = $mode
+    required_desktop_runtime = $(if ($Portable) { 'bundled' } else { '.NET 10 Desktop Runtime x64' })
+    app_publish_bytes = $appBytes
+    esptool_bundle_bytes = $toolBytes
+    non_english_satellites_removed = $nonEnglish.Count
+}
+$info | ConvertTo-Json | Set-Content (Join-Path $app 'build-info.json') -Encoding utf8
+$archive = Join-Path $Output 'GaggiaFlasher-Windows-x64.zip' 
 Compress-Archive -Path $app -DestinationPath $archive -CompressionLevel Optimal
 $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  GaggiaFlasher-Windows-x64.zip" | Set-Content ($archive + '.sha256') -Encoding ascii
+$info['distribution_bytes'] = [long](Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
+$info['zip_bytes'] = (Get-Item $archive).Length
+$info['zip_sha256'] = $hash
+$info | ConvertTo-Json | Set-Content (Join-Path $Output 'size-report.json') -Encoding utf8
+$info | ConvertTo-Json | Write-Host
+if ($env:GITHUB_STEP_SUMMARY) {
+    @("## Flasher build size", "Mode: $mode", "", "| Component | Bytes |", "| --- | ---: |", "| Published app | $appBytes |", "| Bundled esptool | $toolBytes |", "| Distribution | $($info['distribution_bytes']) |", "| Download ZIP | $($info['zip_bytes']) |") | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8
+}
 Write-Host "Built: $archive"

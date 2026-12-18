@@ -13,5 +13,6 @@ internal sealed class SerialText
         }
         return b.ToString();
     }
+    internal void Reset(){pendingCR=false;}
     internal string Flush(){if(!pendingCR)return "";pendingCR=false;return "\r\n";}
 }

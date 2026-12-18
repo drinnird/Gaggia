@@ -66,4 +66,5 @@ foreach(var z in new[]{RuntimeZip(m=>m["machine_firmware"]=true),RuntimeZip(m=>m
     Reject(()=>FirmwarePackage.Load(z,proof:TestProof(z)),"runtime safety/layout rejected");
 Assert(ReleaseClient.IsRuntimeTag(tag)&&!ReleaseClient.IsRuntimeTag("gaggia-wp54-runtime-12345-1")&&!ReleaseClient.IsRuntimeTag("../../evil"),"release discovery filter");
 var text=new SerialText();Assert(text.Feed("hello\nworld\r")=="hello\r\nworld"&&text.Feed("\nnext\r")=="\r\nnext"&&text.Feed("end")=="\r\nend"&&text.Flush()=="","serial CR/LF chunk normalization");
+Assert(text.Feed("discard\r")=="discard","clear log pending CR setup");text.Reset();Assert(text.Feed("fresh")=="fresh"&&text.Flush()=="","clear log resets pending newline");
 Console.WriteLine($"{checks} checks passed. No device access.");
