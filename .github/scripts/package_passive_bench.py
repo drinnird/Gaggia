@@ -42,6 +42,36 @@ def check_source(root, inspector):
     require(digest(inspector.read_bytes()) == INSPECTOR_SHA, 'WP53 composition inspector changed')
 
 
+def stage_source(source, inspector, destination):
+    """Build only the two pinned files, never the checkout's project tree."""
+    require(source.is_dir() and not source.is_symlink(), 'Missing or symlinked bench directory: ' + str(source))
+    require(inspector.is_file() and not inspector.is_symlink() and digest(inspector.read_bytes()) == INSPECTOR_SHA,
+            'WP53 composition inspector missing or changed')
+    locked = {}
+    for name, expected in LOCK.items():
+        path = source / name
+        require(not any((source / pathlib.Path(*pathlib.Path(name).parts[:i])).is_symlink()
+                        for i in range(1, len(pathlib.Path(name).parts)+1)),
+                'Symlink in locked bench source: ' + name)
+        require(path.is_file(), 'Missing locked bench source: ' + name)
+        data = path.read_bytes()
+        require(digest(data) == expected, 'WP53 source lock mismatch: ' + name)
+        locked[name] = data
+    entries = {p.relative_to(source).as_posix() for p in source.rglob('*')
+               if p.is_file() or p.is_symlink()}
+    print('Checkout bench files: ' + json.dumps(sorted(entries)))
+    print('Not copied to isolated build: ' + json.dumps(sorted(entries - set(LOCK))))
+    require(not destination.exists() and not destination.is_symlink(), 'Isolated build destination already exists')
+    require(not destination.resolve().is_relative_to(source.resolve()), 'Build destination must be outside checkout bench')
+    destination.mkdir(parents=True, exist_ok=False)
+    for name, data in locked.items():
+        path = destination / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    check_source(destination, inspector)
+    print('Verified exact two-file WP53 isolated build: ' + str(destination))
+
+
 def extra_images(text):
     # Read only the list from SCons envdump, never evaluate its code or other values.
     m = re.search(r"['\"]FLASH_EXTRA_IMAGES['\"]\s*:\s*", text)
@@ -164,11 +194,16 @@ def main():
     p.add_argument('--root', type=pathlib.Path, required=True)
     p.add_argument('--inspector', type=pathlib.Path, required=True)
     p.add_argument('--check-source', action='store_true')
+    p.add_argument('--stage-to', type=pathlib.Path)
     for name in ('envdump', 'core', 'report', 'out'):
         p.add_argument('--' + name, type=pathlib.Path)
     for name in ('commit', 'run', 'attempt'):
         p.add_argument('--' + name)
     a = p.parse_args()
+    require(not (a.check_source and a.stage_to is not None), 'Choose one source validation mode')
+    if a.stage_to is not None:
+        stage_source(a.root, a.inspector, a.stage_to)
+        return
     if a.check_source:
         check_source(a.root, a.inspector)
         print('Verified exact WP53 bench source and inspector')

@@ -33,6 +33,30 @@ def main():
         for name in p.LOCK:
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(a.root / name, root / name)
+        # Checkout metadata or stray code must never be included in the build.
+        (root / '.gitignore').write_text('.pio\\n')
+        (root / 'src/extra.cpp').write_text('must never compile')
+        (root / 'extra-link.cpp').symlink_to(root / 'src/extra.cpp')
+        staged = tmp / 'staged'
+        p.stage_source(root, a.inspector, staged)
+        assert {x.relative_to(staged).as_posix() for x in staged.rglob('*') if x.is_file()} == set(p.LOCK)
+        rejects(lambda: p.stage_source(root, a.inspector, staged))
+        rejects(lambda: p.stage_source(root, a.inspector, root / 'nested'))
+        for name in ('.gitignore', 'src/extra.cpp', 'extra-link.cpp'):
+            (root / name).unlink()
+        original = (root / 'src/main.cpp').read_bytes()
+        (root / 'src/main.cpp').unlink()
+        rejects(lambda: p.stage_source(root, a.inspector, tmp / 'missing'))
+        (root / 'src/main.cpp').write_bytes(b'changed')
+        rejects(lambda: p.stage_source(root, a.inspector, tmp / 'changed'))
+        (root / 'src/main.cpp').unlink()
+        (tmp / 'other.cpp').write_bytes(original)
+        (root / 'src/main.cpp').symlink_to(tmp / 'other.cpp')
+        rejects(lambda: p.stage_source(root, a.inspector, tmp / 'symlink'))
+        (root / 'src/main.cpp').unlink()
+        (root / 'src/main.cpp').write_bytes(original)
+        (tmp / 'changed-inspector.py').write_text('changed')
+        rejects(lambda: p.stage_source(root, tmp / 'changed-inspector.py', tmp / 'bad-inspector'))
         core = tmp / 'pio'
         boot_app = core / 'packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin'
         boot_app.parent.mkdir(parents=True)
@@ -89,7 +113,7 @@ def main():
         (root/'unexpected.cpp').unlink()
         (root/'src/main.cpp').write_text('tampered')
         rejects(lambda:p.check_source(root,a.inspector))
-    print('PASS: synthetic packaging, exact offsets, SHA-256, source lock, and 16 rejection checks. No SDK compile or physical testing.')
+    print('PASS: synthetic packaging, exact offsets, SHA-256, source lock, 16 original rejection checks and six isolated staging rejection checks. No SDK compile or physical testing.')
 
 if __name__ == '__main__':
     main()

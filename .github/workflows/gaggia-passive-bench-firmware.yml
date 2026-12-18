@@ -11,19 +11,23 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:
-      BENCH: ${{ github.workspace }}/esp32-dev/tools/esp32_port/passive_bench
+      BENCH_SOURCE: ${{ github.workspace }}/esp32-dev/tools/esp32_port/passive_bench
       INSPECTOR: ${{ github.workspace }}/esp32-dev/tools/esp32_port/diagnostics/inspect_passive_bench.py
       PACKAGER: ${{ github.workspace }}/.github/scripts/package_passive_bench.py
       BUILD_ENV: esp32-wroom-passive-bench
     steps:
       - name: Initialize runner-local PlatformIO directory
-        run: printf 'PLATFORMIO_CORE_DIR=%s/gaggia-bench-pio\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        run: |
+          printf 'PLATFORMIO_CORE_DIR=%s/gaggia-bench-pio\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'BENCH=%s/gaggia-bench-source\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11.18'
+      - name: Stage exactly the locked standalone files outside the checkout
+        run: python -B "$PACKAGER" --root "$BENCH_SOURCE" --inspector "$INSPECTOR" --stage-to "$BENCH"
       - name: Validate locked WP53 standalone composition and test packager
         run: |
           python -B "$PACKAGER" --root "$BENCH" --inspector "$INSPECTOR" --check-source
