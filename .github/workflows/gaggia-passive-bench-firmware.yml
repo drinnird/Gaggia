@@ -26,12 +26,13 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:
-      PLATFORMIO_CORE_DIR: ${{ runner.temp }}/gaggia-bench-pio
       BENCH: ${{ github.workspace }}/esp32-dev/tools/esp32_port/passive_bench
       INSPECTOR: ${{ github.workspace }}/esp32-dev/tools/esp32_port/diagnostics/inspect_passive_bench.py
       PACKAGER: ${{ github.workspace }}/.github/scripts/package_passive_bench.py
       BUILD_ENV: esp32-wroom-passive-bench
     steps:
+      - name: Initialize runner-local PlatformIO directory
+        run: printf 'PLATFORMIO_CORE_DIR=%s/gaggia-bench-pio\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
