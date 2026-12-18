@@ -67,7 +67,7 @@ int main(){
     out=a;out[42]='X';fixCrc(out,n);assert(dest.recover(a.data(),n,out.data(),n,scratch)==R::Conflict);assert(dest.recover(nullptr,0,nullptr,0,scratch)==R::None&&dest.find(1));
     for(size_t i=0;i<nc;++i)assert(dest.recover(a.data(),n,c.data(),i,scratch)==R::First);
     ProfileLibrary full(limits);ProfileName maxName;assert(maxName.assign(longName,96));for(unsigned i=0;i<8;++i)assert(full.create(full.generation(),maxName,recipe(i,16),id)==ProfileResult::Ok);
-    auto nf=encode(full,out);assert(nf==ProfileLibrary::MaxLegacyImage);assert(dest.restore(out.data(),nf,scratch));assert(encode(dest,c)==nf&&!std::memcmp(out.data(),c.data(),nf));
+    auto nf=encode(full,out);assert(nf==ProfileLibrary::MaxImage);assert(dest.restore(out.data(),nf,scratch));assert(encode(dest,c)==nf&&!std::memcmp(out.data(),c.data(),nf));
     std::mt19937 rng(813);for(unsigned i=0;i<1000;++i){ProfileLibrary r(limits);auto p=recipe(rng()%100,1+rng()%16);assert(r.create(0,name,p,id)==ProfileResult::Ok);size_t l=encode(r,a);assert(dest.restore(a.data(),l,scratch));assert(encode(dest,c)==l&&!std::memcmp(a.data(),c.data(),l));}
     std::cout<<flips<<" single-bit corruptions, "<<n<<" truncations, "<<nc<<" power-cut prefixes, 1000 recipe image round trips; max image="<<nf<<", bank bytes="<<sizeof(ProfileLibrary)<<".\n";
     integrated();

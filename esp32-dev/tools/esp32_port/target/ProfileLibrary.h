@@ -90,14 +90,12 @@ public:
     // Canonical little-endian image, no struct padding, native bools or
     // architecture-dependent size_t. CRC detects damage, NOT malicious edits.
     // Two disjoint buffers/library instances allow a future A/B flash journal.
-    static constexpr size_t MaxLegacyImage=33+Capacity*(9+ProfileName::Capacity+13+Program::Capacity*58)+4;
-    static constexpr size_t MaxImage=33+Capacity*(9+ProfileName::Capacity+17+Program::Capacity*62)+4;
+    static constexpr size_t MaxImage=33+Capacity*(9+ProfileName::Capacity+13+Program::Capacity*58)+4;
     bool encode(uint8_t* out,size_t cap,size_t& size)const{
         size=0;if(!out||cap<4)return false;
-        bool v2=false;for(size_t i=0;i<count_;++i)v2|=hasTemperatureOverrides(records_[i].program);
-        Writer w{out,cap-4};w.u32(v2?0x324c5047u:0x314c5047u);w.u32(generation_);w.u32(nextId_);w.u8(static_cast<uint8_t>(count_));
+        Writer w{out,cap-4};w.u32(0x314c5047u);w.u32(generation_);w.u32(nextId_);w.u8(static_cast<uint8_t>(count_));
         for(auto f:favorites_)w.u32(f);
-        for(size_t i=0;i<count_;++i){const auto& r=records_[i];w.u32(r.id);w.u32(r.revision);w.u8(r.name.size);w.raw(r.name.bytes.data(),r.name.size);writeProgram(w,r.program,v2);}
+        for(size_t i=0;i<count_;++i){const auto& r=records_[i];w.u32(r.id);w.u32(r.revision);w.u8(r.name.size);w.raw(r.name.bytes.data(),r.name.size);writeProgram(w,r.program);}
         if(!w.ok)return false;
         uint32_t crc=checksum(out,w.pos);Writer tail{out+w.pos,cap-w.pos};tail.u32(crc);if(!tail.ok)return false;
         size=w.pos+4;return true;
@@ -131,20 +129,20 @@ private:
     bool decode(const uint8_t* in,size_t n){
         if(!in||n<37||n>MaxImage)return false;
         Reader crc{in+n-4,4};if(crc.u32()!=checksum(in,n-4))return false;
-        Reader r{in,n-4};const auto magic=r.u32();const bool v2=magic==0x324c5047u;if(!v2&&magic!=0x314c5047u)return false;
+        Reader r{in,n-4};if(r.u32()!=0x314c5047u)return false;
         count_=0;favorites_.fill(0);for(auto& p:records_)p={};generation_=r.u32();nextId_=r.u32();const size_t count=r.u8();
         if(count>Capacity||!nextId_||nextId_>uint64_t(generation_)+1)return false;
         for(auto& f:favorites_)f=r.u32();
-        uint32_t lastId=0;bool anyTemperature=false;
+        uint32_t lastId=0;
         for(size_t i=0;i<count;++i){
             auto& p=records_[i];p.id=r.u32();p.revision=r.u32();const size_t len=r.u8();
             if(!r.ok||len>ProfileName::Capacity||len>r.remaining()||!p.name.assign(reinterpret_cast<const char*>(r.data+r.pos),len))return false;
-            r.pos+=len;readProgram(r,p.program,v2);
+            r.pos+=len;readProgram(r,p.program);
             if(!r.ok||p.id<=lastId||p.id>=nextId_||p.revision>generation_||!valid(p))return false;
-            anyTemperature|=hasTemperatureOverrides(p.program);lastId=p.id;++count_;
+            lastId=p.id;++count_;
         }
         for(size_t i=0;i<FavoriteCount;++i){auto f=favorites_[i];if(!f)continue;if(!find(f))return false;for(size_t j=0;j<i;++j)if(favorites_[j]==f)return false;}
-        if(!r.ok||r.remaining()||(v2&&!anyTemperature))return false;
+        if(!r.ok||r.remaining())return false;
         return true;
     }
     bool valid(const ProfileRecord& r)const{ProfileName n;LegacyProgram validator(limits_);return r.id&&r.revision&&n.assign(r.name.bytes.data(),r.name.size)&&validator.load(r.program);}
@@ -164,21 +162,21 @@ private:
         float f32(){uint32_t v=u32();float x;std::memcpy(&x,&v,4);return x;}
         int32_t time(){auto t=u32();if(t==UINT32_MAX)return -1;if(t>INT32_MAX){ok=false;return -1;}return static_cast<int32_t>(t);}
     };
-    static void writeProgram(Writer& w,const Program& p,bool v2){
-        w.u8(static_cast<uint8_t>(p.count));w.time(p.stop.timeMs);w.f32(p.stop.weight);w.f32(p.stop.water);if(v2)w.f32(p.temperatureC);
+    static void writeProgram(Writer& w,const Program& p){
+        w.u8(static_cast<uint8_t>(p.count));w.time(p.stop.timeMs);w.f32(p.stop.weight);w.f32(p.stop.water);
         for(size_t i=0;i<p.count;++i){const auto& x=p.phases[i];const auto& m=x.meta;const auto& s=x.stop;
             w.u8(uint8_t(m.pressureMode)|(uint8_t(m.preinfusionFinished)<<1)|(uint8_t(m.soakEnabled)<<2)|(uint8_t(m.reduceRisingFlow)<<3));
             w.f32(m.preinfusionTarget);w.f32(m.multiFlowStart);w.f32(m.transitionFlowStart);w.f32(x.start);w.f32(x.end);w.f32(x.restriction);w.u8(static_cast<uint8_t>(x.curve));w.u32(x.transitionMs);
-            w.time(s.timeMs);w.f32(s.pressureAbove);w.f32(s.pressureBelow);w.f32(s.flowAbove);w.f32(s.flowBelow);w.f32(s.weight);w.f32(s.water);if(v2)w.f32(x.temperatureC);
+            w.time(s.timeMs);w.f32(s.pressureAbove);w.f32(s.pressureBelow);w.f32(s.flowAbove);w.f32(s.flowBelow);w.f32(s.weight);w.f32(s.water);
         }
     }
-    static void readProgram(Reader& r,Program& p,bool v2){
-        p.count=r.u8();p.stop.timeMs=r.time();p.stop.weight=r.f32();p.stop.water=r.f32();if(v2)p.temperatureC=r.f32();
+    static void readProgram(Reader& r,Program& p){
+        p.count=r.u8();p.stop.timeMs=r.time();p.stop.weight=r.f32();p.stop.water=r.f32();
         if(!p.count||p.count>Program::Capacity){r.ok=false;return;}
         for(size_t i=0;i<p.count;++i){auto& x=p.phases[i];auto& m=x.meta;auto& s=x.stop;auto bits=r.u8();if(bits&0xf0){r.ok=false;return;}
             m.pressureMode=bits&1;m.preinfusionFinished=bits&2;m.soakEnabled=bits&4;m.reduceRisingFlow=bits&8;
             m.preinfusionTarget=r.f32();m.multiFlowStart=r.f32();m.transitionFlowStart=r.f32();x.start=r.f32();x.end=r.f32();x.restriction=r.f32();auto c=r.u8();if(c>unsigned(Curve::Instant)){r.ok=false;return;}x.curve=static_cast<Curve>(c);x.transitionMs=r.u32();
-            s.timeMs=r.time();s.pressureAbove=r.f32();s.pressureBelow=r.f32();s.flowAbove=r.f32();s.flowBelow=r.f32();s.weight=r.f32();s.water=r.f32();if(v2)x.temperatureC=r.f32();
+            s.timeMs=r.time();s.pressureAbove=r.f32();s.pressureBelow=r.f32();s.flowAbove=r.f32();s.flowBelow=r.f32();s.weight=r.f32();s.water=r.f32();
         }
     }
     PhaseLimits limits_;std::array<ProfileRecord,Capacity> records_{};std::array<uint32_t,FavoriteCount> favorites_{};size_t count_=0;uint32_t generation_=0,nextId_=1;

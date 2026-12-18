@@ -94,7 +94,6 @@ public:
     OwnerLogin(WebSessions& sessions,OwnerLoginPolicy policy):sessions_(sessions),policy_(policy){}
     OwnerLogin(const OwnerLogin&)=delete;OwnerLogin& operator=(const OwnerLogin&)=delete;
     ~OwnerLogin(){clear();}
-    bool ready()const{return record_.valid()&&policyValid()&&!clockFailed_;}
     bool installLocal(const PasswordRecord& record){if(!record.valid())return false;clear();record_=record;return true;}
     void clear(){abort();wipePasswordBytes(record_.digest);record_={};sessions_.revokeAll();}
     LoginStart start(bool tls,std::string_view authority,std::string_view origin,std::string_view password,uint64_t now){

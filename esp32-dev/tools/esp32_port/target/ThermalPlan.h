@@ -16,13 +16,10 @@ inline HeatPlan hotWaterPlan(float temperature){return std::isfinite(temperature
 class ThermalPlan {
 public:
     explicit ThermalPlan(ThermalSettings s):s_(s){}
-    HeatPlan step(uint64_t now,ThermalMode mode,float temperature,float pressure,float pumpFlow,float overrideC=-1){
+    HeatPlan step(uint64_t now,ThermalMode mode,float temperature,float pressure,float pumpFlow){
         if(fault_)return {};
-        const float brewTemp=overrideC==-1?s_.brewTemp:overrideC;
-        if(overrideC!=-1&&((mode!=ThermalMode::Idle&&mode!=ThermalMode::Brew)||!std::isfinite(brewTemp)||brewTemp<=10||brewTemp>s_.steamTemp))return fail();
         if(!s_.valid()||!std::isfinite(temperature)||!std::isfinite(pressure)||!std::isfinite(pumpFlow)||pumpFlow<0||(haveTime_&&now<last_)||unsigned(mode)>unsigned(ThermalMode::Steam)){fault_=true;return {};}
         haveTime_=true;last_=now;
-        if((mode==ThermalMode::Idle||mode==ThermalMode::Brew)&&target_!=brewTemp){wave_=false;target_=brewTemp;}
         if(mode!=mode_){if(mode!=ThermalMode::Steam)steamLocked_=false;wave_=false;on_=false;steamSince_=now;mode_=mode;}
         if(mode==ThermalMode::Off){wave_=false;return {true,false,0,false};}
         if(mode==ThermalMode::Steam){
@@ -35,22 +32,22 @@ public:
         // Releasing steam clears the timeout only on an actual mode exit.
         steamLocked_=false;
         if(mode==ThermalMode::Brew){
-            if(temperature<=brewTemp-5)return steady(true);
+            if(temperature<=s_.brewTemp-5)return steady(true);
             float offset=0;
-            if(s_.brewDelta){const float delta=brewTemp*(pumpFlow<1?pumpFlow/7.f:pumpFlow/5.f);
+            if(s_.brewDelta){const float delta=s_.brewTemp*(pumpFlow<1?pumpFlow/7.f:pumpFlow/5.f);
                 if(!std::isfinite(delta))return fail();
-                if(delta>0){const float frac=std::fmin(1.f,std::fabs((temperature-brewTemp)/delta));offset=std::fmin(delta,std::fmax(0.f,std::round(delta-delta*frac)));}
+                if(delta>0){const float frac=std::fmin(1.f,std::fabs((temperature-s_.brewTemp)/delta));offset=std::fmin(delta,std::fmax(0.f,std::round(delta-delta*frac)));}
             }
-            if(!std::isfinite(brewTemp+offset))return fail();
-            if(temperature<=brewTemp+offset)return pulse(now,s_.pulseMs,s_.mainDivider,s_.brewDivider,true);
+            if(!std::isfinite(s_.brewTemp+offset))return fail();
+            if(temperature<=s_.brewTemp+offset)return pulse(now,s_.pulseMs,s_.mainDivider,s_.brewDivider,true);
             return steady(false);
         }
-        if(temperature<=brewTemp-10)return steady(true);
-        if(temperature>=brewTemp)return steady(false);
+        if(temperature<=s_.brewTemp-10)return steady(true);
+        if(temperature>=s_.brewTemp)return steady(false);
         const unsigned low=s_.pulseMs/s_.mainDivider;
-        const float frac=std::fmin(1.f,std::fmax(0.f,(temperature-(brewTemp-10))/10.f));
+        const float frac=std::fmin(1.f,std::fmax(0.f,(temperature-(s_.brewTemp-10))/10.f));
         const unsigned power=static_cast<unsigned>(std::round(float(s_.pulseMs)+(float(low)-float(s_.pulseMs))*frac));
-        if(temperature<=brewTemp-5)return pulse(now,power,1,s_.mainDivider,false);
+        if(temperature<=s_.brewTemp-5)return pulse(now,power,1,s_.mainDivider,false);
         return pulse(now,power,s_.brewDivider,s_.brewDivider,false);
     }
 private:
@@ -65,7 +62,7 @@ private:
         else if(now-waveAt_>=(on_?onUs:offUs)){on_=!on_;waveAt_=now;}
         return {true,on_,0,false};
     }
-    const ThermalSettings s_;float target_=-1;ThermalMode mode_=ThermalMode::Off;uint64_t last_=0,waveAt_=0,steamSince_=0;bool haveTime_=false,wave_=false,on_=false,fault_=false,steamLocked_=false;
+    const ThermalSettings s_;ThermalMode mode_=ThermalMode::Off;uint64_t last_=0,waveAt_=0,steamSince_=0;bool haveTime_=false,wave_=false,on_=false,fault_=false,steamLocked_=false;
 };
 // Routine refill, not a water-level detector. A bounded normal timeout is
 // a completion reason, not evidence that a boiler is full. A separately

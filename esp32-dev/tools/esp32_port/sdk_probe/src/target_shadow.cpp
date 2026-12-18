@@ -198,7 +198,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_link_check(){
 extern "C" __attribute__((noinline)) unsigned gaggia_machine_link_check(){
     // Synthetic adaptive fixture for compile/link verification only. Runtime default remains legacy.
     using namespace gaggia::target;
-    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000,85,98},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000,{true,.7f,.4f,2.f,1.f,100.f,0.f,10000,12000,20000,2}};
+    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000,{true,.7f,.4f,2.f,1.f,100.f,0.f,10000,12000,20000,2}};
     MachineShadow machine(cfg);
     Program p{};p.count=1;p.phases[0].end=2;p.phases[0].stop.timeMs=1000;
     if(!machine.load(p))return 0;
@@ -242,7 +242,7 @@ private:
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){
     using namespace gaggia::target;
-    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000,85,98},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
+    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow machine(cfg);RuntimeStep task;
     if(!task.begin(clockUs(),5000))return 0;
     return unsigned(task.poll(machine,[](){return true;}));
@@ -250,7 +250,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){
 
 namespace gaggia::target {
 // Synthetic fixture, no persistent settings/profile input. Compile-only.
-static const MachineSettings runtimeFixture{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000,85,98},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
+static const MachineSettings runtimeFixture{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
 static MachineShadow& ownedMachine(){static MachineShadow machine(runtimeFixture);return machine;}
 static RuntimeStep& ownedRuntime(){static RuntimeStep runtime;return runtime;}
 bool beginControllerTask(){
