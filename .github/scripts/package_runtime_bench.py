@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package WP55 in the existing WP54-compatible USB bench release family. No upload, erase, or device access."""
+"""Package WP58 in the existing WP54-compatible USB bench release family. No upload, erase, or device access."""
 import argparse
 import ast
 import hashlib
@@ -11,7 +11,7 @@ import zipfile
 
 ENV = 'esp32-wroom-runtime-bench'
 MARKER = b'GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED'
-REVISION_MARKER = b'WP55 NETWORK RUNTIME - WP54-compatible release protocol v1'
+REVISION_MARKER = b'WP58 NETWORK RUNTIME - WP54-compatible release protocol v1'
 FLASH_BYTES = 4 * 1024 * 1024
 FIXED_IMAGES = {
     'partitions.bin': (3072, '148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1'),
@@ -20,8 +20,8 @@ FIXED_IMAGES = {
 def fixed_compatible(name, blob):
     return name not in FIXED_IMAGES or (len(blob), hashlib.sha256(blob).hexdigest()) == FIXED_IMAGES[name]
 LOCK = {
-    'include/BenchHttp.h': '2127acbe941264b74cc0d65169275a32712aad956fb23977df3316cdc3139119',
-    'include/BenchNetwork.h': 'ed0e4ffc7c08e5a542aa0e2dd6b7a70c78fffcb598dfb95d97b2265b055f9819',
+    'include/BenchHttp.h': 'a04e62ca3e6d38b628bfc200fd7a8cd0c575c99cda25d505f32d7bb2bf7888c7',
+    'include/BenchNetwork.h': '28253cb8183f2cc6fd8d414432be7e41bc0f1d8f4239b45685d0303f208a345c',
     'include/BenchScenario.h': '137661aacf6b061b09c59f393adf75e5b6375f92af25f31d1dbb9b793b8010ab',
     'include/control/ControlPrimitives.h': '978518beb4220be313d3956181b4a1a32bc8f70eb4445bf0bdf45c3fc19e75f5',
     'include/control/ServicePrimitives.h': '00f6686aa5464baee9a6487d642ca4435259d8c407a190fb11f47b830abfde11',
@@ -49,9 +49,9 @@ LOCK = {
     'include/target/TelemetryJson.h': '1b547eb9f443c8a3e046a0c40774b5e6ee4e5985ad5ac05c366b9d228cf86b5f',
     'include/target/ThermalPlan.h': '8ca221a07cd92c881bc63bc5b20b110fbb73d3dce3bb27fd36229ea84ff2720b',
     'platformio.ini': '7c4dd125201f508f20e1422d9e727d244adf81af4b9fcd3e17856b8fe57629aa',
-    'src/main.cpp': '297861768c6f31fe74138d88380cd46e7d152f3fbe03650935ce48fd5287638d',
+    'src/main.cpp': '78e1405edbbe1575f3cd227ce41d290e4861f69d27e1a9fa3db91d08e3257085',
 }
-INSPECTOR_SHA = '2460e9240052d486ca3ca46c55f32ece801caee17733b788e0b1076b12c210c2'
+INSPECTOR_SHA = '6778279d1e0c14d07237689f6c0fbe16cee9dfc2f55ec13c2251e3df4079ebca'
 WARNING = ('SYNTHETIC RUNTIME USB BENCH ONLY. Original ESP32 module, powered solely by USB, '
            'physically disconnected from the espresso machine, adapter, mains, sensors and actuators. '
            'Not operational machine firmware. Flashing overwrites the existing bootloader, '
@@ -73,15 +73,15 @@ def check_source(root, inspector):
     require(files == set(LOCK), 'Unexpected bench source files')
     for name, expected in LOCK.items():
         p = root / name
-        require(not p.is_symlink() and digest(p.read_bytes()) == expected, 'WP55 source lock mismatch: ' + name)
-    require(digest(inspector.read_bytes()) == INSPECTOR_SHA, 'WP55 composition inspector changed')
+        require(not p.is_symlink() and digest(p.read_bytes()) == expected, 'WP58 source lock mismatch: ' + name)
+    require(digest(inspector.read_bytes()) == INSPECTOR_SHA, 'WP58 composition inspector changed')
 
 
 def stage_source(source, inspector, destination):
     """Build only the locked files, never the checkout's project tree."""
     require(source.is_dir() and not source.is_symlink(), 'Missing or symlinked bench directory: ' + str(source))
     require(inspector.is_file() and not inspector.is_symlink() and digest(inspector.read_bytes()) == INSPECTOR_SHA,
-            'WP55 composition inspector missing or changed')
+            'WP58 composition inspector missing or changed')
     locked = {}
     for name, expected in LOCK.items():
         path = source / name
@@ -90,7 +90,7 @@ def stage_source(source, inspector, destination):
                 'Symlink in locked bench source: ' + name)
         require(path.is_file(), 'Missing locked bench source: ' + name)
         data = path.read_bytes()
-        require(digest(data) == expected, 'WP55 source lock mismatch: ' + name)
+        require(digest(data) == expected, 'WP58 source lock mismatch: ' + name)
         locked[name] = data
     entries = {p.relative_to(source).as_posix() for p in source.rglob('*')
                if p.is_file() or p.is_symlink()}
@@ -104,7 +104,7 @@ def stage_source(source, inspector, destination):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     check_source(destination, inspector)
-    print('Verified exact WP55 isolated build: ' + str(destination))
+    print('Verified exact WP58 isolated build: ' + str(destination))
 
 
 def extra_images(text):
@@ -194,22 +194,22 @@ def package(root, inspector, envdump, core, report, out, commit, run, attempt):
     data = {offset: path.read_bytes() for offset, path in paths.items()}
     image(data[0x1000], 'bootloader')
     image(data[0x10000], 'application')
-    require(MARKER in data[0x10000] and REVISION_MARKER in data[0x10000], 'Missing WP55 bench identity')
+    require(MARKER in data[0x10000] and REVISION_MARKER in data[0x10000], 'Missing WP58 bench identity')
     require(all(fixed_compatible(paths[o].name, blob) for o, blob in data.items()), 'Existing flasher requires exact WP53/WP54 partition and boot-app images')
     partitions, app_size = partition_table(data[0x8000])
     require(len(data[0x1000]) <= 0x7000 and len(data[0xe000]) == 0x2000 and len(data[0x10000]) <= app_size, 'Image does not fit its region')
     evidence = json.loads(report.read_text())
     require(evidence.get('machine_driver_symbols') == 0 and evidence.get('runtime_tasks') == 2 and evidence.get('synthetic_only') is True and evidence.get('forced_anchors') == 0 and evidence.get('project_machine_driver_sources') == 0 and evidence.get('synthetic_controller_headers') == 25 and evidence.get('hardware_qualification') is False, 'Composition evidence failed')
-    require(evidence.get('development_revision') == 55 and evidence.get('network_bench') is True and evidence.get('network_transport') == 'tls12-ap-only', 'Wrong WP55 network composition')
+    require(evidence.get('development_revision') == 58 and evidence.get('network_bench') is True and evidence.get('network_transport') == 'http-and-tls12-open-ap-only', 'Wrong WP58 network composition')
     require(evidence.get('binary_sha256') == digest(data[0x10000]) and evidence.get('binary_bytes') == len(data[0x10000]), 'Application does not match inspected ELF evidence')
     parts = [{'path': paths[o].name, 'offset': o, 'bytes': len(data[o]), 'sha256': digest(data[o])} for o in sorted(paths)]
-    manifest = {'schema_version': 1, 'name': 'Gaggia WP55.1 Network Runtime USB Bench', 'development_revision': 55, 'release_protocol': 'wp54-runtime-v1', 'kind': 'runtime-usb-bench',
+    manifest = {'schema_version': 1, 'name': 'Gaggia WP58 RC1 Network Runtime USB Bench', 'development_revision': 58, 'release_protocol': 'wp54-runtime-v1', 'kind': 'runtime-usb-bench',
                 'chip': 'esp32', 'flash_size_bytes': FLASH_BYTES, 'flash_mode': 'dio', 'flash_frequency_hz': 40000000, 'monitor_baud': 115200,
                 'machine_firmware': False, 'hardware_qualified': False, 'requires_isolated_usb_module': True,
                 'automatic_erase': False, 'warning': WARNING, 'source_commit': commit,
                 'github_run_id': run, 'github_run_attempt': attempt, 'verified_source_checkpoint': '50238071348-1', 'synthetic_only': True,
                 'platformio': '6.1.18', 'platform': 'espressif32@6.12.0', 'partitions': partitions, 'parts': parts}
-    readme = 'WP55.1 network runtime bench with device regression summary. WP54 file/tag names are the frozen flasher v1.1 protocol, not a revision claim. AP-only TLS, no machine authority.\n' + WARNING + '\n\nVerify manifest SHA-256 and chip/flash size before explicit user-confirmed flashing.\nOffsets are decimal in JSON; do not infer offsets from filenames.\nSerial monitor: 115200 baud.\n'
+    readme = 'WP58 RC1 network runtime bench with device regression summary. WP54 file/tag names are the frozen flasher v1.1 protocol, not a revision claim. Open AP-only HTTP/TLS, no machine authority.\n' + WARNING + '\n\nVerify manifest SHA-256 and chip/flash size before explicit user-confirmed flashing.\nOffsets are decimal in JSON; do not infer offsets from filenames.\nSerial monitor: 115200 baud.\n'
     out.mkdir(parents=True, exist_ok=False)
     zip_path = out / 'Gaggia-WP54-Runtime-USB-Bench.zip'
     with zipfile.ZipFile(zip_path, 'x', zipfile.ZIP_DEFLATED) as z:
@@ -245,7 +245,7 @@ def main():
         return
     if a.check_source:
         check_source(a.root, a.inspector)
-        print('Verified exact WP55 bench source and inspector')
+        print('Verified exact WP58 bench source and inspector')
         return
     require(all(getattr(a, name) is not None for name in ('envdump', 'core', 'report', 'out', 'commit', 'run', 'attempt')), 'Missing packaging arguments')
     package(a.root, a.inspector, a.envdump, a.core, a.report, a.out, a.commit, a.run, a.attempt)

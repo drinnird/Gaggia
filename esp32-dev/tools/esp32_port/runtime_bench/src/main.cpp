@@ -66,7 +66,7 @@ void services(void*){
     if(!ulTaskNotifyTake(pdTRUE,portMAX_DELAY)){vTaskDelete(nullptr);return;}
     static net::Network network; // fixed service-owned storage, not stack
     const bool networkReady=network.begin();
-    Serial.printf("WP55_NETWORK ready=%u synthetic_only=1 physical_outputs=0\r\n",unsigned(networkReady));
+    Serial.printf("WP58_NETWORK ready=%u synthetic_only=1 physical_outputs=0\r\n",unsigned(networkReady));
     // Radio/cert setup excluded from periodic timing. No TLS on controller core.
     xTaskNotifyGive(controlHandle);
     ServiceReport r{};Publication p{};uint64_t lastSampleWall=0,nextReport=0;bool goodSample=false;
@@ -100,8 +100,8 @@ CycleEvidence cycleEvidence{};
 }
 void setup(){
     Serial.begin(115200);Serial.println("GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED");
-    Serial.println("WP55 NETWORK RUNTIME - WP54-compatible release protocol v1");
-    Serial.println("WP55.1 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
+    Serial.println("WP58 NETWORK RUNTIME - WP54-compatible release protocol v1");
+    Serial.println("WP58 RC1 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
     Serial.printf("reset_reason=%u flash_bytes=%lu period_us=5000 synthetic_only=1 wifi_ap_only=1 hardware_outputs=0 tick_hz=%u\r\n",unsigned(esp_reset_reason()),static_cast<unsigned long>(ESP.getFlashChipSize()),unsigned(configTICK_RATE_HZ));
     sampleQueue=xQueueCreateStatic(1,sizeof(Publication),sampleBytes,&sampleQ);controlQueue=xQueueCreateStatic(1,sizeof(ControlReport),controlBytes,&controlQ);serviceQueue=xQueueCreateStatic(1,sizeof(ServiceReport),serviceBytes,&serviceQ);completedQueue=xQueueCreateStatic(4,sizeof(ControlReport),completedBytes,&completedQ);networkCompletedQueue=xQueueCreateStatic(4,sizeof(net::NetworkStats),networkCompletedBytes,&networkCompletedQ);
     if(!sampleQueue||!controlQueue||!serviceQueue||!completedQueue||!networkCompletedQueue){failures.store(1);return;}
@@ -111,7 +111,7 @@ void setup(){
 }
 void loop(){
     vTaskDelay(pdMS_TO_TICKS(1000));ControlReport r{};ServiceReport s{};
-    net::NetworkStats n{};if(networkCompletedQueue)while(xQueueReceive(networkCompletedQueue,&n,0)==pdPASS){Serial.printf("NET_EPOCH epoch=%u ready=%u api_ok=%u response_bytes=%u total_api=%u tls_handshakes=%u rejected=%u errors=%u timeouts=%u cross_epoch=%u max_step_us=%u clients=%u\r\n",n.epoch,n.ready,n.epochOk,n.epochBytes,n.apiOk,n.handshakes,n.rejected,n.errors,n.timeouts,n.crossEpoch,n.maxStepUs,n.clients);}
+    net::NetworkStats n{};if(networkCompletedQueue)while(xQueueReceive(networkCompletedQueue,&n,0)==pdPASS){Serial.printf("NET_EPOCH epoch=%u ready=%u api_ok=%u response_bytes=%u total_api=%u tls_handshakes=%u rejected=%u errors=%u timeouts=%u cross_epoch=%u max_step_us=%u clients=%u http_api=%u https_api=%u\r\n",n.epoch,n.ready,n.epochOk,n.epochBytes,n.apiOk,n.handshakes,n.rejected,n.errors,n.timeouts,n.crossEpoch,n.maxStepUs,n.clients,n.httpApi,n.httpsApi);}
     if(completedQueue)while(xQueueReceive(completedQueue,&r,0)==pdPASS){
         printEpoch(r);
         bool pairMatch=false,loadEvidence=false;
@@ -128,5 +128,5 @@ void loop(){
     if(controlQueue)xQueuePeek(controlQueue,&r,0);
     if(serviceQueue)xQueuePeek(serviceQueue,&s,0);
     Serial.printf("STATUS uptime_us=%llu epoch=%u steps=%u skipped=%u max_late_us=%u max_exec_us=%u over_budget=%u deadline_miss=%u service_epoch=%u service_reads=%u service_frames=%u service_bytes=%u service_errors=%u service_max_us=%u internal_free=%lu internal_min=%lu internal_largest=%lu control_stack_raw=%u service_stack_raw=%u loop_stack_raw=%u failures=%u\r\n",u64(clockUs()),r.epoch,r.result.steps,r.skipped,r.lateMax,r.execMax,r.overBudget,r.deadlineMiss,s.epoch,s.reads,s.frames,s.bytes,s.errors,s.maxUs,static_cast<unsigned long>(heap_caps_get_free_size(caps)),static_cast<unsigned long>(heap_caps_get_minimum_free_size(caps)),static_cast<unsigned long>(heap_caps_get_largest_free_block(caps)),r.stack,s.stack,unsigned(uxTaskGetStackHighWaterMark(nullptr)),unsigned(failures.load()));
-    n=s.network;Serial.printf("NET_STATUS epoch=%u ready=%u api_ok=%u total_api=%u tls_handshakes=%u responses=%u rejected=%u errors=%u timeouts=%u cross_epoch=%u max_step_us=%u clients=%u\r\n",n.epoch,n.ready,n.epochOk,n.apiOk,n.handshakes,n.replies,n.rejected,n.errors,n.timeouts,n.crossEpoch,n.maxStepUs,n.clients);
+    n=s.network;Serial.printf("NET_STATUS epoch=%u ready=%u api_ok=%u total_api=%u tls_handshakes=%u responses=%u rejected=%u errors=%u timeouts=%u cross_epoch=%u max_step_us=%u clients=%u http_api=%u https_api=%u\r\n",n.epoch,n.ready,n.epochOk,n.apiOk,n.handshakes,n.replies,n.rejected,n.errors,n.timeouts,n.crossEpoch,n.maxStepUs,n.clients,n.httpApi,n.httpsApi);
 }

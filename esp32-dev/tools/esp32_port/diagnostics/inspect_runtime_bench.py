@@ -2,7 +2,7 @@
 """Supplementary composition evidence; never electrical safety proof."""
 import argparse,configparser,hashlib,json,pathlib,subprocess
 MARKER=b'GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED'
-REVISION_MARKER=b'WP55 NETWORK RUNTIME - WP54-compatible release protocol v1'
+REVISION_MARKER=b'WP58 NETWORK RUNTIME - WP54-compatible release protocol v1'
 FORBIDDEN=('gaggia_','launchShadowTasks','EspDisplayRx','EspAcquisition','zeroEdge(', 'alarmExpired(', 'gaggia::target::physical','WiFiClass::begin','gpio_isr_handler_add')
 def check_symbols(text):
     bad=[line for line in text.splitlines() if any(x in line for x in FORBIDDEN) and (' T ' in line or ' t ' in line or ' W ' in line)]
@@ -24,9 +24,10 @@ def inspect_source(root):
     main=(root/'src/main.cpp').read_text(); network=(root/'include/BenchNetwork.h').read_text()
     assert MARKER.decode() in main and REVISION_MARKER.decode() in main
     assert 'WiFi.persistent(false)' in network and 'WiFi.mode(WIFI_AP)' in network and 'mbedtls_ssl_handshake_step' in network
+    assert 'WiFi.softAP("Gaggia-WP58-USB",nullptr,6,false,1)' in network and 'local.sin_port=htons(80)' in network and 'local.sin_port=htons(443)' in network
     assert main.count('xTaskCreatePinnedToCore(')==2
     assert 'WiFi' not in main[main.index('void controller('):main.index('void services(')]
-    return {'translation_units':['src/main.cpp'],'project_machine_driver_sources':0,'synthetic_controller_headers':25,'forced_anchors':0,'hardware_qualification':False,'synthetic_only':True,'development_revision':55,'network_bench':True,'network_transport':'tls12-ap-only','project_task_count_excludes_sdk_tasks':True}
+    return {'translation_units':['src/main.cpp'],'project_machine_driver_sources':0,'synthetic_controller_headers':25,'forced_anchors':0,'hardware_qualification':False,'synthetic_only':True,'development_revision':58,'network_bench':True,'network_transport':'http-and-tls12-open-ap-only','project_task_count_excludes_sdk_tasks':True}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',type=pathlib.Path,required=True)
     for n in ('elf','bin','nm','out'):p.add_argument('--'+n,type=pathlib.Path)

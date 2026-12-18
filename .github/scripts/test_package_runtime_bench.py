@@ -74,14 +74,14 @@ def main():
         extra = [('0x1000', str(build / 'bootloader.bin')), ('0x8000', '$BUILD_DIR/partitions.bin'), ('0xe000', str(boot_app))]
         env.write_text(repr({'ESP32_APP_OFFSET':'0x10000','FLASH_EXTRA_IMAGES':extra}))
         report = tmp / 'report.json'
-        evidence = {'machine_driver_symbols':0,'forced_anchors':0,'project_machine_driver_sources':0,'runtime_tasks':2,'synthetic_only':True,'synthetic_controller_headers':25,'hardware_qualification':False,'binary_sha256':p.digest(app),'binary_bytes':len(app),'development_revision':55,'network_bench':True,'network_transport':'tls12-ap-only'}
+        evidence = {'machine_driver_symbols':0,'forced_anchors':0,'project_machine_driver_sources':0,'runtime_tasks':2,'synthetic_only':True,'synthetic_controller_headers':25,'hardware_qualification':False,'binary_sha256':p.digest(app),'binary_bytes':len(app),'development_revision':58,'network_bench':True,'network_transport':'http-and-tls12-open-ap-only'}
         report.write_text(json.dumps(evidence))
         args = (root,a.inspector,env,core,report,tmp/'bundle','1'*40,'12345','1')
         p.package(*args)
         with zipfile.ZipFile(tmp/'bundle/Gaggia-WP54-Runtime-USB-Bench.zip') as z:
             m = json.loads(z.read('manifest.json'))
             assert [x['offset'] for x in m['parts']] == [0x1000,0x8000,0xe000,0x10000]
-            assert m['development_revision']==55 and m['release_protocol']=='wp54-runtime-v1'
+            assert m['development_revision']==58 and m['release_protocol']=='wp54-runtime-v1'
             assert not m['machine_firmware'] and not m['hardware_qualified'] and not m['automatic_erase']
             for part in m['parts']:
                 assert p.digest(z.read(part['path'])) == part['sha256']

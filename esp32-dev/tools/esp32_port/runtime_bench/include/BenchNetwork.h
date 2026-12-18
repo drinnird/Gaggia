@@ -1,5 +1,5 @@
 #pragma once
-// WP55: AP-only HTTPS, one peer, one bounded read-only request, no machine IO.
+// WP58: open isolated AP, HTTP and optional TLS, one bounded read-only peer. No machine IO.
 // Runs only in the existing Core-0 service task; no controller calls or locks.
 #include "BenchHttp.h"
 #include <WiFi.h>
@@ -22,15 +22,15 @@
 #include <mbedtls/sha256.h>
 #include <mbedtls/ssl_ciphersuites.h>
 namespace gaggia::bench::net {
-struct NetworkStats {uint32_t ready=0,epoch=0,epochOk=0,epochBytes=0,apiOk=0,handshakes=0,replies=0,rejected=0,errors=0,timeouts=0,crossEpoch=0,maxStepUs=0,clients=0;};
+struct NetworkStats {uint32_t ready=0,epoch=0,epochOk=0,epochBytes=0,apiOk=0,handshakes=0,replies=0,rejected=0,errors=0,timeouts=0,crossEpoch=0,maxStepUs=0,clients=0,httpApi=0,httpsApi=0;};
 struct Status {uint32_t epoch=0,rate=0,loaded=0,steps=0,skipped=0,deadlineMiss=0,maxExecUs=0;};
 class Network {
 public:
     bool begin(){
         WiFi.persistent(false);if(!WiFi.mode(WIFI_AP)){WiFi.mode(WIFI_OFF);return false;}
         // Radio enabled before entropy is requested. No stored SSID or secret.
-        unsigned char secret[12];esp_fill_random(secret,sizeof secret);char password[25];hex(secret,sizeof secret,password);
-        if(!WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0))||!WiFi.softAP("Gaggia-WP55-USB",password,6,false,1)){WiFi.mode(WIFI_OFF);return false;}
+        // Open AP is restricted to this synthetic-only executable.
+        if(!WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0))||!WiFi.softAP("Gaggia-WP58-USB",nullptr,6,false,1)){WiFi.mode(WIFI_OFF);return false;}
         mbedtls_ssl_init(&ssl_);mbedtls_ssl_config_init(&conf_);mbedtls_pk_init(&key_);mbedtls_x509_crt_init(&cert_);initialized_=true;
         if(!certificate()||mbedtls_ssl_config_defaults(&conf_,MBEDTLS_SSL_IS_SERVER,MBEDTLS_SSL_TRANSPORT_STREAM,MBEDTLS_SSL_PRESET_DEFAULT)!=0){shutdown();return false;}
         mbedtls_ssl_conf_min_version(&conf_,MBEDTLS_SSL_MAJOR_VERSION_3,MBEDTLS_SSL_MINOR_VERSION_3);mbedtls_ssl_conf_max_version(&conf_,MBEDTLS_SSL_MAJOR_VERSION_3,MBEDTLS_SSL_MINOR_VERSION_3);
@@ -41,8 +41,10 @@ public:
         if(mbedtls_ssl_conf_own_cert(&conf_,&cert_,&key_)!=0){shutdown();return false;}
         listener_=lwip_socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);sockaddr_in local{};local.sin_family=AF_INET;local.sin_port=htons(443);local.sin_addr.s_addr=inet_addr("192.168.4.1");
         if(listener_<0||!nonblock(listener_)||lwip_bind(listener_,reinterpret_cast<sockaddr*>(&local),sizeof local)!=0||lwip_listen(listener_,1)!=0){shutdown();return false;}
+        plainListener_=lwip_socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);local.sin_port=htons(80);
+        if(plainListener_<0||!nonblock(plainListener_)||lwip_bind(plainListener_,reinterpret_cast<sockaddr*>(&local),sizeof local)!=0||lwip_listen(plainListener_,1)!=0){shutdown();return false;}
         unsigned char hash[32];char fingerprint[65];if(mbedtls_sha256_ret(cert_.raw.p,cert_.raw.len,hash,0)!=0){shutdown();return false;}hex(hash,sizeof hash,fingerprint);
-        stats_.ready=1;Serial.printf("WP55_AP ssid=Gaggia-WP55-USB password=%s url=https://192.168.4.1 cert_sha256=%s\r\n",password,fingerprint);return true;
+        stats_.ready=1;Serial.printf("WP58_AP ssid=Gaggia-WP58-USB open=1 url=http://192.168.4.1 tls_url=https://192.168.4.1 cert_sha256=%s\r\n",fingerprint);return true;
     }
     const NetworkStats& stats()const{return stats_;}
     // One TLS state operation at a time; sockets never wait on the service.
@@ -71,26 +73,35 @@ private:
     static bool waitTls(int n){return n==MBEDTLS_ERR_SSL_WANT_READ||n==MBEDTLS_ERR_SSL_WANT_WRITE;}
     static int sendBytes(void* ctx,const unsigned char* p,size_t n){auto& a=*static_cast<Network*>(ctx);int r=lwip_send(a.peer_,p,n,0);return r>=0?r:waitSocket()?MBEDTLS_ERR_SSL_WANT_WRITE:MBEDTLS_ERR_SSL_INTERNAL_ERROR;}
     static int receiveBytes(void* ctx,unsigned char* p,size_t n){auto& a=*static_cast<Network*>(ctx);int r=lwip_recv(a.peer_,p,n,0);return r>=0?r:waitSocket()?MBEDTLS_ERR_SSL_WANT_READ:MBEDTLS_ERR_SSL_INTERNAL_ERROR;}
-    void drop(uint64_t now){if(peer_>=0){lwip_close(peer_);peer_=-1;}mbedtls_ssl_free(&ssl_);mbedtls_ssl_init(&ssl_);state_=State::Accept;nextAccept_=now+100000;used_=sent_=total_=0;route_=Route::Pending;}
+    void drop(uint64_t now){if(peer_>=0){lwip_close(peer_);peer_=-1;}if(tlsPeer_){mbedtls_ssl_free(&ssl_);mbedtls_ssl_init(&ssl_);}state_=State::Accept;nextAccept_=now+100000;used_=sent_=total_=0;route_=Route::Pending;}
     void fail(uint64_t now){++stats_.errors;drop(now);}
-    void shutdown(){if(initialized_){drop(0);mbedtls_ssl_free(&ssl_);mbedtls_ssl_config_free(&conf_);mbedtls_pk_free(&key_);mbedtls_x509_crt_free(&cert_);initialized_=false;}if(listener_>=0){lwip_close(listener_);listener_=-1;}WiFi.mode(WIFI_OFF);stats_.ready=0;}
+    void shutdown(){if(initialized_){drop(0);mbedtls_ssl_free(&ssl_);mbedtls_ssl_config_free(&conf_);mbedtls_pk_free(&key_);mbedtls_x509_crt_free(&cert_);initialized_=false;}if(listener_>=0){lwip_close(listener_);listener_=-1;}if(plainListener_>=0){lwip_close(plainListener_);plainListener_=-1;}WiFi.mode(WIFI_OFF);stats_.ready=0;}
     void advance(uint64_t now,const Status& s,const char* telemetry,const std::atomic<uint32_t>& activeEpoch){
-        if(state_==State::Accept){if(now<nextAccept_)return;if(now>=nextClientPoll_){stats_.clients=WiFi.softAPgetStationNum();nextClientPoll_=now+1000000;}peer_=lwip_accept(listener_,nullptr,nullptr);if(peer_<0){if(!waitSocket())++stats_.errors;nextAccept_=now+10000;return;}if(!nonblock(peer_)||mbedtls_ssl_setup(&ssl_,&conf_)!=0){fail(now);return;}mbedtls_ssl_set_bio(&ssl_,this,sendBytes,receiveBytes,nullptr);state_=State::Handshake;deadline_=now+5000000;acceptedEpoch_=s.epoch;return;}
+        if(state_==State::Accept){if(now<nextAccept_)return;if(now>=nextClientPoll_){stats_.clients=WiFi.softAPgetStationNum();nextClientPoll_=now+1000000;}// Alternate listener preference so ordinary browser traffic cannot starve TLS.
+            tlsPeer_=preferTls_;preferTls_=!preferTls_;
+            peer_=lwip_accept(tlsPeer_?listener_:plainListener_,nullptr,nullptr);
+            if(peer_<0){if(!waitSocket())++stats_.errors;tlsPeer_=!tlsPeer_;peer_=lwip_accept(tlsPeer_?listener_:plainListener_,nullptr,nullptr);}
+            if(peer_<0){if(!waitSocket())++stats_.errors;nextAccept_=now+10000;return;}
+            if(!nonblock(peer_)){fail(now);return;}
+            acceptedEpoch_=s.epoch;
+            if(tlsPeer_){if(mbedtls_ssl_setup(&ssl_,&conf_)!=0){fail(now);return;}mbedtls_ssl_set_bio(&ssl_,this,sendBytes,receiveBytes,nullptr);state_=State::Handshake;deadline_=now+5000000;}
+            else {state_=State::Read;deadline_=now+3000000;}
+            return;}
         if(now>=deadline_){++stats_.timeouts;drop(now);return;}
         if(state_==State::Handshake){int r=mbedtls_ssl_handshake_step(&ssl_);if(r==0){if(ssl_.state==MBEDTLS_SSL_HANDSHAKE_OVER){++stats_.handshakes;state_=State::Read;deadline_=now+3000000;}return;}if(!waitTls(r))fail(now);return;}
-        if(state_==State::Read){int r=mbedtls_ssl_read(&ssl_,reinterpret_cast<unsigned char*>(request_+used_),sizeof request_-used_);if(r<=0){if(!waitTls(r)){if(r==0||r==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)drop(now);else fail(now);}return;}used_+=size_t(r);route_=parse({request_,used_});if(route_==Route::Pending)return;responseEpoch_=s.epoch;if(!response(s,telemetry)){fail(now);return;}state_=State::Write;deadline_=now+3000000;return;}
-        if(state_==State::Write){const size_t count=std::min<size_t>(1024,total_-sent_);int r=mbedtls_ssl_write(&ssl_,reinterpret_cast<unsigned char*>(reply_+sent_),count);if(r<=0){if(!waitTls(r))fail(now);return;}sent_+=size_t(r);if(sent_==total_){++stats_.replies;if(route_==Route::Status){++stats_.apiOk;if(acceptedEpoch_==s.epoch&&responseEpoch_==s.epoch&&activeEpoch.load(std::memory_order_acquire)==s.epoch){++stats_.epochOk;stats_.epochBytes+=uint32_t(total_);}else ++stats_.crossEpoch;}state_=State::Close;deadline_=now+500000;}return;}
-        const int r=mbedtls_ssl_close_notify(&ssl_);if(r==0||!waitTls(r))drop(now);
+        if(state_==State::Read){int r=tlsPeer_?mbedtls_ssl_read(&ssl_,reinterpret_cast<unsigned char*>(request_+used_),sizeof request_-used_):receiveBytes(this,reinterpret_cast<unsigned char*>(request_+used_),sizeof request_-used_);if(r<=0){if(!waitTls(r)){if(r==0||r==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)drop(now);else fail(now);}return;}used_+=size_t(r);route_=parse({request_,used_},tlsPeer_);if(route_==Route::Pending)return;responseEpoch_=s.epoch;if(!response(s,telemetry)){fail(now);return;}state_=State::Write;deadline_=now+3000000;return;}
+        if(state_==State::Write){const size_t count=std::min<size_t>(1024,total_-sent_);int r=tlsPeer_?mbedtls_ssl_write(&ssl_,reinterpret_cast<unsigned char*>(reply_+sent_),count):sendBytes(this,reinterpret_cast<unsigned char*>(reply_+sent_),count);if(r<=0){if(!waitTls(r))fail(now);return;}sent_+=size_t(r);if(sent_==total_){++stats_.replies;if(route_==Route::Status){++stats_.apiOk;if(tlsPeer_)++stats_.httpsApi;else ++stats_.httpApi;if(acceptedEpoch_==s.epoch&&responseEpoch_==s.epoch&&activeEpoch.load(std::memory_order_acquire)==s.epoch){++stats_.epochOk;stats_.epochBytes+=uint32_t(total_);}else ++stats_.crossEpoch;}state_=State::Close;deadline_=now+500000;}return;}
+        if(!tlsPeer_){drop(now);return;}const int r=mbedtls_ssl_close_notify(&ssl_);if(r==0||!waitTls(r))drop(now);
     }
     bool response(const Status& s,const char* telemetry){
         const char* body="Not found\n";const char* type="text/plain; charset=utf-8";const char* code="404 Not Found";
         if(route_==Route::Page){body=page;type="text/html; charset=utf-8";code="200 OK";}
         else if(route_==Route::Script){body=script;type="application/javascript; charset=utf-8";code="200 OK";}
-        else if(route_==Route::Status){const auto n=std::snprintf(json_,sizeof json_,"{\"revision\":55,\"synthetic_only\":true,\"epoch\":%u,\"rate\":%u,\"loaded\":%s,\"steps\":%u,\"skipped\":%u,\"deadline_miss\":%u,\"max_exec_us\":%u,\"handshakes\":%u,\"api_ok\":%u,\"heap\":%lu,\"telemetry\":%s}",s.epoch,s.rate,s.loaded?"true":"false",s.steps,s.skipped,s.deadlineMiss,s.maxExecUs,stats_.handshakes,stats_.apiOk,static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),telemetry?telemetry:"null");if(n<0||size_t(n)>=sizeof json_)return false;body=json_;type="application/json";code="200 OK";}
+        else if(route_==Route::Status){const auto n=std::snprintf(json_,sizeof json_,"{\"revision\":58,\"synthetic_only\":true,\"epoch\":%u,\"rate\":%u,\"loaded\":%s,\"steps\":%u,\"skipped\":%u,\"deadline_miss\":%u,\"max_exec_us\":%u,\"handshakes\":%u,\"api_ok\":%u,\"http_api\":%u,\"https_api\":%u,\"heap\":%lu,\"telemetry\":%s}",s.epoch,s.rate,s.loaded?"true":"false",s.steps,s.skipped,s.deadlineMiss,s.maxExecUs,stats_.handshakes,stats_.apiOk,stats_.httpApi,stats_.httpsApi,static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),telemetry?telemetry:"null");if(n<0||size_t(n)>=sizeof json_)return false;body=json_;type="application/json";code="200 OK";}
         else {++stats_.rejected;if(route_==Route::Reject){body="Bad request\n";code="400 Bad Request";}}
-        const size_t n=std::strlen(body);const int k=std::snprintf(reply_,sizeof reply_,"HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",code,type,unsigned(n));if(k<0||size_t(k)+n>sizeof reply_)return false;std::memcpy(reply_+k,body,n);total_=size_t(k)+n;sent_=0;return true;
+        const size_t n=std::strlen(body);const int k=std::snprintf(reply_,sizeof reply_,"HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",code,type,unsigned(n));if(k<0||size_t(k)+n>sizeof reply_)return false;std::memcpy(reply_+k,body,n);total_=size_t(k)+n;sent_=0;return true;
     }
-    int listener_=-1,peer_=-1;bool initialized_=false;uint64_t deadline_=0,nextAccept_=0,nextClientPoll_=0;uint32_t acceptedEpoch_=0,responseEpoch_=0;size_t used_=0,sent_=0,total_=0;Route route_=Route::Pending;NetworkStats stats_{};
+    int listener_=-1,plainListener_=-1,peer_=-1;bool initialized_=false,tlsPeer_=true,preferTls_=true;uint64_t deadline_=0,nextAccept_=0,nextClientPoll_=0;uint32_t acceptedEpoch_=0,responseEpoch_=0;size_t used_=0,sent_=0,total_=0;Route route_=Route::Pending;NetworkStats stats_{};
     mbedtls_ssl_context ssl_{};mbedtls_ssl_config conf_{};mbedtls_pk_context key_{};mbedtls_x509_crt cert_{};char request_[requestCap]{},reply_[4096]{},json_[2600]{};
 };
 }

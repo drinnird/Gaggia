@@ -18,10 +18,14 @@ int main(){
     for(const char* method:{"POST","PUT","DELETE","PATCH","HEAD","OPTIONS"})assert(parse(std::string(method)+" /api/v1/bench HTTP/1.1\r\n"+header)==Route::Reject);
     for(const char* path:{"/api/v1/calibration","/api/v1/profile","/api/v1/select","/api/v1/telemetry","/api/v1/bench?x=1","/api/v1/%62ench","//evil.example/","/api/v1/bench/"})assert(parse(std::string("GET ")+path+" HTTP/1.1\r\n"+header)==Route::Missing);
     assert(parse(valid+"HOST: 192.168.4.1:443\r\nContent-Length: 0\r\nOrigin: https://192.168.4.1\r\n\r\n")==Route::Status);
+    assert(parse(valid+"Host: 192.168.4.1:80\r\nOrigin: http://192.168.4.1\r\n\r\n",false)==Route::Status);
+    assert(parse(valid+"Host: 192.168.4.1:80\r\n\r\n")==Route::Reject);
+    assert(parse(valid+"Host: 192.168.4.1:443\r\n\r\n",false)==Route::Reject);
+    assert(parse(valid+"Host: 192.168.4.1\r\nOrigin: https://192.168.4.1\r\n\r\n",false)==Route::Reject);
     assert(parse(std::string(requestCap,'x'))==Route::Reject);assert(parse(std::string(requestCap+1,'x'))==Route::Reject);
     std::string prefix=valid+"Host: 192.168.4.1\r\nX-Long: ";assert(parse(prefix+std::string(requestCap-prefix.size()-4,'a')+"\r\n\r\n")==Route::Status);assert(parse(prefix+std::string(requestCap-prefix.size()-3,'a')+"\r\n\r\n")==Route::Reject);
     std::mt19937 rng(55);for(unsigned i=0;i<10000;++i){std::string s(rng()%4097,'\0');for(char& c:s)c=char(rng()%256);auto r=parse(s);assert(r==Route::Reject||r==Route::Pending);}
     // Content and header lengths must fit actual fixed response storage.
-    assert(sizeof page<3500&&sizeof script<3500);assert(std::string_view(page).find("WP55")!=std::string_view::npos);
-    std::cout<<fragments<<" fragmented HTTP prefixes; 27 malformed/authority/route cases; exact capacity; 10000 randomized bytestrings passed.\n";
+    assert(sizeof page<3500&&sizeof script<3500);assert(std::string_view(page).find("WP58")!=std::string_view::npos);
+    std::cout<<fragments<<" fragmented HTTP prefixes; 31 malformed/authority/route cases; exact capacity; 10000 randomized bytestrings passed.\n";
 }
