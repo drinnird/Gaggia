@@ -71,3 +71,5 @@ WP37 adds mandatory `local_enrollment_regressions` and `gaggia_local_enrollment_
 WP38 adds mandatory `profile_temperature_regressions` (46 target-inclusive stages; 31 retained entry points). Native v1/v2 profile interchange and temperature-aware controller selection are compile-only candidates; see `esp32-dev/PROFILE-TEMPERATURE.md`. Do not flash the probe.
 
 WP40 adds the mandatory `persistence_owner_regressions` host stage; the existing storage anchor now links both profile and brew-setting journals. No normal-operation flash writes or remote maintenance entry are introduced. See `esp32-dev/PERSISTENCE-OWNER.md`. The compile-only probe must not be flashed.
+
+WP41 adds `calibration_evidence_regressions` and the 32nd inert target anchor `gaggia_calibration_link_check`. See `esp32-dev/CALIBRATION-EVIDENCE.md`. No live calibration apply, new network route, actual fixture operation or deployment.

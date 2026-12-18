@@ -70,9 +70,9 @@ extern "C" __attribute__((noinline)) unsigned gaggia_target_link_check(){
     using namespace gaggia::target;
     EspAdsBus ads;EspThermoBus thermo;EspDisplayRx lcd;
     PressureWorker<EspAdsBus> worker(ads);gaggia::control::DisplayStartup startup;
-    unsigned result=0;
-    if(ads.begin()&&worker.configure(8000,2000))result+=worker.sample(8000).valid;
-    if(thermo.begin())result+=readTemperature(thermo,5000).valid;
+    unsigned result=0;RawSensorReceipt evidence{};
+    if(ads.begin()&&worker.configure(8000,2000)){result+=worker.sample(8000,&evidence).valid;result+=evidence.sample.valid;}
+    if(thermo.begin()){result+=readTemperature(thermo,5000,&evidence).valid;result+=evidence.sample.valid;}
     if(lcd.begin()){startup.begin(ads.now(),1000000);result+=pollDisplay(lcd,startup,ads.now(),32);}
     return result;
 }
