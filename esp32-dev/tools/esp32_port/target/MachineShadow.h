@@ -33,20 +33,19 @@ struct MachineView {
 };
 class MachineShadow {
 public:
-    explicit MachineShadow(MachineSettings settings):s_(settings),fill_(s_.fill,s_.policy),thermal_(s_.thermal),adaptive_(s_.adaptiveRelief),defaultBrewTemperature_(s_.thermal.brewTemp){
-        brew_.emplace(s_.policy,s_.calibration,s_.flowPeriod,s_.maxFlowInterval,s_.phaseLimits);
+    explicit MachineShadow(MachineSettings settings):s_(settings),fill_(s_.fill,s_.policy),thermal_(s_.thermal),adaptive_(s_.adaptiveRelief),brew_(s_.policy,s_.calibration,s_.flowPeriod,s_.maxFlowInterval,s_.phaseLimits),defaultBrewTemperature_(s_.thermal.brewTemp){
         if(!s_.policy.valid()||!s_.thermal.valid()||!s_.fill.valid()||!s_.recoveryUs||s_.policy.maxLease>30000||!s_.flowPeriod||!s_.maxFlowInterval||!s_.calibration.valid()||!s_.adaptiveRelief.valid(s_.thermal.brewTemp,s_.policy.maxPressure))critical(MachineFault::Configuration);
     }
     bool load(const Program& p){
         if(view_.mode!=MachineMode::Startup&&view_.mode!=MachineMode::Idle&&view_.mode!=MachineMode::WaitRelease)return false;
-        if(!profileTemperatureAllowed(p)||!brew_->load(p))return false;
-        recipe_=p;loaded_=true;manual_=false;return true;
+        if(!profileTemperatureAllowed(p)||!brew_.load(p))return false;
+        loaded_=true;manual_=false;return true;
     }
     // Trusted local settings only; no remote start command. Selection changes
     // are idle-only, while a manual flow adjustment may occur during a pull.
     bool selectManual(float target,float restriction){
         if(view_.mode!=MachineMode::Startup&&view_.mode!=MachineMode::Idle&&view_.mode!=MachineMode::WaitRelease)return false;
-        if(brew_->state()!=SessionState::Ready&&brew_->state()!=SessionState::WaitRelease)return false;
+        if(brew_.state()!=SessionState::Ready&&brew_.state()!=SessionState::WaitRelease)return false;
         if(!manualCommand(target,restriction))return false;
         manual_=true;return true;
     }
@@ -55,7 +54,7 @@ public:
     // Only from the same owner, after a tick that withdrew ALL demands. The
     // real flash worker must additionally prove actual I/O and outputs safe.
     template<class Pump> bool beginStorage(uint64_t now,const Pump& pump,bool safeToSuspend){
-        if(!savePending_||!safeToSuspend||view_.mode!=MachineMode::Idle||!released_||now!=last_||view_.grant.allowed||view_.relief.inhibitHeat||brew_->state()!=SessionState::Ready||!quiescent(pump))return false;
+        if(!savePending_||!safeToSuspend||view_.mode!=MachineMode::Idle||!released_||now!=last_||view_.grant.allowed||view_.relief.inhibitHeat||brew_.state()!=SessionState::Ready||!quiescent(pump))return false;
         savePending_=false;view_.mode=MachineMode::Storage;view_.savePending=false;return true;
     }
     bool endStorage(bool ioQuiescent,bool committed){
@@ -97,7 +96,7 @@ public:
         }
         if(!healthy||!line){
             if(view_.mode!=MachineMode::Recover){view_.mode=MachineMode::Recover;view_.fault=MachineFault::Sensor;recoverSince_.reset();}
-            if(brew_->state()==SessionState::Running)brew_->abort(now,pump);
+            if(brew_.state()==SessionState::Running)brew_.abort(now,pump);
             off(now,pump);recoverSince_.reset();return;
         }
         if(view_.mode==MachineMode::Recover){
@@ -105,8 +104,7 @@ public:
             if(!released_||!quiescent(pump)){recoverSince_.reset();view_.notice=releaseNotice(switchMask(SwitchLayout::BrewSteam,in.brew,in.steam,false),false);return;}
             if(!recoverSince_)recoverSince_=now;
             if(now-*recoverSince_<s_.recoveryUs)return;
-            brew_.emplace(p,s_.calibration,s_.flowPeriod,s_.maxFlowInterval,s_.phaseLimits);
-            if(loaded_&&!brew_->load(recipe_)){critical(MachineFault::Planner);return;}
+            brew_.recover(p,s_.calibration,s_.flowPeriod,s_.maxFlowInterval);
             thermal_.step(now,ThermalMode::Off,in.temperature.value,in.pressure.value,0);steamLocked_=false;brewBlocked_=false;completedShot_=false;view_.fault=MachineFault::None;view_.mode=MachineMode::Idle;
         }
         if(s_.adaptiveRelief.enabled){
@@ -125,7 +123,7 @@ public:
         view_.steamTimedOut=steamLocked_;
         // Only the brew sub-controller owns its session. When leaving it,
         // withdraw the old grant and drain pending timer acknowledgement.
-        auto bs=brew_->state();
+        auto bs=brew_.state();
         if(bs==SessionState::Running&&in.selection!=Selection::Brew){
             if(in.brew){brewBlocked_=true;completedShot_=false;} // never silently resume an interrupted profile
             brewTick(now,brewInput(in,false),pump);off(now,pump);view_.mode=MachineMode::Idle;return;
@@ -155,14 +153,14 @@ public:
             if(!loaded_&&!manual_){critical(MachineFault::Configuration);off(now,pump);return;}
             if(bs!=SessionState::Ready&&bs!=SessionState::Running){view_.mode=MachineMode::WaitRelease;view_.notice=ReleaseNotice::Brew;off(now,pump);return;}
             brewTick(now,brewInput(in,true),pump);
-            if(brew_->state()==SessionState::Faulted){critical(MachineFault::Planner);off(now,pump);return;}
-            if(brew_->state()!=SessionState::Running){brewBlocked_=true;completedShot_=true;view_.mode=MachineMode::ShotComplete;view_.notice=ReleaseNotice::ShotComplete;off(now,pump);return;}
-            auto d=brew_->demand(now);auto h=thermal_.step(now,ThermalMode::Brew,in.temperature.value,in.pressure.value,brew_->estimate().flow,brewTemperature());
+            if(brew_.state()==SessionState::Faulted){critical(MachineFault::Planner);off(now,pump);return;}
+            if(brew_.state()!=SessionState::Running){brewBlocked_=true;completedShot_=true;view_.mode=MachineMode::ShotComplete;view_.notice=ReleaseNotice::ShotComplete;off(now,pump);return;}
+            auto d=brew_.demand(now);auto h=thermal_.step(now,ThermalMode::Brew,in.temperature.value,in.pressure.value,brew_.estimate().flow,brewTemperature());
             if(!h.valid){critical(MachineFault::Planner);off(now,pump);return;}
             d.heat=h.heat;
             // Nested brew already authorized the pump. Limit HEAT and valve
             // to the independent sensor/control envelope; never renew pump here.
-            view_.grant=brew_->grant();view_.grant.demand=d;return;
+            view_.grant=brew_.grant();view_.grant.demand=d;return;
         }
         if(desired==MachineMode::Steam){
             auto h=thermal_.step(now,ThermalMode::Steam,in.temperature.value,in.pressure.value,0);
@@ -196,26 +194,32 @@ public:
     uint64_t maxPlanningUs()const{return s_.policy.maxControlGap;}
     void rejectCommit(){critical(MachineFault::Timing);}
     MachineView view()const{auto v=view_;v.reliefDiagnostics=adaptive_.diagnostics();return v;}
-    ShotEstimate estimate()const{return brew_->estimate();}
+    ShotEstimate estimate()const{return brew_.estimate();}
     const control::Policy& telemetryPolicy()const{return s_.policy;}
-    size_t phase()const{return brew_->phase();}
-    uint32_t phaseElapsedMs()const{return brew_->phaseElapsedMs();}
-    uint64_t flowStamp()const{return brew_->flowStamp();}
-    bool adaptiveSelected()const{return loaded_&&!manual_&&recipe_.adaptive.enabled();}
+    size_t phase()const{return brew_.phase();}
+    uint32_t phaseElapsedMs()const{return brew_.phaseElapsedMs();}
+    uint64_t flowStamp()const{return brew_.flowStamp();}
+    bool adaptiveSelected()const{return loaded_&&!manual_&&brew_.selectedProgram().adaptive.enabled();}
     bool manualSelected()const{return manual_;}
+    // Same-owner read-only access; never expose a mutable recipe or pointer to
+    // a service task. Telemetry copies only the compact adaptive descriptor.
+    const Program& selectedProgram()const{return brew_.selectedProgram();}
+    const PhaseLimits& phaseLimits()const{return s_.phaseLimits;}
+    uint32_t previousPhaseElapsedMs()const{return brew_.previousPhaseElapsedMs();}
+    FlowPhaseSource flowPhase()const{return brew_.flowPhase();}
     // Controller owner only; UI never writes these values directly.
     float defaultBrewTemperature()const{return defaultBrewTemperature_;}
     // Called by the controller owner before tick, using this tick's raw inputs.
     // No change to immutable machine safety policy, selected program or other state.
     bool applyDefaultBrewTemperature(float target,const MachineInput& in){
-        if(view_.mode!=MachineMode::Idle||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault||brew_->state()!=SessionState::Ready)return false;
+        if(view_.mode!=MachineMode::Idle||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault||brew_.state()!=SessionState::Ready)return false;
         if(!defaultBrewTemperatureAllowed(target,s_))return false;
         defaultBrewTemperature_=target;return true;
     }
-    float idleTemperature()const{return loaded_&&!manual_&&recipe_.temperatureC!=-1?recipe_.temperatureC:defaultBrewTemperature_;}
+    float idleTemperature()const{return loaded_&&!manual_&&brew_.selectedProgram().temperatureC!=-1?brew_.selectedProgram().temperatureC:defaultBrewTemperature_;}
     float brewTemperature()const{
-        const auto i=brew_->phase();
-        return loaded_&&!manual_&&i<recipe_.count&&recipe_.phases[i].temperatureC!=-1?recipe_.phases[i].temperatureC:idleTemperature();
+        const auto i=brew_.phase();
+        return loaded_&&!manual_&&i<brew_.selectedProgram().count&&brew_.selectedProgram().phases[i].temperatureC!=-1?brew_.selectedProgram().phases[i].temperatureC:idleTemperature();
     }
 private:
     bool profileTemperatureAllowed(const Program& p)const{
@@ -231,7 +235,7 @@ private:
         manualCommand_=c;return true;
     }
     template<class Pump> void brewTick(uint64_t now,SessionInput in,Pump& pump){
-        if(manual_)brew_->tickManual(now,in,manualCommand_,pump);else brew_->tick(now,in,pump);
+        if(manual_)brew_.tickManual(now,in,manualCommand_,pump);else brew_.tick(now,in,pump,view_.pressureHeld);
     }
     static SessionInput brewInput(const MachineInput& in,bool active){return {in.temperature,in.pressure,active?Selection::Brew:Selection::None,!in.brew,false,false,false};}
     template<class Pump> static bool quiescent(const Pump& p){const auto s=p.stats();return !s.pending&&!s.logicalGate;}
@@ -247,9 +251,9 @@ private:
         if(!pump.command(now,unsigned(d.pump),view_.grant.expires-now)){critical(MachineFault::Pump);off(now,pump);}
     }
     IdleRelief relief_; ShotFilter reliefFilter_{.6f,.1f}; uint64_t reliefPressureTime_=0; bool haveReliefPressure_=false;
-    const MachineSettings s_; StartupFill fill_; ThermalPlan thermal_; AdaptiveRelief adaptive_; std::optional<ProfileBrew> brew_;
+    const MachineSettings s_; StartupFill fill_; ThermalPlan thermal_; AdaptiveRelief adaptive_; ProfileBrew brew_;
     float defaultBrewTemperature_;
-    Program recipe_{}; BrewCommand manualCommand_{}; MachineView view_{};control::Sample lastPressure_{}; std::optional<uint64_t> recoverSince_;
+    BrewCommand manualCommand_{}; MachineView view_{};control::Sample lastPressure_{}; std::optional<uint64_t> recoverSince_;
     uint64_t last_=0;bool haveTime_=false,released_=false,fillActive_=false,loaded_=false,manual_=false,savePending_=false,brewBlocked_=false,completedShot_=false,steamLocked_=false;
 };
 }

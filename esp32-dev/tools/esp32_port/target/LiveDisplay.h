@@ -43,7 +43,7 @@ inline DisplayBatch liveBatch(uint64_t now,const LiveTelemetry& s,int page){
         const int tenth=displayTenths(s.temperature.value);b.number("currentTemp",tenth/10);if(home||graph)b.number("dE.val",tenth%10);
     }
     if((home||graph)&&displaySample(now,s.pressure,s.pressureAge)&&s.pressure.value<=1000)b.number("pressure.val",displayTenths(std::fmax(0.f,s.pressure.value)));
-    b.number("targetState",s.view.mode==MachineMode::Steam?1:0);
+    b.number("targetState",(s.view.mode==MachineMode::Steam||s.view.mode==MachineMode::HotWater)?1:0);
     b.number("timerState",s.shotRunning?1:0);
     if(s.shotRunning||s.shotAvailable)b.number("activeBrewTime",int(std::min<uint64_t>(s.shotUs/1000000,INT_MAX)));
     if(graph&&s.shotAvailable){

@@ -1,7 +1,7 @@
 #define main original_evidence_main
 #include "test_pump_wizard_evidence.cpp"
 #undef main
-#include "WizardCaptureService.h"
+#include "WizardRuntimeHandoff.h"
 constexpr MeasurementProvenance provenance{true,true,true};
 static MeasurementEntry entry(const SequenceSnapshot& s,const Measurement& m){return {s.session,s.ticket,m.unit,m.source,m.gross,m.tare,m.resolution,m.collectionC,m.temperatureUncertaintyC,m.instrumentUncertainty};}
 static SequenceSnapshot snap(const Run& r,StageKind kind,size_t index,size_t total,size_t knot,uint32_t revision,SequenceState state){
@@ -26,13 +26,13 @@ static void integrated(){
     for(unsigned edge:{50u,60u,100u,120u})for(auto mode:{Mode::Quick,Mode::Comprehensive,Mode::VerifyExisting}){
         Fixture f(edge,mode==Mode::Comprehensive?5:3,.82);Fit reference{};assert(fit(f.train.data(),f.knots*2,f.knots,f.baseline,1,2,policy,permitted,reference));auto p=makePlan(reference.model,mode);p.training.targetClicks=60;p.training.hardClicks=110;
         const bool factory=mode==Mode::VerifyExisting;if(factory)p.existingRevision=1;
-        std::array<FlowEvidenceWindow,120> pool{};PumpWizardSequence sequence;WizardCaptureService service;WizardServiceMailbox box;ServiceReceipt receipt{};uint64_t now=1000,total=0;
+        std::array<FlowEvidenceWindow,120> pool{};PumpWizardSequence sequence;WizardCaptureService service;WizardServiceMailbox box;WizardRuntimeHandoff join;ServiceReceipt receipt{};uint64_t now=1000,total=0;
         assert(sequence.begin(p,policy,f.baseline,1,now,guards));assert(service.begin(1,p,policy,f.baseline,factory?0:2,nullptr,factory?nullptr:pool.data(),factory?0:pool.size(),permitted));
         auto count=[&]{return CountSnapshot{now,total,true,edge};};
         auto tick=[&](uint64_t dt,unsigned clicks){now+=dt;total+=clicks;assert(sequence.tick(now,count(),guards));};
         auto acknowledge=[&]{assert(box.submit(receipt));assert(box.consume(sequence,++now,guards));assert(sequence.snapshot().shadowDemand==0);};
-        for(size_t i=0;i<p.stages();++i){auto s=sequence.snapshot();assert(s.state==SequenceState::AwaitReady&&s.index==i);Plan planned{};if(s.kind==StageKind::Verification){assert(sequence.plannedVerification(s.session,s.ticket,planned));assert(service.prepare(s,planned,now,permitted));}
-            assert(!sequence.authorize(s.session,s.ticket,false,now,count(),guards));assert(sequence.authorize(s.session,s.ticket,true,now,count(),guards));const auto initial=count();std::array<FlowEvidenceWindow,12> windows{};size_t n=0;double actual=0;
+        for(size_t i=0;i<p.stages();++i){auto s=sequence.snapshot();assert(s.state==SequenceState::AwaitReady&&s.index==i);Plan planned{};if(s.kind==StageKind::Verification){assert(sequence.plannedVerification(s.session,s.ticket,planned));assert(!join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));assert(join.offer(sequence));assert(!join.offer(sequence));assert(!join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));assert(join.prepare(service,now,permitted));assert(!join.prepare(service,now,permitted));}
+            assert(!join.authorize(sequence,s.session,s.ticket,false,now,count(),guards));assert(join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));const auto initial=count();std::array<FlowEvidenceWindow,12> windows{};size_t n=0;double actual=0;
             if(s.kind==StageKind::Prime)tick(1000000,10);
             else if(s.kind==StageKind::Training){unsigned rate=unsigned(s.knot+1)*10;while(sequence.snapshot().state==SequenceState::Running){tick(1000000,rate);windows[n++]={count(),{.2f,now-1000,true}};actual+=rate*perClick(.2f,f.baseline.mainsHz)*trueFactor(rate,.82);}}
             else{const size_t k=i-1-p.trainingCount();VerifyFixture fixture(reference.model,unsigned(k),.82);uint64_t last=fixture.run.initial.total;for(size_t j=0;j<planned.count;++j){const auto next=fixture.windows[j].count.total;const unsigned rate=unsigned(next-last);last=next;tick(planned.segments[j].durationUs,rate);windows[n++]={count(),{.2f,now-1000,true}};actual+=rate*perClick(.2f,f.baseline.mainsHz)*(factory?1:trueFactor(rate,.82));}}

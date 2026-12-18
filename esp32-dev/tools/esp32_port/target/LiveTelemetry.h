@@ -14,6 +14,9 @@ struct ShotSource {
     bool adaptive=false,phaseKnown=false;
 };
 inline bool sameRecipe(const ShotSource& a,const ShotSource& b){return a.recipeId==b.recipeId&&a.recipeRevision==b.recipeRevision&&a.adaptive==b.adaptive;}
+struct AdaptiveRuntimeFrame {
+    AdaptiveRunPlan plan{};FlowPhaseSource flow{};uint32_t previousPhaseMs=0;
+};
 struct LiveTelemetry {
     uint64_t captured=0,pressureAge=0,tempAge=0,shotUs=0,shotId=0;
     MachineView view{};control::Sample pressure{},temperature{};
@@ -21,7 +24,7 @@ struct LiveTelemetry {
     ShotEnd shotEnd=ShotEnd::None;
     uint8_t phase=255; // no phase: manual, idle, or unknown
     bool manual=false,committed=false;
-    ShotSource source{};
+    ShotSource source{};AdaptiveRuntimeFrame adaptiveFrame{};
 };
 static_assert(std::is_trivially_copyable<LiveTelemetry>::value,"mailbox value required");
 class TelemetryCapture {
@@ -32,7 +35,13 @@ public:
         if(committed&&view.mode==MachineMode::Brew&&!machine.manualSelected()){
             source={machine.flowStamp(),id,revision,machine.phaseElapsedMs(),machine.adaptiveSelected(),true};
         }
-        return capture(now,view,in,machine.estimate(),machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected(),source);
+        auto out=capture(now,view,in,machine.estimate(),machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected(),source);
+        if(out.shotRunning&&out.source.adaptive&&out.source.phaseKnown&&out.source.recipeId){
+            out.adaptiveFrame.plan=AdaptiveRunPlan::fromSelected(machine.selectedProgram(),machine.phaseLimits());
+            if(out.source.flowStampUs)out.adaptiveFrame.flow=machine.flowPhase();
+            out.adaptiveFrame.previousPhaseMs=machine.previousPhaseElapsedMs();
+        }
+        return out;
     }
     LiveTelemetry capture(uint64_t now,const MachineView& view,const MachineInput& in,const ShotEstimate& e,const control::Policy& policy,bool committed,uint8_t phase=255,bool manual=false,ShotSource source={}){
         LiveTelemetry out{};out.captured=now;out.view=view;

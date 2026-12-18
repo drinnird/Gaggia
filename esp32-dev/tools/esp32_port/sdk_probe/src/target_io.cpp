@@ -78,7 +78,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_target_link_check(){
 }
 
 namespace gaggia::target {
-bool initSensorMailboxes();
+bool initRuntimeMailboxes();
 bool publishPressure(const SamplePublication&);
 bool publishTemperature(const SamplePublication&);
 // A step per independently scheduled worker. No actual tasks launched by probe.
@@ -92,6 +92,8 @@ public:
         if(!worker_.configured()){worker_.configure(8000,2000);return Sample{};}
         return worker_.sample(8000);
     },publishPressure);}
+    bool pressureTransportReady()const{return pressureReady_;}
+    bool temperatureTransportReady()const{return tempReady_;}
     bool temperatureStep(){return tSchedule_.poll(thermo_.now(),[&](){return tempReady_?readTemperature(thermo_,5000):Sample{};},publishTemperature);}
 private:
     EspAdsBus ads_;EspThermoBus thermo_;PressureWorker<EspAdsBus> worker_{ads_};
@@ -100,7 +102,7 @@ private:
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
     using namespace gaggia::target;
-    if(!initSensorMailboxes())return 0;
+    if(!initRuntimeMailboxes())return 0;
     AcquisitionSteps s;unsigned n=0;
     if(s.beginPressure())n+=s.pressureStep();
     if(s.beginTemperature())n+=s.temperatureStep();
@@ -109,6 +111,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
 
 #include "../../target/LiveDisplay.h"
 #include "../../target/MonitorApi.h"
+#include "../../target/AdaptiveRuntimeObserver.h"
 // Compile-only UART TX adapter. UART FIFO writes are nonblocking; never call
 // this on the machine control task. No HMI command can authorize an actuator.
 namespace gaggia::target {
@@ -116,10 +119,14 @@ bool peekTelemetry(LiveTelemetry&);
 class DisplayStep {
 public:
     bool begin(){ready_=rx_.begin();return ready_;}
+    bool transportReady()const{return ready_;}
     unsigned poll(SharedTrace<768>* trace=nullptr){
         LiveTelemetry view{};const bool have=peekTelemetry(view);
         const auto now=static_cast<uint64_t>(esp_timer_get_time());
-        if(have&&trace)trace->consume(now,view);
+        // No qualified calibration or hydraulic evidence producer exists yet.
+        // The live shadow observer must report Unqualified, never learned flow.
+        observer_.consume(now,have?&view:nullptr);
+        if(have&&trace){const auto report=observer_.report();trace->consume(now,view,&report);}
         if(!ready_)return 0;
         for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;output_.byte(now,static_cast<uint8_t>(b));}
         unsigned total=0;
@@ -129,7 +136,7 @@ public:
             return sent>0?static_cast<size_t>(sent):size_t(0);
         });return total;
     }
-private: EspDisplayRx rx_;LiveDisplay output_;bool ready_=false;
+private: EspDisplayRx rx_;LiveDisplay output_;AdaptiveRuntimeObserver observer_{250000};bool ready_=false;
 };
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_popup_link_check(){
@@ -146,11 +153,15 @@ static SharedTrace<768> latestShot;
 bool beginPressureTask(){return ownedAcquisition.beginPressure();}
 bool pressureTaskStep(){return ownedAcquisition.pressureStep();}
 bool beginTemperatureTask(){return ownedAcquisition.beginTemperature();}
+bool pressureTransportReady(){return ownedAcquisition.pressureTransportReady();}
+bool temperatureTransportReady(){return ownedAcquisition.temperatureTransportReady();}
 bool temperatureTaskStep(){return ownedAcquisition.temperatureStep();}
 bool beginDisplayTask(){ownedDisplay.begin();return true;}
+bool displayTransportReady(){return ownedDisplay.transportReady();}
 void displayTaskStep(){ownedDisplay.poll(&latestShot);}
 // Service readers take only bounded copies; never wait on the controller.
 bool readShotSummary(TraceSummary& out){return latestShot.summary(out);}
+bool readAdaptiveRuntimeReport(AdaptiveRuntimeReport& out){return latestShot.adaptiveReport(out);}
 TraceRead readShotPage(uint64_t id,uint64_t ordinal,TracePage& out){return latestShot.page(id,ordinal,out);}
 }
 
@@ -161,4 +172,10 @@ extern "C" __attribute__((noinline)) unsigned gaggia_trace_link_check(){
     const bool have=peekTelemetry(live);const auto now=static_cast<uint64_t>(esp_timer_get_time());
     const bool point=summary&&readShotPage(s.id,s.discarded,page)==TraceRead::Ok&&page.count;
     return unsigned(s.count)+unsigned(point&&traceCsv(page.points[0],row,sizeof row))+unsigned(summary&&traceSummaryJson(now,s,row,sizeof row))+unsigned(telemetryJson(now,have?&live:nullptr,row,sizeof row));
+}
+
+// Compile-only observer entry. Synthetic callers can exercise the qualified
+// evidence path; the actual shadow service above never supplies such evidence.
+extern "C" __attribute__((noinline)) gaggia::target::AdaptiveRuntimeReport gaggia_adaptive_runtime_link_check(gaggia::target::AdaptiveRuntimeObserver& observer,uint64_t now,const gaggia::target::LiveTelemetry* snapshot,const gaggia::target::AdaptiveQualification* qualification,const gaggia::target::QualifiedFlowEvidence* evidence){
+    observer.consume(now,snapshot,qualification,evidence);return observer.report();
 }

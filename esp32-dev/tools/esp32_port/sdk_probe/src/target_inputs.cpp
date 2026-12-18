@@ -52,12 +52,15 @@ private:
 static EspSwitches runtimeSwitches;
  }
 // Mailbox API for future acquisition tasks; exactly one producer per sensor.
-bool initSensorMailboxes(){return pressure.begin()&&temperature.begin();}
+// ALL shared queue handles are published before the task-creation barrier
+// opens. In particular display must not peek a telemetry queue while the
+// controller is writing its handle during startup.
+bool initRuntimeMailboxes(){return pressure.begin()&&temperature.begin()&&machineView.begin();}
 bool publishPressure(const SamplePublication& p){return pressure.publish(p);}
 bool publishTemperature(const SamplePublication& p){return temperature.publish(p);}
 bool peekPressure(SamplePublication& p){return pressure.peek(p);}
 bool peekTemperature(SamplePublication& p){return temperature.peek(p);}
-bool initRuntimeInputs(){return runtimeSwitches.begin()&&machineView.begin();}
+bool initRuntimeInputs(){return runtimeSwitches.begin();}
 MachineInput readRuntimeInputs(uint64_t now){return runtimeSwitches.read(now);}
 bool publishTelemetry(const LiveTelemetry& v){return machineView.publish(v);}
 bool peekTelemetry(LiveTelemetry& v){return machineView.peek(v);}
@@ -65,7 +68,7 @@ bool peekTelemetry(LiveTelemetry& v){return machineView.peek(v);}
 extern "C" __attribute__((noinline)) unsigned gaggia_inputs_link_check(){
     using namespace gaggia::target;
     // This anchor is never called. No switch can authorize an output.
-    if(!initSensorMailboxes())return 0;
+    if(!initRuntimeMailboxes())return 0;
     SamplePublication msg{1,{0,0,false}}, received;
     if(!pressure.publish(msg)||!temperature.publish(msg)||!pressure.peek(received)||!temperature.peek(msg))return 0;
     SampleReceiver rx;const auto now=static_cast<uint64_t>(esp_timer_get_time());

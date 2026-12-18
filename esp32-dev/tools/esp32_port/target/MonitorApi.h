@@ -22,7 +22,8 @@ template<size_t Capacity> class SharedTrace {
         Guard(const Guard&)=delete;Guard& operator=(const Guard&)=delete;
     };
 public:
-    bool consume(uint64_t now,const LiveTelemetry& value){Guard g(flag_);if(!g.acquired)return false;trace_.consume(now,value);return true;}
+    bool consume(uint64_t now,const LiveTelemetry& value,const AdaptiveRuntimeReport* report=nullptr){Guard g(flag_);if(!g.acquired)return false;trace_.consume(now,value);adaptive_=report?*report:AdaptiveRuntimeReport{};return true;}
+    bool adaptiveReport(AdaptiveRuntimeReport& out){Guard g(flag_);if(!g.acquired)return false;out=adaptive_;return true;}
     bool summary(TraceSummary& out){Guard g(flag_);if(!g.acquired)return false;out=trace_.summary();return true;}
     TraceRead page(uint64_t id,uint64_t ordinal,TracePage& out){
         {
@@ -38,12 +39,13 @@ public:
         return TraceRead::Ok;
     }
 private:
-    std::atomic<uint32_t> flag_{0};ShotTrace<Capacity> trace_;
+    std::atomic<uint32_t> flag_{0};ShotTrace<Capacity> trace_;AdaptiveRuntimeReport adaptive_{};
 };
 struct MonitorSources {
     bool (*live)(LiveTelemetry&)=nullptr;
     bool (*summary)(TraceSummary&)=nullptr;
     TraceRead (*page)(uint64_t,uint64_t,TracePage&)=nullptr;
+    bool (*adaptive)(AdaptiveRuntimeReport&)=nullptr;
 };
 class MonitorApi {
 public:
@@ -63,7 +65,8 @@ public:
         out[0]=0;
         if(req.path=="/api/v1/telemetry"){
             LiveTelemetry v{};const bool have=sources_.live&&sources_.live(v);
-            return telemetryJson(now,have?&v:nullptr,out,cap)?ProfileApiReply{200,std::strlen(out)}:ProfileApiReply{507,0};
+            AdaptiveRuntimeReport observation{};const bool observed=have&&v.source.adaptive&&sources_.adaptive&&sources_.adaptive(observation);
+            return telemetryJson(now,have?&v:nullptr,out,cap,observed?&observation:nullptr)?ProfileApiReply{200,std::strlen(out)}:ProfileApiReply{507,0};
         }
         if(req.path=="/api/v1/shot"){
             TraceSummary s{};if(!sources_.summary||!sources_.summary(s))return {503,0};

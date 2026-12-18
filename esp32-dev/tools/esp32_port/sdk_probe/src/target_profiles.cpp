@@ -112,10 +112,10 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(cons
 // never calls this anchor. The external adapter must supply trusted TLS and
 // verified credential issuance, never a request-controlled boolean.
 #include "../../target/WebHeaders.h"
-namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummary(TraceSummary&);TraceRead readShotPage(uint64_t,uint64_t,TracePage&);}
+namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummary(TraceSummary&);TraceRead readShotPage(uint64_t,uint64_t,TracePage&);bool readAdaptiveRuntimeReport(AdaptiveRuntimeReport&);}
 namespace {
 gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
-gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage});
+gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage,gaggia::target::readAdaptiveRuntimeReport});
 // Screening envelope from WP26 fixture, not hardware safety limits.
 gaggia::target::CommunityPreviewApi communityApi({80000,100000,12000,8000,180000,200000,100000,30000,5000});
 gaggia::target::wizard::WizardUiApi calibrationApi;

@@ -211,6 +211,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_machine_link_check(){
 namespace gaggia::target {
 bool peekPressure(SamplePublication&);
 bool peekTemperature(SamplePublication&);
+bool initRuntimeMailboxes();
 bool initRuntimeInputs();
 MachineInput readRuntimeInputs(uint64_t);
 bool publishTelemetry(const LiveTelemetry&);
@@ -245,7 +246,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){
     using namespace gaggia::target;
     const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000,85,98},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow machine(cfg);RuntimeStep task;
-    if(!task.begin(clockUs(),5000))return 0;
+    if(!initRuntimeMailboxes()||!task.begin(clockUs(),5000))return 0;
     return unsigned(task.poll(machine,[](){return true;}));
 }
 

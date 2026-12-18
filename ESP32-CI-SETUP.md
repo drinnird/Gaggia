@@ -92,3 +92,6 @@ WP50 is cumulative over verified WP49 (57/57, 41 anchors). New required `adaptiv
 
 ### WP51 runtime provenance and pump decision efficiency
 WP51 is cumulative over verified WP50 (58/58, 41 anchors). New required `runtime_provenance_efficiency_regressions` covers exact WP50 pump-math differential checks, immutable shot provenance and paired shadow releases. Expect 59 stages and 41 retained compile-only anchors. See `esp32-dev/RUNTIME-PROVENANCE-WP51.md`. No deployment.
+
+### WP52 shadow runtime integration
+WP52 is cumulative over verified WP51 (59/59, 41 anchors). Required `runtime_integration_regressions` covers qualified advisory versus rejected adaptive runtime evidence, task health and corrected Nextion target state; existing machine and wizard gates additionally exercise phase provenance, canonical recipe recovery and prepared verification handoff. Expect 60 stages and 44 retained compile-only anchors. See `esp32-dev/RUNTIME-INTEGRATION-WP52.md` and `esp32-dev/WP53-AUDIT-GATE.md`. No deployment; WP53 hardware readiness remains conditional on audit evidence.

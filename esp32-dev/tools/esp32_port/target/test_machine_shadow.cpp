@@ -20,7 +20,7 @@ struct Rig {
         assert(pump.stats().fault==ShadowFault::None);
     }
     void run(uint64_t duration){auto end=now+duration;while(now<end)step();}
-    void until(MachineMode mode,uint64_t max=100000){auto end=now+max;while(view().mode!=mode&&now<end)step();assert(view().mode==mode);}
+    void until(MachineMode mode,uint64_t max=100000){auto end=now+max;while(view().mode!=mode&&now<end)step();if(view().mode!=mode)std::cerr<<"Expected mode "<<int(mode)<<" actual "<<int(view().mode)<<" fault "<<int(view().fault)<<" phase "<<machine.phase()<<" at "<<now<<"\n";assert(view().mode==mode);}
 };
 static void reliefIntegration(){
     for(unsigned rate:{50u,60u,100u,120u}){
@@ -60,7 +60,28 @@ static void adaptiveIntegration(){
     }
     std::cout<<"WP16 adaptive shadow integration: manual pressure reduction before ready and after exhaustion, silent advisory, persistent counters, held-switch high warning; 4/4 warmup deferral, ready relief, lease cap, brew preemption, high-pressure guard, bounded retry, hot inhibit, sensor fault shutdown passed\n";
 }
-int main(){reliefIntegration();adaptiveIntegration();uint64_t cycles=0;unsigned cold=0,shots=0,transitions=0,recoveries=0,storage=0,manual=0,interruptions=0;
+static void phaseProvenanceRecovery(){
+    unsigned oldBoundary=0,mixed=0,whole=0,retained=0,heldIntervals=0;
+    for(unsigned rate:{50u,60u,100u,120u}){
+        Rig r(rate);r.temperature=93;r.pressure=3;r.until(MachineMode::Idle);r.run(30000);
+        Program p{};p.count=3;p.phases[0].meta.pressureMode=true;p.phases[0].meta.preinfusionFinished=true;p.phases[0].start=2;p.phases[0].end=9;p.phases[0].curve=Curve::Linear;p.phases[0].transitionMs=500;p.phases[0].stop.timeMs=1000;
+        p.phases[1].end=2;p.phases[1].restriction=9;p.phases[1].stop.timeMs=1000;
+        p.phases[2].meta.pressureMode=true;p.phases[2].start=p.phases[2].end=p.phases[2].restriction=-1;p.phases[2].stop.timeMs=500;
+        p.adaptive={0,3,100,500,.8f,3.5f,.5f,1.f};assert(r.machine.load(p));r.brew=true;r.until(MachineMode::Brew);
+        uint64_t stamp=0;unsigned mask=0;bool boundary=false,first=false,second=false,heldInjected=false,heldSeen=false;
+        while(r.machine.phase()<2){
+            // Inject a single held-pressure release BEFORE the next flow
+            // calculation; the interval must remain tainted after recovery.
+            const auto phaseMs=r.machine.phaseElapsedMs();
+            if(!heldInjected&&r.machine.phase()==0&&phaseMs==505){r.invalid=r.transport=true;r.run(5000);r.invalid=r.transport=false;heldInjected=true;}else r.step();
+            const auto st=r.machine.flowStamp();if(st&&st!=stamp){stamp=st;const auto f=r.machine.flowPhase();if(heldInjected&&f.phase==0&&f.elapsedMs==550){assert(f.held);heldSeen=true;}if(r.machine.phase()==1&&f.phase==0){assert(f.elapsedMs==1000&&r.machine.previousPhaseElapsedMs()==1000&&f.wholePhase);boundary=true;}if(f.phase==1){if(!first){assert(!f.wholePhase);first=true;}else if(f.wholePhase)second=true;}}mask|=1u<<r.machine.phase();}
+        assert((mask&3)==3&&boundary&&first&&second&&heldInjected&&heldSeen);++oldBoundary;++mixed;++whole;++heldIntervals;
+        r.invalid=true;r.run(10000);assert(r.view().mode==MachineMode::Recover);r.invalid=false;r.brew=false;r.until(MachineMode::Idle);r.run(30000);assert(r.machine.adaptiveSelected()&&r.machine.selectedProgram().count==3&&r.machine.selectedProgram().phases[2].end==0);
+        r.brew=true;r.until(MachineMode::Brew);r.until(MachineMode::ShotComplete,3000000);assert(!r.demand().pump);++retained;
+    }
+    std::cout<<oldBoundary<<" exact transition samples; "<<mixed<<" mixed-phase exclusions; "<<whole<<" restored whole-phase intervals; "<<retained<<" canonical recipe recovery and repeat extraction checks; "<<heldIntervals<<" held-pressure intervals excluded even after transport recovery.\n";
+}
+int main(){phaseProvenanceRecovery();reliefIntegration();adaptiveIntegration();uint64_t cycles=0;unsigned cold=0,shots=0,transitions=0,recoveries=0,storage=0,manual=0,interruptions=0;
     for(unsigned rate:{50u,60u,100u,120u}){
         Rig r(rate);r.brew=true;r.run(400000);assert(r.view().mode==MachineMode::Startup&&r.view().notice==ReleaseNotice::Brew&&!r.demand().pump);
         r.brew=false;r.run(20000);r.run(3000000);assert(r.view().mode==MachineMode::Startup&&r.demand().pump==35&&r.demand().valve&&!r.demand().heat);

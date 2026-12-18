@@ -13,9 +13,14 @@ struct AdaptiveDecision {float target=0,pressureRestriction=0;bool learned=false
 class AdaptiveProfilePreview {
 public:
     bool begin(const Program& p,const PhaseLimits& l,uint64_t shot,uint32_t recipe,uint32_t calibration,uint64_t maxAgeUs){
-        reset();if(!shot||!recipe||!calibration||!maxAgeUs||!p.adaptive.enabled()||!LegacyProgram::validate(p,l))return false;
-        spec_=p.adaptive;shot_=shot;recipe_=recipe;calibration_=calibration;maxAge_=maxAgeUs;duration_=uint32_t(p.phases[spec_.learning].stop.timeMs);
-        const auto& fallback=p.phases[spec_.learning+1];fallback_=fallback.end;restriction_=fallback.restriction;learnPressure_=p.phases[spec_.learning].end;pressureLimit_=l.pressure;flowLimit_=l.flow;active_=true;return true;
+        if(!LegacyProgram::validate(p,l)){reset();return false;}
+        return beginPlan(AdaptiveRunPlan::fromSelected(p,l),shot,recipe,calibration,maxAgeUs);
+    }
+    // Service-side entry for the controller's immutable selected descriptor.
+    bool beginPlan(const AdaptiveRunPlan& p,uint64_t shot,uint32_t recipe,uint32_t calibration,uint64_t maxAgeUs){
+        reset();if(!shot||!recipe||!calibration||!maxAgeUs||!p.valid())return false;
+        spec_=p.spec;shot_=shot;recipe_=recipe;calibration_=calibration;maxAge_=maxAgeUs;duration_=p.durationMs;
+        fallback_=p.fallback;restriction_=p.restriction;learnPressure_=p.learningPressure;pressureLimit_=p.pressureLimit;flowLimit_=p.flowLimit;active_=true;return true;
     }
     // Samples only from the final stable window, never preinfusion/soak.
     // Retain at most the last 16 eligible, distinct samples. Invalid evidence
