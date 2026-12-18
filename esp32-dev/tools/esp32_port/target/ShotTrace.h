@@ -18,6 +18,7 @@ struct TraceSummary {
     uint64_t id=0,elapsedUs=0,discarded=0,missedSlots=0,lastObserved=0;
     size_t count=0;ShotEnd end=ShotEnd::None;bool manual=false,lateStart=false,finalEstimateAvailable=false;
     float finalWeight=0,finalWater=0;
+    uint32_t recipeId=0,recipeRevision=0;bool adaptive=false;
 };
 template<size_t Capacity> class ShotTrace {
     static_assert(Capacity>0,"nonempty history required");
@@ -29,7 +30,7 @@ public:
         if(s.shotId!=summary_.id){
             // Most recent shot only. If first seen after completion, retain
             // its summary without inventing any samples.
-            summary_={};summary_.id=s.shotId;summary_.manual=s.manual;summary_.lateStart=s.shotUs!=0||!s.shotRunning;
+            summary_={};summary_.id=s.shotId;summary_.manual=s.manual;summary_.recipeId=s.source.recipeId;summary_.recipeRevision=s.source.recipeRevision;summary_.adaptive=s.source.adaptive;summary_.lateStart=s.shotUs!=0||!s.shotRunning;
             summary_.end=ShotEnd::Running;head_=0;haveSlot_=false;
         }else if(s.shotUs<summary_.elapsedUs)return;
         seen_=true;lastCapture_=s.captured;summary_.elapsedUs=s.shotUs;summary_.lastObserved=s.captured;

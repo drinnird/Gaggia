@@ -199,6 +199,9 @@ public:
     ShotEstimate estimate()const{return brew_->estimate();}
     const control::Policy& telemetryPolicy()const{return s_.policy;}
     size_t phase()const{return brew_->phase();}
+    uint32_t phaseElapsedMs()const{return brew_->phaseElapsedMs();}
+    uint64_t flowStamp()const{return brew_->flowStamp();}
+    bool adaptiveSelected()const{return loaded_&&!manual_&&recipe_.adaptive.enabled();}
     bool manualSelected()const{return manual_;}
     // Controller owner only; UI never writes these values directly.
     float defaultBrewTemperature()const{return defaultBrewTemperature_;}

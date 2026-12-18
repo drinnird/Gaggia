@@ -58,6 +58,7 @@ public:
     void end(){if(state_==ProgramState::Running)state_=ProgramState::Finished;}
     ProgramState state()const{return state_;}
     size_t index()const{return index_;}
+    uint32_t elapsedMs()const{return state_==ProgramState::Running?uint32_t((last_-start_)/1000)-phaseStart_:0;}
     // One bounded loop; instant phases use the same snapshot/time, as legacy.
     ProgramState step(uint64_t now,ProgramSample s,BrewCommand& out){
         out={};if(state_!=ProgramState::Running)return state_;
@@ -130,6 +131,8 @@ public:
     template<class Pump> void abort(uint64_t now,Pump& backend){brew_.abort(now,backend);program_.end();}
     bool pressureHeld()const{return brew_.pressureHeld();}
     uint64_t maxPlanningUs()const{return brew_.maxPlanningUs();}
+    uint32_t phaseElapsedMs()const{return program_.elapsedMs();}
+    uint64_t flowStamp()const{return brew_.flowStamp();}
     SessionState state()const{return brew_.state();}size_t phase()const{return program_.index();}ShotEstimate estimate()const{return brew_.estimate();}control::Demand demand(uint64_t now)const{return brew_.demand(now);}
 private:BrewControl brew_;LegacyProgram program_;BrewCommand command_{};
 };

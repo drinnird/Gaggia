@@ -66,7 +66,7 @@ class ShotEstimator {
 public:
     ShotEstimator(uint64_t maxFlowInterval,uint64_t maxPressureInterval):account_(maxFlowInterval),maxPressure_(maxPressureInterval){}
     bool begin(CountSnapshot count,control::Sample pressure,const PumpRegulation& pump){
-        end();state_={};detector_.reset();pressureFilter_.reset(pressure.value);flowFilter_.reset();volumeFilter_.reset();
+        end();state_={};haveFlow_=false;detector_.reset();pressureFilter_.reset(pressure.value);flowFilter_.reset();volumeFilter_.reset();
         if(!maxPressure_||!pressure.valid||pressure.time>count.timeUs||count.timeUs-pressure.time>maxPressure_||!pump.perClick(pressure.value).valid||(count.edgeRate!=pump.mainsHz()&&count.edgeRate!=2*pump.mainsHz())||!account_.begin(count))return false;
         lastPressure_=pressure.time;lastRaw_=pressure.value;state_.pressure=pressure.value;state_.valid=active_=true;return true;
     }
@@ -97,14 +97,16 @@ public:
         }
         state_.water+=considered;state_.clicks+=f.clicks;state_.output=detector_.output();
         if(!std::isfinite(state_.weight)||!std::isfinite(state_.water)||!std::isfinite(state_.flowSpeed))return fail();
-        return true;
+        haveFlow_=true;return true;
     }
     void forceStart(){if(active_)detector_.forceStart();}
     void end(){active_=false;account_.end();state_.valid=false;}
     ShotEstimate estimate()const{return state_;}
+    // Beginning an estimator is not a measured flow interval.
+    uint64_t flowStamp()const{return active_&&haveFlow_?account_.lastTime():0;}
 private:
     bool fail(){end();return false;}
-    FlowAccounting account_;uint64_t maxPressure_,lastPressure_=0;bool active_=false;float lastRaw_=0;
+    FlowAccounting account_;uint64_t maxPressure_,lastPressure_=0;bool active_=false,haveFlow_=false;float lastRaw_=0;
     ShotFilter pressureFilter_{.6f,.1f},flowFilter_{.1f,.01f},volumeFilter_{.1f,.1f};
     OutputDetector detector_;ShotEstimate state_{};
 };

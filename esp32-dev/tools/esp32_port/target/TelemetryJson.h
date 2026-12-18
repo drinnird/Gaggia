@@ -10,6 +10,18 @@ inline void jsonNumber(char (&out)[24],bool valid,float value){
     if(valid&&std::isfinite(value)&&std::fabs(value)<=1000000){int n=std::snprintf(out,sizeof out,"%.3f",double(value));if(n>0&&size_t(n)<sizeof out)return;}std::strcpy(out,"null");
 }
 inline bool jsonDone(int n,char* out,size_t cap){if(n<0||size_t(n)>=cap){out[0]=0;return false;}return true;}
+// Extend only known recipe snapshots. Never claim a calibration revision or
+// learned flow while the runtime is still conventional-fallback-only.
+inline bool appendRecipeSource(int n,char* out,size_t cap,uint32_t id,uint32_t revision,bool adaptive){
+    if(!jsonDone(n,out,cap))return false;
+    if(!id&&!adaptive)return true;
+    if(n<1||out[n-1]!='}') {out[0]=0;return false;}
+    char identity[64]{};
+    const int identityLength=id&&revision?std::snprintf(identity,sizeof identity,",\"recipe_id\":%u,\"recipe_revision\":%u",unsigned(id),unsigned(revision)):std::snprintf(identity,sizeof identity,",\"recipe_id\":null,\"recipe_revision\":null");
+    if(identityLength<0||size_t(identityLength)>=sizeof identity){out[0]=0;return false;}
+    const auto k=std::snprintf(out+n-1,cap-size_t(n-1),"%s,\"calibration_revision\":null,\"adaptive_state\":\"%s\"}",identity,adaptive?"fallback_unqualified":"disabled");
+    return jsonDone(k,out+n-1,cap-size_t(n-1))?true:(out[0]=0,false);
+}
 inline bool telemetryJson(uint64_t now,const LiveTelemetry* s,char* out,size_t cap){
     if(!out||!cap)return false;
     if(!s||!displayFresh(now,*s))return jsonDone(std::snprintf(out,cap,"{\"schema\":1,\"fresh\":false}"),out,cap);
@@ -21,13 +33,21 @@ inline bool telemetryJson(uint64_t now,const LiveTelemetry* s,char* out,size_t c
     const auto& g=s->view.grant;
     jsonNumber(pump,s->committed&&(!g.allowed||(g.issued<=now&&now<g.expires&&g.demand.pump>=0&&g.demand.pump<=100)),g.allowed?g.demand.pump:0.f);
     int n=std::snprintf(out,cap,"{\"schema\":1,\"fresh\":true,\"age_us\":%llu,\"mode\":\"%s\",\"fault\":\"%s\",\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"shot_id\":\"%llu\",\"shot_elapsed_us\":%llu,\"shot_state\":\"%s\",\"pressure_held\":%s}",static_cast<unsigned long long>(now-s->captured),modeName(s->view.mode),faultName(s->view.fault),p,t,f,w,v,pump,static_cast<unsigned long long>(s->shotId),static_cast<unsigned long long>(s->shotUs),shotEndName(s->shotEnd),s->view.pressureHeld?"true":"false");
-    return jsonDone(n,out,cap);
+    if(!appendRecipeSource(n,out,cap,s->source.recipeId,s->source.recipeRevision,s->source.adaptive))return false;
+    if(s->shotRunning&&s->source.adaptive&&s->source.phaseKnown){
+        char stamp[24]{};
+        if(estimated&&s->source.flowStampUs&&s->source.flowStampUs<=s->captured){const int k=std::snprintf(stamp,sizeof stamp,"\"%llu\"",static_cast<unsigned long long>(s->source.flowStampUs));if(k<0||size_t(k)>=sizeof stamp){out[0]=0;return false;}}
+        else std::strcpy(stamp,"null");
+        const size_t len=std::strlen(out);const int k=std::snprintf(out+len-1,cap-len+1,",\"phase\":%u,\"phase_elapsed_ms\":%u,\"estimator_stamp_us\":%s}",unsigned(s->phase),unsigned(s->source.phaseElapsedMs),stamp);
+        if(!jsonDone(k,out+len-1,cap-len+1)){out[0]=0;return false;}
+    }
+    return true;
 }
 inline bool traceSummaryJson(uint64_t now,const TraceSummary& s,char* out,size_t cap){
     if(!out||!cap)return false;
     char w[24],v[24];jsonNumber(w,s.finalEstimateAvailable,s.finalWeight);jsonNumber(v,s.finalEstimateAvailable,s.finalWater);
     const bool live=s.end==ShotEnd::Running&&s.lastObserved<=now&&now-s.lastObserved<=500000;
     int n=std::snprintf(out,cap,"{\"schema\":1,\"shot_id\":\"%llu\",\"state\":\"%s\",\"live\":%s,\"elapsed_us\":%llu,\"count\":%u,\"first_ordinal\":\"%llu\",\"missed_slots\":%llu,\"late_start\":%s,\"manual\":%s,\"last_estimated_weight_g\":%s,\"last_estimated_water_ml\":%s}",static_cast<unsigned long long>(s.id),shotEndName(s.end),live?"true":"false",static_cast<unsigned long long>(s.elapsedUs),unsigned(s.count),static_cast<unsigned long long>(s.discarded),static_cast<unsigned long long>(s.missedSlots),s.lateStart?"true":"false",s.manual?"true":"false",w,v);
-    return jsonDone(n,out,cap);
+    return appendRecipeSource(n,out,cap,s.recipeId,s.recipeRevision,s.adaptive);
 }
 }

@@ -30,7 +30,7 @@ ProfileResult readProfileDetail(uint32_t generation,uint32_t id,uint32_t revisio
 ProfileResult submitRecipeSelection(uint32_t generation,uint32_t id,uint32_t revision,uint32_t& ticket){return selection.submit(bank,generation,id,revision,ticket);}
 ProfileResult submitManualSelection(float flow,float restriction,uint32_t& ticket){return selection.submitManual(flow,restriction,ticket);}
 bool takeSelectionReceipt(SelectionReceipt& receipt){return selection.take(receipt);}
-void consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);settingsMailbox.consume(machine,input);}
+RecipeIdentity consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);settingsMailbox.consume(machine,input);return selection.selected();}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_selection_link_check(uint32_t generation,uint32_t id,uint32_t revision,bool manual){
     uint32_t ticket=0;SelectionReceipt receipt{};CatalogPage page{};ProfileRecord detail{};

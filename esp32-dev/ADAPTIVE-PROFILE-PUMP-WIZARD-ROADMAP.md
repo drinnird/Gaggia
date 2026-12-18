@@ -53,3 +53,6 @@ WP49 adds B browser measurement/prediction review and offline matched-cadence ev
 
 ### WP50 update
 WP49 verified all 57 stages and 41 anchors. WP50 implements guided native v3 drafting, planned trajectory/fallback visualization, exact-shape reopen, and adaptive evidence-window hardening. No new control authority; local maintenance capture and qualification, observation producer, calibrated estimator and physical pressure-limiter/timing qualification remain prerequisites. Continue consolidated development with measured efficiency trade-offs.
+
+### WP51 update
+WP50 verified all 58 stages and 41 anchors. WP51 connects immutable selected recipe identity, actual phase elapsed time and successful flow-accounting timestamps to post-commit shadow telemetry and shot summaries, with explicit unqualified conventional fallback in the web view. Reuses the exact pump polynomial once per decision with two million differential comparisons. See `RUNTIME-PROVENANCE-WP51.md`. No learned authority, no assumed sample confidence and no physical calibration actuation. Maintain the existing B/C/D qualification gates. Full target verification pending.

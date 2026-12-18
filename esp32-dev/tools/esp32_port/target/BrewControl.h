@@ -65,6 +65,7 @@ public:
     uint64_t maxPlanningUs()const{return policy_.maxControlGap;}
     SessionState state()const{return session_.state();}
     ShotEstimate estimate()const{return estimate_.estimate();}
+    uint64_t flowStamp()const{return estimate_.flowStamp();}
     control::Grant grant()const{return session_.grant();}
     control::Demand demand(uint64_t now)const{return session_.demandAt(now);}
 private:

@@ -89,3 +89,6 @@ WP49 is cumulative over WP48. New required `calibration_adaptive_regressions` (C
 
 ### WP50 guided adaptive profile diagnostics
 WP50 is cumulative over verified WP49 (57/57, 41 anchors). New required `adaptive_guide_regressions` runs Node draft generation and the actual C++ native decoder/observer under sanitizers. Expect 58 stages and 41 anchors. No new physical actuation. Real Chromium DOM regression remains optional locally and uses a synthetic API. See `esp32-dev/ADAPTIVE-GUIDE-WP50.md`.
+
+### WP51 runtime provenance and pump decision efficiency
+WP51 is cumulative over verified WP50 (58/58, 41 anchors). New required `runtime_provenance_efficiency_regressions` covers exact WP50 pump-math differential checks, immutable shot provenance and paired shadow releases. Expect 59 stages and 41 retained compile-only anchors. See `esp32-dev/RUNTIME-PROVENANCE-WP51.md`. No deployment.

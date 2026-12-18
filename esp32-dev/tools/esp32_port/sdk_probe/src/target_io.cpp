@@ -157,7 +157,7 @@ TraceRead readShotPage(uint64_t id,uint64_t ordinal,TracePage& out){return lates
 // Compile-only data-export anchor, never invoked by the probe.
 extern "C" __attribute__((noinline)) unsigned gaggia_trace_link_check(){
     using namespace gaggia::target;
-    char row[512]{};TraceSummary s{};const bool summary=readShotSummary(s);TracePage page{};LiveTelemetry live{};
+    char row[768]{};TraceSummary s{};const bool summary=readShotSummary(s);TracePage page{};LiveTelemetry live{};
     const bool have=peekTelemetry(live);const auto now=static_cast<uint64_t>(esp_timer_get_time());
     const bool point=summary&&readShotPage(s.id,s.discarded,page)==TraceRead::Ok&&page.count;
     return unsigned(s.count)+unsigned(point&&traceCsv(page.points[0],row,sizeof row))+unsigned(summary&&traceSummaryJson(now,s,row,sizeof row))+unsigned(telemetryJson(now,have?&live:nullptr,row,sizeof row));

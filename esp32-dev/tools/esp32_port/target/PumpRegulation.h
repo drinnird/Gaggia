@@ -25,19 +25,40 @@ public:
         return {scaled,true};
     }
     control::Decoded cpsFor(float flow,float pressure) const {
-        auto f=perClick(pressure);
+        return cpsWithPerClick(flow,perClick(pressure));
+    }
+    PumpDemand pressure(float target,float restriction,float p,float measuredFlow,float change) const {
+        if(!std::isfinite(target)||target<0||target>c_.maxPressure||!std::isfinite(restriction)||(restriction<0&&restriction!=-1)||
+           !std::isfinite(change)||!std::isfinite(measuredFlow)||measuredFlow<0)return {};
+        const auto per=perClick(p);
+        if(!per.valid)return {};
+        return pressureWithPerClick(target,restriction,p,measuredFlow,change,per);
+    }
+    PumpDemand flow(float target,float restriction,float p,float measuredFlow,float change) const {
+        if(!std::isfinite(target)||target<0||!std::isfinite(restriction)||(restriction<0&&restriction!=-1)||restriction>c_.maxPressure||
+          !std::isfinite(measuredFlow)||measuredFlow<0||!std::isfinite(change))return {};
+        const auto per=perClick(p);
+        if(!per.valid)return {};
+        // Legacy restriction takes precedence, including a zero flow target.
+        if(restriction>0&&p>restriction*0.5f)return pressureWithPerClick(restriction,target,p,measuredFlow,change,per);
+        if(target==0)return {0,true};
+        const auto v=cpsWithPerClick(target,per);
+        return v.valid?quantize(v.value/static_cast<float>(c_.mainsHz)):PumpDemand{};
+    }
+    unsigned mainsHz()const{return c_.mainsHz;}
+private:
+    // Reuse only the exact validated polynomial value for this decision.
+    // No persistent cache, changed float operation order or approximations.
+    control::Decoded cpsWithPerClick(float flow,control::Decoded f)const{
         if(!f.valid||!std::isfinite(flow)||flow<0)return {};
-        // Saturate before division to avoid overflow at very low positive f.
         const float capacity=f.value*static_cast<float>(c_.mainsHz);
         if(!std::isfinite(capacity)||capacity<=0)return {};
         if(flow>=capacity)return {static_cast<float>(c_.mainsHz),true};
         return {flow/f.value,true};
     }
-    PumpDemand pressure(float target,float restriction,float p,float measuredFlow,float change) const {
-        if(!std::isfinite(target)||target<0||target>c_.maxPressure||!std::isfinite(restriction)||(restriction<0&&restriction!=-1)||
-           !std::isfinite(change)||!std::isfinite(measuredFlow)||measuredFlow<0||!perClick(p).valid)return {};
+    PumpDemand pressureWithPerClick(float target,float restriction,float p,float measuredFlow,float change,control::Decoded per)const{
         if(target==0)return {0,true};
-        const auto maintain=cpsFor(measuredFlow,p),limit=cpsFor(std::fmax(0.f,restriction),p);
+        const auto maintain=cpsWithPerClick(measuredFlow,per),limit=cpsWithPerClick(std::fmax(0.f,restriction),per);
         if(!maintain.valid||!limit.valid)return {};
         const float cap=restriction<=0?1.f:limit.value/static_cast<float>(c_.mainsHz);
         const float hold=maintain.value/static_cast<float>(c_.mainsHz);
@@ -48,17 +69,6 @@ public:
         else if(change<0)pct=std::fmin(cap,hold*0.2f);
         return quantize(pct);
     }
-    PumpDemand flow(float target,float restriction,float p,float measuredFlow,float change) const {
-        if(!std::isfinite(target)||target<0||!std::isfinite(restriction)||(restriction<0&&restriction!=-1)||restriction>c_.maxPressure||
-          !std::isfinite(measuredFlow)||measuredFlow<0||!std::isfinite(change)||!perClick(p).valid)return {};
-        // Legacy restriction takes precedence, including a zero flow target.
-        if(restriction>0&&p>restriction*0.5f)return pressure(restriction,target,p,measuredFlow,change);
-        if(target==0)return {0,true};
-        const auto v=cpsFor(target,p);
-        return v.valid?quantize(v.value/static_cast<float>(c_.mainsHz)):PumpDemand{};
-    }
-    unsigned mainsHz()const{return c_.mainsHz;}
-private:
     static PumpDemand quantize(float pct){
         if(!std::isfinite(pct)||pct<0||pct>1)return {};
         return {static_cast<unsigned>(pct*100.f),true};
@@ -74,6 +84,7 @@ public:
     explicit FlowAccounting(uint64_t maxIntervalUs):max_(maxIntervalUs){}
     bool begin(CountSnapshot s){active_=s.valid&&max_!=0&&physicalHz(s.edgeRate)!=0;prior_=s;return active_;}
     void end(){active_=false;}
+    uint64_t lastTime()const{return active_?prior_.timeUs:0;}
     FlowInterval update(CountSnapshot s,float pressure,const PumpRegulation& pump){
         if(!active_||!s.valid||s.edgeRate!=prior_.edgeRate||physicalHz(s.edgeRate)!=pump.mainsHz()||s.timeUs<=prior_.timeUs||s.total<prior_.total){end();return {};}
         const auto elapsed=s.timeUs-prior_.timeUs, clicks=s.total-prior_.total;
