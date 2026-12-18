@@ -86,3 +86,6 @@ WP48 adds the mandatory `wizard_capture_regressions` stage and `gaggia_wizard_ca
 
 ### WP49 consolidated diagnostics
 WP49 is cumulative over WP48. New required `calibration_adaptive_regressions` (C++ sanitizer and Node) and three inert link anchors. Expect 57 stages and 41 retained target entries. `esp32-dev/CALIBRATION-ADAPTIVE-WP49.md` defines current preview-only scope and storage restrictions. No physical actuation or production flash authorization.
+
+### WP50 guided adaptive profile diagnostics
+WP50 is cumulative over verified WP49 (57/57, 41 anchors). New required `adaptive_guide_regressions` runs Node draft generation and the actual C++ native decoder/observer under sanitizers. Expect 58 stages and 41 anchors. No new physical actuation. Real Chromium DOM regression remains optional locally and uses a synthetic API. See `esp32-dev/ADAPTIVE-GUIDE-WP50.md`.

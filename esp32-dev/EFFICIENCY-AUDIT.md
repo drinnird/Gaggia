@@ -43,3 +43,6 @@ WP47 verified static RAM 100484 B, app flash 1198125 B and binary headroom 63030
 
 ## WP49
 Eliminate full temporary record copies in validated profile create/replace and remove the unused private validation helper. Intermediate v3 baseline host GCC `-O2 -fstack-usage`: create 1424 B, replace 1408 B (+8 B wrapper); optimized inlined wrappers each 176 B. These are individual frames, not total stack or target measurements. Adaptive metadata adds 24 B per host Program, GPL3 maximum image adds 200 B, and the dashboard grows; no net resource saving is claimed. Prior CRC, journal and response-budget gates retained. See `CALIBRATION-ADAPTIVE-WP49.md`.
+
+### WP50
+WP49 target static RAM 100,956 B, application flash 1,227,341 B. Adaptive observer removes redundant synthetic timestamp bookkeeping and uses byte-sized ring counters (host 208 -> 200 B); no added controller work. Guided profile creation shares the existing native draft/parser and paced request queue, but increases the generated dashboard asset 55,484 -> 62,604 B. No net size reduction claimed; SDK/target measurements pending. No confirmed additional orphan removed.

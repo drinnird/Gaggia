@@ -24,7 +24,9 @@ public:
         if(!active_||captured_)return false;
         if(s.shot!=shot_||s.recipeRevision!=recipe_||s.calibrationRevision!=calibration_||s.nowUs<lastNow_){reset();return false;}
         lastNow_=s.nowUs;
-        if(s.phase==spec_.learning&&s.phaseMs<lastPhaseMs_){clear();return false;}
+        if(s.phase>=Program::Capacity||s.phase<lastPhase_){reset();return false;}
+        lastPhase_=static_cast<uint8_t>(s.phase);
+        if(s.phase==spec_.learning&&s.phaseMs<lastPhaseMs_){reset();return false;}
         if(s.phase==spec_.learning)lastPhaseMs_=s.phaseMs;
         if(s.phase!=spec_.learning||s.phaseMs<duration_-spec_.windowMs||s.phaseMs>duration_){if(s.phase>spec_.learning)clear();return false;}
         if(!s.fresh||!s.outputEstablished||!s.calibratedDomain||!s.bypassExcluded||s.stampUs>s.nowUs||s.nowUs-s.stampUs>maxAge_||!std::isfinite(s.pressure)||s.pressure<learnPressure_*.9f||s.pressure>pressureLimit_||!std::isfinite(s.estimatedInflow)||s.estimatedInflow<=0||s.estimatedInflow>flowLimit_){clear();return false;}
@@ -32,17 +34,22 @@ public:
         seenStamp_=s.stampUs;
         if(count_&&s.stampUs-lastStamp_<uint64_t(spec_.spacingMs)*1000)return false;
         if(count_&&s.stampUs-lastStamp_>uint64_t(spec_.spacingMs)*2000)clear();
-        if(!count_)firstStamp_=s.stampUs;
-        samples_[next_]=s.estimatedInflow;next_=(next_+1)%samples_.size();if(count_<samples_.size())++count_;else firstStamp_=s.stampUs-uint64_t(spec_.spacingMs)*(samples_.size()-1)*1000;
+        samples_[next_]=s.estimatedInflow;next_=(next_+1)%samples_.size();if(count_<samples_.size())++count_;
         lastStamp_=s.stampUs;return true;
     }
     // One shot-local capture, only on the direct next phase at the timed
     // boundary. Early stops and skipped phases use the conventional fallback.
     AdaptiveDecision capture(uint64_t shot,uint32_t recipe,uint32_t calibration,size_t phase,uint32_t learningElapsedMs,uint64_t now){
         if(!active_||shot!=shot_||recipe!=recipe_||calibration!=calibration_||now<lastNow_){reset();return {};}
-        if(captured_)return decision_;
-        captured_=true;decision_={fallback_,restriction_,false};
-        if(phase!=size_t(spec_.learning)+1||learningElapsedMs<duration_||uint64_t(learningElapsedMs-duration_)*1000>maxAge_||count_<spec_.minSamples||now<lastStamp_||now-lastStamp_>maxAge_||lastStamp_-firstStamp_<uint64_t(spec_.spacingMs)*(spec_.minSamples-1)*1000)return decision_;
+        lastNow_=now;
+        // A frozen decision is scoped to its transition; no learned target
+        // may be reused as the result for another phase or replayed boundary.
+        if(captured_)return phase==size_t(spec_.learning)+1&&learningElapsedMs==capturedElapsed_?decision_:AdaptiveDecision{fallback_,restriction_,false};
+        capturedElapsed_=learningElapsedMs;captured_=true;decision_={fallback_,restriction_,false};
+        if(phase!=size_t(spec_.learning)+1||learningElapsedMs<duration_||uint64_t(learningElapsedMs-duration_)*1000>maxAge_||count_<spec_.minSamples||learningElapsedMs<lastPhaseMs_||uint64_t(learningElapsedMs-lastPhaseMs_)*1000>maxAge_||now<lastStamp_||now-lastStamp_>maxAge_)return decision_;
+        // Adjacent accepted timestamps are spaced by at least spacingMs;
+        // count >= minSamples proves the minimum span, including a full ring.
+        // No fabricated oldest timestamp or extra timestamp buffer needed.
         // Insertion sort <=16 floats, exactly once at capture (shadow/service).
         for(size_t i=1;i<count_;++i){float x=samples_[i];size_t j=i;while(j&&samples_[j-1]>x){samples_[j]=samples_[j-1];--j;}samples_[j]=x;}
         const float mid=count_%2?samples_[count_/2]:(samples_[count_/2-1]+samples_[count_/2])*.5f;
@@ -60,8 +67,8 @@ public:
     }
     void reset(){*this=AdaptiveProfilePreview{};}
 private:
-    void clear(){count_=next_=0;firstStamp_=lastStamp_=0;}
-    AdaptiveSpec spec_{};std::array<float,16> samples_{};size_t count_=0,next_=0;uint64_t shot_=0,maxAge_=0,lastNow_=0,lastStamp_=0,firstStamp_=0,seenStamp_=0;
-    uint32_t recipe_=0,calibration_=0,duration_=0,lastPhaseMs_=0;float fallback_=0,restriction_=0,learnPressure_=0,pressureLimit_=0,flowLimit_=0;bool active_=false,captured_=false;AdaptiveDecision decision_{};
+    void clear(){count_=next_=0;lastStamp_=0;}
+    AdaptiveSpec spec_{};std::array<float,16> samples_{};uint8_t count_=0,next_=0;uint64_t shot_=0,maxAge_=0,lastNow_=0,lastStamp_=0,seenStamp_=0;
+    uint32_t recipe_=0,calibration_=0,duration_=0,lastPhaseMs_=0,capturedElapsed_=0;uint8_t lastPhase_=0;float fallback_=0,restriction_=0,learnPressure_=0,pressureLimit_=0,flowLimit_=0;bool active_=false,captured_=false;AdaptiveDecision decision_{};
 };
 }

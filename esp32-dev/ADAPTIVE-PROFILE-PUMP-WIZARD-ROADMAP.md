@@ -50,3 +50,6 @@ WP47 target verified 55/55, 289 development hashes and 37 anchors, 100484 B stat
 
 ## WP49 consolidated checkpoint
 WP49 adds B browser measurement/prediction review and offline matched-cadence evaluation, C pump observation-model review/revision/rollback and journal, and D native v3 adaptive policy/editor/storage plus bounded observation-only learner. See `CALIBRATION-ADAPTIVE-WP49.md`. Remain gated: actual local physical capture and authorization, Nextion screens, pattern execution and frozen verification, sensor/weight correction application and persistence, observation integration in real brewing, pressure limiter and learned control authority, target storage and hardware timing. No production enablement. Prior baseline and regression gates retained. Continue consolidating integration and efficiency improvements.
+
+### WP50 update
+WP49 verified all 57 stages and 41 anchors. WP50 implements guided native v3 drafting, planned trajectory/fallback visualization, exact-shape reopen, and adaptive evidence-window hardening. No new control authority; local maintenance capture and qualification, observation producer, calibrated estimator and physical pressure-limiter/timing qualification remain prerequisites. Continue consolidated development with measured efficiency trade-offs.
