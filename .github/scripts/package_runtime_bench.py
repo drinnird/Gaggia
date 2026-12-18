@@ -209,6 +209,8 @@ def package(root, inspector, envdump, core, report, out, commit, run, attempt):
         z.writestr('README.txt', readme)
     with zipfile.ZipFile(zip_path) as z:
         require(z.testzip() is None, 'ZIP integrity failed')
+        expected_names = {'bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin', 'manifest.json', 'composition-evidence.json', 'README.txt'}
+        require(len(z.namelist()) == 7 and set(z.namelist()) == expected_names, 'ZIP must contain exactly seven flat root files')
         for part in parts:
             require(digest(z.read(part['path'])) == part['sha256'], 'ZIP hash mismatch')
     (out / (zip_path.name + '.sha256')).write_text(digest(zip_path.read_bytes()) + '  ' + zip_path.name + '\n')

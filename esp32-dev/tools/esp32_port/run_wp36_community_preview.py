@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+import json,pathlib,subprocess,tempfile
+HERE=pathlib.Path(__file__).resolve().parent
+subprocess.run(['node',str(HERE/'web/test_community_preview.js')],check=True,timeout=30)
+with tempfile.TemporaryDirectory(prefix='gaggia-wp36-') as tmp:
+    exe=pathlib.Path(tmp)/'community-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-Wformat','-Wformat-security','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_community_preview_api.cpp'),'-o',str(exe)],check=True)
+    output=subprocess.run([str(exe)],check=True,timeout=60,text=True,stdout=subprocess.PIPE).stdout
+    docs=[json.loads(line) for line in output.splitlines() if line.startswith('{')];assert len(docs)==4
+    a,b,c,d=docs;assert all(x['schema']==1 and x['executable'] is False for x in docs)
+    assert a['screening']=='within_preview_envelope' and a['temperature_token']=='9.3e1' and a['phases'][0]['start_token']=='0' and a['phases'][0]['end_token']=='9.000'
+    assert b['screening']=='unsupported' and b['active_phases']==1 and b['phases'][0]['gaps']&(1<<8) and b['phases'][1]['type']=='MANUAL'
+    assert c['screening']=='outside_preview_envelope' and d['phase_count']==32 and len(d['phases'])==32
+    print('\n'.join(line for line in output.splitlines() if not line.startswith('{')))
+    print('Four independently decoded compatibility reports verified against exact source tokens and feature flags.')

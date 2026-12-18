@@ -1,0 +1,17 @@
+test_actuator_conflict (__main__.RevBTests.test_actuator_conflict) ... ok
+test_bypass_clock_jumper (__main__.RevBTests.test_bypass_clock_jumper) ... ok
+test_bypass_data_jumper (__main__.RevBTests.test_bypass_data_jumper) ... ok
+test_clock_wrong_gpio (__main__.RevBTests.test_clock_wrong_gpio) ... ok
+test_duplicate_pad (__main__.RevBTests.test_duplicate_pad) ... ok
+test_header (__main__.RevBTests.test_header) ... ok
+test_map (__main__.RevBTests.test_map) ... ok
+test_missing_pad (__main__.RevBTests.test_missing_pad) ... ok
+test_regulators_tied (__main__.RevBTests.test_regulators_tied) ... ok
+test_swapped_data (__main__.RevBTests.test_swapped_data) ... ok
+test_wrong_expansion_power (__main__.RevBTests.test_wrong_expansion_power) ... ok
+test_wrong_jumper_coordinate (__main__.RevBTests.test_wrong_jumper_coordinate) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.026s
+
+OK

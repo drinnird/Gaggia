@@ -114,6 +114,8 @@ def main():
         (root/'src/main.cpp').write_text('tampered')
         rejects(lambda:p.check_source(root,a.inspector))
     print('PASS: synthetic packaging, exact offsets, SHA-256, source lock, 16 original rejection checks and six isolated staging rejection checks. No SDK compile or physical testing.')
+    from test_verify_runtime_release import main as gate_tests
+    gate_tests()
 
 if __name__ == '__main__':
     main()

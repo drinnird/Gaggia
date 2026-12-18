@@ -1,0 +1,186 @@
+--- a/lib/Common/profiling_phases.h
++++ b/lib/Common/profiling_phases.h
+@@ -95,14 +95,15 @@
+ 
+ class CurrentPhase {
+ private:
+-  int index;
+-  const Phase* phase;
+-  const ShotSnapshot* shotSnapshotAtStart;
+-  unsigned long timeInPhase;
++  int index = -1;
++  Phase phase{PHASE_TYPE::PHASE_TYPE_FLOW, Transition(0.f), -1.f, {}};
++  ShotSnapshot shotSnapshotAtStart{};
++  uint32_t timeInPhase = 0;
+ 
+ public:
+   CurrentPhase(int index, const Phase& phase, uint32_t timeInPhase, const ShotSnapshot& shotSnapshotAtStart);
+-  CurrentPhase(const CurrentPhase& currentPhase);
++  CurrentPhase() = default;
++  bool isValid() const { return index >= 0; }
+ 
+   Phase getPhase();
+   PHASE_TYPE getType();
+@@ -110,7 +111,7 @@
+   long getTimeInPhase();
+   float getTarget();
+   float getRestriction();
+-  void update(int index, Phase& phase, uint32_t timeInPhase);
++  void update(int index, const Phase& phase, uint32_t timeInPhase, const ShotSnapshot& snapshot);
+ };
+ 
+ class PhaseProfiler {
+@@ -118,7 +119,8 @@
+   Profile& profile;
+   size_t currentPhaseIdx = 0; // The index at which the profiler currently is.
+   ShotSnapshot phaseChangedSnapshot = ShotSnapshot{0, 0, 0, 0, 0, 0}; // State when the profiler move to this currentPhaseIdx
+-  CurrentPhase currentPhase = CurrentPhase(0, profile.phases[0], 0, phaseChangedSnapshot);
++  CurrentPhase currentPhase;
++  bool finished = false;
+ 
+ public:
+   PhaseProfiler(Profile& profile);
+--- a/lib/Common/profiling_phases.cpp
++++ b/lib/Common/profiling_phases.cpp
+@@ -91,65 +91,75 @@
+ //----------------------------------------------------------------------//
+ //--------------------------- CurrentPhase -----------------------------//
+ //----------------------------------------------------------------------//
+-CurrentPhase::CurrentPhase(int index, const Phase& phase, uint32_t timeInPhase, const ShotSnapshot& shotSnapshotAtStart) : index(index), phase{ &phase }, timeInPhase(timeInPhase), shotSnapshotAtStart{ &shotSnapshotAtStart } {}
+-CurrentPhase::CurrentPhase(const CurrentPhase& currentPhase) : index(currentPhase.index), phase{ currentPhase.phase }, timeInPhase(currentPhase.timeInPhase), shotSnapshotAtStart{ currentPhase.shotSnapshotAtStart } {}
++CurrentPhase::CurrentPhase(int index, const Phase& phase, uint32_t timeInPhase, const ShotSnapshot& shotSnapshotAtStart)
++  : index(index), phase(phase), shotSnapshotAtStart(shotSnapshotAtStart), timeInPhase(timeInPhase) {}
+ 
+-Phase CurrentPhase::getPhase() { return *phase; }
++Phase CurrentPhase::getPhase() { return phase; }
+ 
+-PHASE_TYPE CurrentPhase::getType() { return phase->type; }
++PHASE_TYPE CurrentPhase::getType() { return phase.type; }
+ 
+ int CurrentPhase::getIndex() { return index; }
+ 
+ long CurrentPhase::getTimeInPhase() { return timeInPhase; }
+ 
+-float CurrentPhase::getTarget() { return phase->getTarget(timeInPhase, *shotSnapshotAtStart); }
++float CurrentPhase::getTarget() { return phase.getTarget(timeInPhase, shotSnapshotAtStart); }
+ 
+-float CurrentPhase::getRestriction() { return phase->getRestriction(); }
++float CurrentPhase::getRestriction() { return phase.getRestriction(); }
+ 
+-void CurrentPhase::update(int index, Phase& phase, uint32_t timeInPhase) {
+-  CurrentPhase::index = index;
+-  CurrentPhase::phase = &phase;
+-  CurrentPhase::timeInPhase = timeInPhase;
++void CurrentPhase::update(int index, const Phase& phase, uint32_t timeInPhase, const ShotSnapshot& snapshot) {
++  this->index = index;
++  this->phase = phase;
++  this->timeInPhase = timeInPhase;
++  this->shotSnapshotAtStart = snapshot;
+ }
+ 
+ //----------------------------------------------------------------------//
+ //-------------------------- PhaseProfiler -----------------------------//
+ //----------------------------------------------------------------------//
+ 
+-PhaseProfiler::PhaseProfiler(Profile& profile) : profile(profile) {}
++PhaseProfiler::PhaseProfiler(Profile& profile) : profile(profile) { reset(); }
+ 
+ void PhaseProfiler::updatePhase(uint32_t timeInShot, SensorState& state) {
+-  size_t phaseIdx = currentPhaseIdx;
+-  uint32_t timeInPhase = timeInShot - phaseChangedSnapshot.timeInShot;
+-
+-  if (phaseIdx >= profile.phaseCount() || profile.globalStopConditions.isReached(state, timeInShot)) {
+-    currentPhaseIdx = profile.phaseCount();
+-    currentPhase.update(currentPhaseIdx - 1, profile.phases[phaseIdx], timeInPhase);
+-    return;
+-  }
+-
+-  if (!profile.phases[phaseIdx].isStopConditionReached(state, timeInShot, phaseChangedSnapshot)) {
+-    currentPhase.update(phaseIdx, profile.phases[phaseIdx], timeInPhase);
+-    return;
++  if (finished) return;
++  // The profile is owned by the calling control thread. Never retain pointers
++  // into its vector. Each loop advances or returns; no recursive stack growth.
++  while (currentPhaseIdx < profile.phaseCount()) {
++    uint32_t timeInPhase = timeInShot - phaseChangedSnapshot.timeInShot;
++    currentPhase.update(currentPhaseIdx, profile.phases[currentPhaseIdx], timeInPhase, phaseChangedSnapshot);
++    if (profile.globalStopConditions.isReached(state, timeInShot)) {
++      finished = true;
++      return;
++    }
++    if (!profile.phases[currentPhaseIdx].isStopConditionReached(state, timeInShot, phaseChangedSnapshot)) return;
++
++    phaseChangedSnapshot = buildShotSnapshot(timeInShot, state, currentPhase);
++    ++currentPhaseIdx;
++    if (currentPhaseIdx == profile.phaseCount()) {
++      // Keep the actual last phase for final telemetry. Legacy tests specify
++      // a zero elapsed phase time on natural completion. No further actuation.
++      const Phase last = currentPhase.getPhase();
++      currentPhase.update(currentPhase.getIndex(), last, 0, phaseChangedSnapshot);
++      finished = true;
++      return;
++    }
+   }
+-
+-  currentPhase.update(phaseIdx, profile.phases[phaseIdx], timeInPhase);
+-  phaseChangedSnapshot = buildShotSnapshot(timeInShot, state, currentPhase);
+-  currentPhaseIdx += 1;
+-  updatePhase(timeInShot, state);
++  // Empty or shortened profile. Do not resume just because it is later filled.
++  currentPhase = CurrentPhase{};
++  finished = true;
+ }
+ 
+-// Gets the profiling phase we should be in based on the timeInShot and the Sensors state
+ CurrentPhase& PhaseProfiler::getCurrentPhase() {
+   return currentPhase;
+ }
+ 
+ bool PhaseProfiler::isFinished() {
+-  return currentPhaseIdx >= profile.phaseCount();
++  return finished || currentPhaseIdx >= profile.phaseCount();
+ }
+ 
+ void PhaseProfiler::reset() {
+   currentPhaseIdx = 0;
+   phaseChangedSnapshot = ShotSnapshot{};
+-  currentPhase.update(0, profile.phases[0], 0);
++  finished = false;
++  currentPhase = CurrentPhase{};
++  if (!profile.phases.empty()) currentPhase.update(0, profile.phases[0], 0, phaseChangedSnapshot);
+ }
+--- a/src/gaggiuino.ino
++++ b/src/gaggiuino.ino
+@@ -645,7 +645,7 @@
+   uint16_t rampTime = ACTIVE_PROFILE(runningCfg).preinfusionRamp;
+   TransitionCurve rampCurve = (TransitionCurve)ACTIVE_PROFILE(runningCfg).preinfusionRampSlope;
+ 
+-  if (rampPhaseIndex <= 0 || rampTime <= 0 || rampCurve == TransitionCurve::INSTANT) { // No ramp needed
++  if (rampPhaseIndex == 0 || rampPhaseIndex >= profile.phaseCount() || rampTime <= 0 || rampCurve == TransitionCurve::INSTANT) { // No ramp needed
+     return;
+   }
+ 
+@@ -694,13 +694,19 @@
+     uint32_t timeInShot = millis() - brewingTimer;
+     phaseProfiler.updatePhase(timeInShot, currentState);
+     CurrentPhase& currentPhase = phaseProfiler.getCurrentPhase();
+-    ShotSnapshot shotSnapshot = buildShotSnapshot(timeInShot, currentState, currentPhase);
+-    espCommsSendShotData(shotSnapshot, 100);
+-
+-    if (phaseProfiler.isFinished()) {
++    // Stop before any potentially blocking telemetry. A finished phase is
++    // display-only; an empty profile has no valid phase snapshot.
++    if (phaseProfiler.isFinished() || !currentPhase.isValid()) {
+       setPumpOff();
+       closeValve();
+       brewActive = false;
++    }
++    if (currentPhase.isValid()) {
++      ShotSnapshot shotSnapshot = buildShotSnapshot(timeInShot, currentState, currentPhase);
++      espCommsSendShotData(shotSnapshot, 100);
++    }
++    if (!brewActive) {
++      // Output already cancelled above.
+     } else if (currentPhase.getType() == PHASE_TYPE::PHASE_TYPE_PRESSURE) {
+       float newBarValue = currentPhase.getTarget();
+       float flowRestriction =  currentPhase.getRestriction();
