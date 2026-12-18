@@ -16,4 +16,54 @@ Reject(()=>FirmwarePackage.Load(Manifest(j=>j["machine_firmware"]=true)),"machin
 var command=FlashTool.WriteArgs("COM12",115200,pkg,@"C:\Some Folder\images");Assert(command.Contains("0x1000")&&command.Contains("0x8000")&&command.Contains("0xe000")&&command.Contains("0x10000")&&!command.Contains("erase_flash")&&!command.Contains("--force"),"exact write addresses without erase or force");Assert(command.Contains(Path.Combine(@"C:\Some Folder\images","firmware.bin")),"space-safe argument");Reject(()=>FlashTool.WriteArgs("COM1 & evil",115200,pkg,"x"),"port injection");
 string dev="Chip is ESP32-D0WD-V3 (revision v3.1)\r\nMAC: aa:bb:cc:dd:ee:ff\r\nDetected flash size: 4MB\r\n";Assert(FlashTool.CheckDevice(dev)=="aa:bb:cc:dd:ee:ff","device detection");Reject(()=>FlashTool.CheckDevice(dev.Replace("4MB","8MB")),"physical size mismatch");Reject(()=>FlashTool.CheckDevice(dev.Replace("ESP32-D0WD-V3","ESP32-S3")),"physical chip mismatch");
 string write=dev+string.Concat(Enumerable.Repeat("Hash of data verified.\r\n",4));FlashTool.CheckWrite(write,"aa:bb:cc:dd:ee:ff");Assert(true,"four verification responses");Reject(()=>FlashTool.CheckWrite(dev,"aa:bb:cc:dd:ee:ff"),"missing verification");Reject(()=>FlashTool.CheckWrite(write,"aa:bb:cc:dd:ee:00"),"different MAC");
+// Generated synthetic, deliberately non-flashable WP54 package fixture. No
+// actual WP54 binary is embedded or authorized by these offline tests.
+byte[] runtimeApp = new byte[24]; runtimeApp[0]=0xe9;runtimeApp[1]=1;runtimeApp[2]=2;runtimeApp[3]=0x20;
+runtimeApp=runtimeApp.Concat(Encoding.ASCII.GetBytes("GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED | NON-FLASHABLE TEST FIXTURE")).ToArray();
+string commit=new string('1',40),run="12345",attempt="1",tag="gaggia-wp54-validated-12345-1",diag="Gaggia-diagnostics-12345-1.zip",diagHash=new string('2',64);
+byte[] RuntimeZip(Action<JsonObject>? edit=null,Action<JsonObject>? changeEvidence=null,string? extra=null)
+{
+    using var src=new ZipArchive(new MemoryStream(zip),ZipArchiveMode.Read);using var ms=new MemoryStream();
+    using(var dst=new ZipArchive(ms,ZipArchiveMode.Create,true))
+    {
+        foreach(var e in src.Entries)
+        {
+            using var input=e.Open();byte[] b=FirmwarePackage.BoundedRead(input,4*1024*1024);
+            if(e.FullName=="manifest.json")
+            {
+                var m=JsonNode.Parse(b)!.AsObject();m["kind"]="runtime-usb-bench";m["name"]="WP54 synthetic test";m["source_commit"]=commit;m["github_run_id"]=run;m["github_run_attempt"]=attempt;m["synthetic_only"]=true;
+                var app=m["parts"]!.AsArray().Single(x=>x!["path"]!.GetValue<string>()=="firmware.bin")!;app["bytes"]=runtimeApp.Length;app["sha256"]=FirmwarePackage.Sha(runtimeApp);edit?.Invoke(m);b=Encoding.UTF8.GetBytes(m.ToJsonString());
+            }
+            else if(e.FullName=="composition-evidence.json")
+            {
+                var ev=new JsonObject{["forced_anchors"]=0,["hardware_qualification"]=false,["synthetic_only"]=true,["machine_driver_symbols"]=0,["project_machine_driver_sources"]=0,["runtime_tasks"]=2,["synthetic_controller_headers"]=25,["binary_bytes"]=runtimeApp.Length,["binary_sha256"]=FirmwarePackage.Sha(runtimeApp),["translation_units"]=new JsonArray(JsonValue.Create("src/main.cpp"))};changeEvidence?.Invoke(ev);b=Encoding.UTF8.GetBytes(ev.ToJsonString());
+            }
+            else if(e.FullName=="firmware.bin")b=runtimeApp;
+            using var output=dst.CreateEntry(e.FullName).Open();output.Write(b);
+        }
+        if(extra!=null){using var output=dst.CreateEntry(extra).Open();output.WriteByte(0);}
+    }
+    return ms.ToArray();
+}
+byte[] GateBytes(byte[] z,Action<JsonObject>? edit=null)
+{
+    var g=new JsonObject{["schema_version"]=1,["kind"]="gaggia-wp54-validated-runtime",["repository"]="drinnird/Gaggia",["branch"]="esp32-firmware",["commit"]=commit,["run_id"]=run,["run_attempt"]=attempt,["tag"]=tag,["overall"]="PASS",["mandatory_stages"]=71,["firmware_asset"]=FirmwarePackage.RuntimeAssetName,["firmware_sha256"]=FirmwarePackage.Sha(z),["firmware_bytes"]=z.Length,["diagnostics_asset"]=diag,["diagnostics_sha256"]=diagHash,["machine_firmware"]=false,["hardware_qualified"]=false,["requires_isolated_usb_module"]=true};edit?.Invoke(g);return Encoding.UTF8.GetBytes(g.ToJsonString());
+}
+RuntimeProof TestProof(byte[] z,Action<JsonObject>? edit=null)=>ReleaseClient.ParseGate(GateBytes(z,edit),tag,FirmwarePackage.Sha(z),z.Length,diag,diagHash);
+var rz=RuntimeZip();var rp=TestProof(rz);string rs=FirmwarePackage.Sha(rz)+"  "+FirmwarePackage.RuntimeAssetName+"\n";
+Assert(FirmwarePackage.Identify(rz).Runtime&&FirmwarePackage.Identify(rz).Tag==tag,"WP54 identity and validated release tag");
+Assert(FirmwarePackage.Load(rz,rs,tag,rp).Parts.Length==4,"synthetic WP54 structure with independent test proof");
+Reject(()=>FirmwarePackage.Load(rz),"WP54 offline self-authorization");
+Reject(()=>FirmwarePackage.Load(rz,rs,"gaggia-wp54-runtime-12345-1",rp),"older ungated WP54 tag");
+Reject(()=>FirmwarePackage.Load(rz,rs,tag,rp with {ZipHash=new string('0',64)}),"wrong independently supplied ZIP digest");
+Reject(()=>FirmwarePackage.Load(rz,rs,tag,rp with {Commit=new string('0',40)}),"wrong independently supplied source commit");
+Reject(()=>TestProof(rz,g=>g["mandatory_stages"]=70),"incomplete cumulative gate");
+Reject(()=>TestProof(rz,g=>g["overall"]="FAIL"),"failed gate");
+Reject(()=>TestProof(rz,g=>g["repository"]="another/repo"),"wrong gate repository");
+Reject(()=>TestProof(rz,g=>g["diagnostics_sha256"]=new string('0',64)),"wrong diagnostics digest");
+Reject(()=>TestProof(rz,g=>g["firmware_sha256"]=new string('0',64)),"wrong firmware digest in gate");
+foreach(var z in new[]{RuntimeZip(m=>m["machine_firmware"]=true),RuntimeZip(m=>m["synthetic_only"]=false),RuntimeZip(m=>m["parts"]![3]!["offset"]=0),RuntimeZip(changeEvidence:e=>e["machine_driver_symbols"]=1),RuntimeZip(extra:"nested/firmware.bin"),RuntimeZip(extra:"outer.zip")})
+    Reject(()=>FirmwarePackage.Load(z,proof:TestProof(z)),"runtime safety/layout rejected");
+Assert(ReleaseClient.IsRuntimeTag(tag)&&!ReleaseClient.IsRuntimeTag("gaggia-wp54-runtime-12345-1")&&!ReleaseClient.IsRuntimeTag("../../evil"),"release discovery filter");
+var text=new SerialText();Assert(text.Feed("hello\nworld\r")=="hello\r\nworld"&&text.Feed("\nnext\r")=="\r\nnext"&&text.Feed("end")=="\r\nend"&&text.Flush()=="","serial CR/LF chunk normalization");
 Console.WriteLine($"{checks} checks passed. No device access.");

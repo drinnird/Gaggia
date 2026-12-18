@@ -1,7 +1,7 @@
 name: Gaggia Windows Flasher
 on:
   push:
-    branches: [esp32-flasher, esp32-firmware]
+    branches: [esp32-flasher]
     paths:
       - 'windows-flasher/**'
       - '.github/workflows/gaggia-windows-flasher.yml'
