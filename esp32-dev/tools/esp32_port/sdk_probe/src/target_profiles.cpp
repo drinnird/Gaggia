@@ -100,9 +100,12 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_editor_link_check(u
     return unsigned(receipt.status);
 }
 #include "../../target/ProfileApi.h"
+#include "../../target/HmiSelectionBridge.h"
+#include <esp_timer.h>
 namespace {
 // Compile-only policy fixture. Not production request limits or authentication.
 gaggia::target::ProfileApi profileApi(bank,selection,limits,{20,1000000});
+gaggia::target::HmiSelectionBridge hmiSelection;
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(const gaggia::target::ProfileApiRequest& req,const gaggia::target::VerifiedAccess& access,uint64_t now,char* output,size_t capacity,size_t& written){
     profileApi.pollSelection();const auto result=profileApi.handle(req,access,now,output,capacity);written=result.length;return result.status;
@@ -132,4 +135,4 @@ extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsi
 }
 
 // Trusted local-auth adapter only; not an HTTP-accessible issuance route.
-namespace gaggia::target { void bindCalibrationUiForLocalService(wizard::WizardUiBridge* bridge){calibrationApi.bind(bridge);} void pollProfileService(){profileApi.pollSelection();settingsApi.poll();calibrationApi.poll();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }
+namespace gaggia::target { HmiSelectionBridge& localHmiSelection(){return hmiSelection;} wizard::WizardUiApi& localCalibrationApiForService(){return calibrationApi;} void bindCalibrationUiForLocalService(wizard::WizardUiBridge* bridge){calibrationApi.bind(bridge);} void pollProfileService(){profileApi.pollSelection();hmiSelection.poll(static_cast<uint64_t>(esp_timer_get_time()),profileApi,bank.generation());settingsApi.poll();calibrationApi.poll();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }

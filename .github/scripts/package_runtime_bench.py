@@ -12,6 +12,7 @@ import zipfile
 ENV = 'esp32-wroom-runtime-bench'
 MARKER = b'GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED'
 REVISION_MARKER = b'WP60 NETWORK RUNTIME - WP54-compatible release protocol v1'
+RC_MARKER = b'WP60 RC2 DEVICE REGRESSION SUMMARY'
 FLASH_BYTES = 4 * 1024 * 1024
 FIXED_IMAGES = {
     'partitions.bin': (3072, '148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1'),
@@ -49,7 +50,7 @@ LOCK = {
     'include/target/TelemetryJson.h': '1b547eb9f443c8a3e046a0c40774b5e6ee4e5985ad5ac05c366b9d228cf86b5f',
     'include/target/ThermalPlan.h': '8ca221a07cd92c881bc63bc5b20b110fbb73d3dce3bb27fd36229ea84ff2720b',
     'platformio.ini': '7c4dd125201f508f20e1422d9e727d244adf81af4b9fcd3e17856b8fe57629aa',
-    'src/main.cpp': '97d4520d9e6099b1e2277fca8172a528c84e2078ef16aef4f16a3cb9f29cd5f8',
+    'src/main.cpp': '79ad6119bbb246b6cd7962f2afb526c2049e09867561e3c730eed6d555044b13',
 }
 INSPECTOR_SHA = 'a36f71c9030737dabf6c76cc8ea90e0bc108cb4ab8276ecac9aa039903a4fc3c'
 WARNING = ('SYNTHETIC RUNTIME USB BENCH ONLY. Original ESP32 module, powered solely by USB, '
@@ -194,7 +195,7 @@ def package(root, inspector, envdump, core, report, out, commit, run, attempt):
     data = {offset: path.read_bytes() for offset, path in paths.items()}
     image(data[0x1000], 'bootloader')
     image(data[0x10000], 'application')
-    require(MARKER in data[0x10000] and REVISION_MARKER in data[0x10000], 'Missing WP60 bench identity')
+    require(MARKER in data[0x10000] and REVISION_MARKER in data[0x10000] and RC_MARKER in data[0x10000], 'Missing WP60 bench identity')
     require(all(fixed_compatible(paths[o].name, blob) for o, blob in data.items()), 'Existing flasher requires exact WP53/WP54 partition and boot-app images')
     partitions, app_size = partition_table(data[0x8000])
     require(len(data[0x1000]) <= 0x7000 and len(data[0xe000]) == 0x2000 and len(data[0x10000]) <= app_size, 'Image does not fit its region')
@@ -203,13 +204,13 @@ def package(root, inspector, envdump, core, report, out, commit, run, attempt):
     require(evidence.get('development_revision') == 60 and evidence.get('network_bench') is True and evidence.get('network_transport') == 'http-and-tls12-open-ap-only', 'Wrong WP60 network composition')
     require(evidence.get('binary_sha256') == digest(data[0x10000]) and evidence.get('binary_bytes') == len(data[0x10000]), 'Application does not match inspected ELF evidence')
     parts = [{'path': paths[o].name, 'offset': o, 'bytes': len(data[o]), 'sha256': digest(data[o])} for o in sorted(paths)]
-    manifest = {'schema_version': 1, 'firmware_version': 'WP60 RC1', 'build_completed_utc': evidence['build_completed_utc'], 'name': 'Gaggia WP60 RC1 Network Runtime USB Bench', 'development_revision': 60, 'release_protocol': 'wp54-runtime-v1', 'kind': 'runtime-usb-bench',
+    manifest = {'schema_version': 1, 'firmware_version': 'WP60 RC2', 'build_completed_utc': evidence['build_completed_utc'], 'name': 'Gaggia WP60 RC2 Network Runtime USB Bench', 'development_revision': 60, 'release_protocol': 'wp54-runtime-v1', 'kind': 'runtime-usb-bench',
                 'chip': 'esp32', 'flash_size_bytes': FLASH_BYTES, 'flash_mode': 'dio', 'flash_frequency_hz': 40000000, 'monitor_baud': 115200,
                 'machine_firmware': False, 'hardware_qualified': False, 'requires_isolated_usb_module': True,
                 'automatic_erase': False, 'warning': WARNING, 'source_commit': commit,
                 'github_run_id': run, 'github_run_attempt': attempt, 'verified_source_checkpoint': '50238071348-1', 'synthetic_only': True,
                 'platformio': '6.1.18', 'platform': 'espressif32@6.12.0', 'partitions': partitions, 'parts': parts}
-    readme = 'WP60 RC1 network runtime bench with device regression summary. WP54 file/tag names are the frozen asset naming protocol; WP60 requires flasher v1.3, not a revision claim. Open AP-only HTTP/TLS, no machine authority.\n' + WARNING + '\n\nVerify manifest SHA-256 and chip/flash size before explicit user-confirmed flashing.\nOffsets are decimal in JSON; do not infer offsets from filenames.\nSerial monitor: 115200 baud.\n'
+    readme = 'WP60 RC2 network runtime bench with device regression summary. WP54 file/tag names are the frozen asset naming protocol; WP60 requires flasher v1.3, not a revision claim. Open AP-only HTTP/TLS, no machine authority.\n' + WARNING + '\n\nVerify manifest SHA-256 and chip/flash size before explicit user-confirmed flashing.\nOffsets are decimal in JSON; do not infer offsets from filenames.\nSerial monitor: 115200 baud.\n'
     out.mkdir(parents=True, exist_ok=False)
     zip_path = out / 'Gaggia-WP54-Runtime-USB-Bench.zip'
     with zipfile.ZipFile(zip_path, 'x', zipfile.ZIP_DEFLATED) as z:

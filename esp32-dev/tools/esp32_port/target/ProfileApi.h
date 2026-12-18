@@ -19,11 +19,25 @@ public:
     // Service-owner periodic call, independent of client connections. The API
     // is the sole submitter/receipt collector for this mailbox while in use.
     void pollSelection(){
-        if(!pending_)return;
+        if(!pending_&&!localPending_)return;
         SelectionReceipt r{};if(!selection_.take(r))return;
+        if(localPending_){localReceipt_=r.ticket==localPending_?r:SelectionReceipt{};localPending_=0;return;}
         if(r.ticket==pending_)last_=r;else last_={};
         pending_=0;
     }
+    // Trusted local service owner only. Same revision-checked mailbox as
+    // web selection; independent receipts, no fabricated HTTP credentials.
+    ProfileResult submitLocalFavorite(uint32_t generation,size_t slot,uint32_t& ticket){
+        ticket=0;pollSelection();
+        if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
+        const auto* record=bank_.find(bank_.favorite(slot));if(!record)return ProfileResult::Missing;
+        const auto r=selection_.submit(bank_,generation,record->id,record->revision,ticket);
+        if(r==ProfileResult::Ok)localPending_=ticket;
+        return r;
+    }
+    bool takeLocalReceipt(SelectionReceipt& out){pollSelection();if(!localReceipt_.ticket)return false;out=localReceipt_;localReceipt_={};return true;}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* output,size_t capacity){
         if(!access.authenticated)return error(401);
         pollSelection(); // service owner only; also collect before the next authenticated request
@@ -57,7 +71,7 @@ public:
             if(req.method==ApiMethod::Put)return edit(w,editor_.replace(route.a,route.b,route.c,req.body.data(),req.body.size()),200);
             return edit(w,editor_.erase(route.a,route.b,route.c),200);
         case Kind::Favorite:return edit(w,editor_.favorite(route.a,route.b,route.c),200);
-        case Kind::Select:{if(pending_)return error(409);uint32_t ticket=0;auto r=selection_.submit(bank_,route.a,route.b,route.c,ticket);if(r!=ProfileResult::Ok)return error(map(r));pending_=ticket;last_={};w.put("{\"ticket\":");w.num(ticket);w.put(",\"state\":\"pending\"}");return finish(w,202);}
+        case Kind::Select:{if(pending_||localPending_)return error(409);uint32_t ticket=0;auto r=selection_.submit(bank_,route.a,route.b,route.c,ticket);if(r!=ProfileResult::Ok)return error(map(r));pending_=ticket;last_={};w.put("{\"ticket\":");w.num(ticket);w.put(",\"state\":\"pending\"}");return finish(w,202);}
         case Kind::Receipt:
             if(route.a&&route.a==pending_){w.put("{\"ticket\":");w.num(route.a);w.put(",\"state\":\"pending\"}");return finish(w,200);}
             if(!route.a||route.a!=last_.ticket)return error(404);
@@ -105,6 +119,6 @@ private:
     static unsigned map(ProfileResult s){switch(s){case ProfileResult::Ok:return 200;case ProfileResult::Conflict:case ProfileResult::Busy:return 409;case ProfileResult::Missing:return 404;case ProfileResult::Invalid:return 400;case ProfileResult::Full:case ProfileResult::Exhausted:return 507;}return 500;}
     static ProfileApiReply edit(Writer& w,EditReceipt r,unsigned success){w.put("{\"generation\":");w.num(r.generation);w.put(",\"id\":");w.num(r.id);w.put(",\"revision\":");w.num(r.revision);w.ch('}');return finish(w,r.status==EditStatus::Ok?success:map(r.status));}
     ProfileLibrary& bank_;ProfileEditor editor_;ProfileSelection& selection_;const ProfileApiBudget budget_;
-    uint64_t windowStart_=0,lastTime_=0;uint32_t used_=0,pending_=0;bool started_=false;SelectionReceipt last_{};
+    uint64_t windowStart_=0,lastTime_=0;uint32_t used_=0,pending_=0;bool started_=false;SelectionReceipt last_{},localReceipt_{};uint32_t localPending_=0;
 };
 }

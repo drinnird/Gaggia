@@ -110,12 +110,15 @@ extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
 }
 
 #include "../../target/LiveDisplay.h"
+#include "../../target/HmiSelectionBridge.h"
 #include "../../target/MonitorApi.h"
-#include "../../target/AdaptiveRuntimeObserver.h"
+#include "../../target/AdaptiveObservationInput.h"
 // Compile-only UART TX adapter. UART FIFO writes are nonblocking; never call
 // this on the machine control task. No HMI command can authorize an actuator.
 namespace gaggia::target {
 bool peekTelemetry(LiveTelemetry&);
+HmiSelectionBridge& localHmiSelection();
+bool peekAdaptiveObservation(AdaptiveObservationPublication&);
 class DisplayStep {
 public:
     bool begin(){ready_=rx_.begin();return ready_;}
@@ -123,20 +126,37 @@ public:
     unsigned poll(SharedTrace<768>* trace=nullptr){
         LiveTelemetry view{};const bool have=peekTelemetry(view);
         const auto now=static_cast<uint64_t>(esp_timer_get_time());
-        // No qualified calibration or hydraulic evidence producer exists yet.
-        // The live shadow observer must report Unqualified, never learned flow.
-        observer_.consume(now,have?&view:nullptr);
+        // Absent, stale or wrong-shot evidence cannot qualify the observation.
+        // No real evidence producer is installed yet; fallback remains active.
+        AdaptiveObservationPublication evidence{};const bool haveEvidence=peekAdaptiveObservation(evidence);
+        consumeAdaptivePublication(observer_,now,have?&view:nullptr,haveEvidence?&evidence:nullptr,250000);
         if(have&&trace){const auto report=observer_.report();trace->consume(now,view,&report);}
         if(!ready_)return 0;
-        for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;output_.byte(now,static_cast<uint8_t>(b));}
+        auto& selection=localHmiSelection();
+        HmiSelectionStatus receipt{};if(selection.take(receipt))lastSelection_=receipt;
+        query_.tick(now);
+        for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;const auto e=input_.byte(now,static_cast<uint8_t>(b));
+            if(e.kind==HmiKind::Page){page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
+            else if(e.kind==HmiKind::Reset){page_=-1;for(uint8_t v:{uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);if(e.value==0x88)query_.reset();else query_.invalidate();}
+            else if(e.kind==HmiKind::Trigger&&e.value==7&&!selection.pending()&&selection.generation()!=UINT32_MAX){query_.trigger(now,selection.generation(),page_,pageAt_);}
+            else if(e.kind==HmiKind::Number){FavoriteIntent intent{};if(query_.number(now,e.value,intent))selection.submit(intent);}
+            else if(e.kind==HmiKind::Error){query_.invalidate();if(e.value==0x00||e.value==0x24){page_=-1;for(uint8_t v:{uint8_t(0x00),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}}
+            // All other legacy triggers remain non-authorizing until mapped.
+        }
         unsigned total=0;
-        output_.step(now,have?&view:nullptr,[&](const uint8_t* p,size_t n){
+        auto write=[&](const uint8_t* p,size_t n){
             const int sent=uart_tx_chars(UART_NUM_2,reinterpret_cast<const char*>(p),n);
             if(sent>0)total+=static_cast<unsigned>(sent);
             return sent>0?static_cast<size_t>(sent):size_t(0);
-        });return total;
+        };
+        // Never interleave a query with a partially transmitted display frame.
+        if(query_.sending()&&!displayPartial_)query_.send(now,write);
+        else output_.step(now,have?&view:nullptr,[&](const uint8_t* p,size_t n){const size_t sent=write(p,n);displayPartial_=sent<n&&(sent>0||displayPartial_);return sent;});
+        return total;
     }
-private: EspDisplayRx rx_;LiveDisplay output_;AdaptiveRuntimeObserver observer_{250000};bool ready_=false;
+private: EspDisplayRx rx_;LiveDisplay output_;AdaptiveRuntimeObserver observer_{250000};
+    LegacyHmiInput input_;HmiFavoriteQuery query_;HmiSelectionStatus lastSelection_{};
+    uint64_t pageAt_=0;int page_=-1;bool ready_=false,displayPartial_=false;
 };
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_popup_link_check(){

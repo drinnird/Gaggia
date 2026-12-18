@@ -6,6 +6,7 @@
 #include <type_traits>
 #include "../../target/LocalInputs.h"
 #include "../../target/LiveTelemetry.h"
+#include "../../target/AdaptiveObservationInput.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
 namespace {
@@ -29,6 +30,7 @@ private:
 static StaticLatest<SamplePublication> pressure;
 static StaticLatest<SamplePublication> temperature;
 static StaticLatest<LiveTelemetry> machineView;
+static StaticLatest<AdaptiveObservationPublication> observationEvidence;
 class EspSwitches {
 public:
     bool begin(){
@@ -55,7 +57,7 @@ static EspSwitches runtimeSwitches;
 // ALL shared queue handles are published before the task-creation barrier
 // opens. In particular display must not peek a telemetry queue while the
 // controller is writing its handle during startup.
-bool initRuntimeMailboxes(){return pressure.begin()&&temperature.begin()&&machineView.begin();}
+bool initRuntimeMailboxes(){return pressure.begin()&&temperature.begin()&&machineView.begin()&&observationEvidence.begin();}
 bool publishPressure(const SamplePublication& p){return pressure.publish(p);}
 bool publishTemperature(const SamplePublication& p){return temperature.publish(p);}
 bool peekPressure(SamplePublication& p){return pressure.peek(p);}
@@ -64,6 +66,10 @@ bool initRuntimeInputs(){return runtimeSwitches.begin();}
 MachineInput readRuntimeInputs(uint64_t now){return runtimeSwitches.read(now);}
 bool publishTelemetry(const LiveTelemetry& v){return machineView.publish(v);}
 bool peekTelemetry(LiveTelemetry& v){return machineView.peek(v);}
+// Only a future independently qualified local evidence producer may publish.
+// No producer is installed by the SDK probe or USB bench.
+bool publishAdaptiveObservation(const AdaptiveObservationPublication& v){return observationEvidence.publish(v);}
+bool peekAdaptiveObservation(AdaptiveObservationPublication& v){return observationEvidence.peek(v);}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_inputs_link_check(){
     using namespace gaggia::target;

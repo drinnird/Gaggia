@@ -66,7 +66,7 @@ def main():
         build.mkdir(parents=True)
         header = bytes([0xe9, 1, 2, 0x20]) + bytes(20)
         (build / 'bootloader.bin').write_bytes(header + b'bootloader fixture')
-        app = header + p.MARKER + p.REVISION_MARKER + b' ONLY SYNTHETIC TEST FIXTURE'
+        app = header + p.MARKER + p.REVISION_MARKER + p.RC_MARKER + b' ONLY SYNTHETIC TEST FIXTURE'
         (build / 'firmware.bin').write_bytes(app)
         table = fixed('partitions.bin')
         (build / 'partitions.bin').write_bytes(table)

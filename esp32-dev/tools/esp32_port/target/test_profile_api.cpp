@@ -1,4 +1,5 @@
 #include "ProfileApi.h"
+#include "HmiSelectionBridge.h"
 #include "CommunityPreviewApi.h"
 #include "ShadowTransaction.h"
 #include <cassert>
@@ -74,6 +75,37 @@ static void selection(){
     std::cout<<"1000 selection receipt exchanges, concurrent-revision isolation, pending-request rejection, startup rejection and implicit authenticated receipt collection passed.\n";
 }
 
+static void hmiIntegration(){
+    LegacyHmiInput decoder;uint64_t now=2000000;
+    auto frame=[&](std::initializer_list<uint8_t> bytes){HmiEvent result{};unsigned count=0;for(auto b:bytes){auto e=decoder.byte(now++,b);if(e.kind!=HmiKind::None){result=e;++count;}}assert(count<=1);return result;};
+    for(unsigned i=0;i<16;++i){auto e=frame({0x23,2,0x50,uint8_t(i)});assert(e.kind==HmiKind::Page&&e.value==i);}
+    for(unsigned i:{1u,2u,3u,4u,6u,7u,8u,9u,10u}){auto e=frame({0x23,2,0x54,uint8_t(i)});assert(e.kind==HmiKind::Trigger&&e.value==i);}
+    assert(frame({0x66,9,255,255,255}).kind==HmiKind::Page);
+    auto numeric=frame({0x71,255,255,255,255,255,255,255});assert(numeric.kind==HmiKind::Number&&numeric.value==UINT32_MAX);
+    assert(frame({0x70,0x23,2,0x54,7,255,255,255}).kind==HmiKind::None);
+    assert(frame({0x71,0x23,2,0x54,7,255,255,255}).kind==HmiKind::Number);
+    assert(frame({0x23,3,0x54,7}).kind==HmiKind::None);
+    assert(frame({0x23,2}).kind==HmiKind::None);now+=100001;assert(frame({0x23,2,0x50,0}).kind==HmiKind::Page);
+    HmiFavoriteQuery q;FavoriteIntent intent{};assert(!q.trigger(now,1,-1,now));assert(!q.trigger(now,1,0,now-HmiFavoriteQuery::MaxPageAge-1));
+    assert(q.trigger(now,3,0,now));assert(!q.trigger(now,3,0,now));assert(!q.number(now,1,intent));
+    std::vector<uint8_t> wire;auto write=[&](const uint8_t* p,size_t n){const size_t count=std::min<size_t>(n,2);wire.insert(wire.end(),p,p+count);return count;};
+    while(q.sending()){assert(q.send(++now,write));}
+    const std::vector<uint8_t> expected={'g','e','t',' ','p','I','d',255,255,255};assert(wire==expected);
+    assert(q.number(now+1,5,intent)&&intent.generation==3&&intent.slot==4);assert(!q.number(now+2,1,intent));
+    assert(q.trigger(now,3,0,now));while(q.sending())q.send(++now,write);q.tick(now+HmiFavoriteQuery::Timeout+1);assert(!q.number(now+HmiFavoriteQuery::Timeout+2,1,intent));assert(!q.trigger(now+HmiFavoriteQuery::Timeout+3,3,0,now));q.reset();
+    assert(q.trigger(now,3,0,now));while(q.sending())q.send(++now,write);assert(!q.number(now,6,intent));assert(!q.trigger(now,3,0,now));q.reset();
+    Fixture f;assert(f.call(M::Post,"/api/v1/profiles/0",recipe())==201);assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);HmiSelectionBridge bridge;HmiSelectionStatus out{};
+    bridge.poll(10,f.api,f.bank.generation());assert(bridge.generation()==2);
+    assert(bridge.submit({1,0,10}));assert(!bridge.submit({2,0,10}));bridge.poll(11,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict&&!out.receipt.ticket);
+    assert(bridge.submit({2,4,11}));bridge.poll(12,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Missing);
+    assert(bridge.submit({2,0,12}));bridge.poll(500013,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict);
+    assert(f.call(M::Post,"/api/v1/select/2/1/1")==202);assert(bridge.submit({2,0,500014}));bridge.poll(500015,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Busy);
+    MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};MachineShadow machine(settings);
+    assert(f.selection.consume(machine,{}));assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("busy")!=std::string::npos);
+    assert(bridge.submit({2,0,500016}));bridge.poll(500017,f.api,2);assert(f.call(M::Post,"/api/v1/select/2/1/1")==409);assert(f.selection.consume(machine,{}));bridge.poll(500018,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Ok&&out.receipt.result==SelectionResult::Busy&&out.receipt.ticket==2);
+    assert(f.call(M::Get,"/api/v1/selection/2")==404);assert(f.call(M::Get,"/api/v1/selection/1")==200);
+    std::cout<<"Legacy HMI 16 page reports, nine trigger IDs, fragmented numeric replies, stale and malformed replies, service ownership, web/local conflict and independent receipts passed.\n";
+}
 static void integrated(){
     using namespace gaggia::control;
     using namespace gaggia::simulation;
@@ -86,12 +118,13 @@ static void integrated(){
         uint64_t edge=now+t.nominalUs,alarm=UINT64_MAX,ctl=now;bool brew=false;
         auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}assert(pump.stats().fault==ShadowFault::None);f.now=now;f.api.pollSelection();};
         auto until=[&](MachineMode mode,uint64_t span){uint64_t end=now+span;while(m.view().mode!=mode&&now<end)step();assert(m.view().mode==mode);};
-        until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/1/1/1")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("applied")!=std::string::npos);
+        until(MachineMode::Idle,100000);
+        assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);HmiSelectionBridge hmi;hmi.poll(now,f.api,f.bank.generation());assert(hmi.submit({hmi.generation(),0,now}));hmi.poll(now,f.api,f.bank.generation());for(int i=0;i<20;++i)step();hmi.poll(now,f.api,f.bank.generation());HmiSelectionStatus hr{};assert(hmi.take(hr)&&hr.receipt.result==SelectionResult::Applied&&hr.receipt.recipe.id==1);assert(f.call(M::Get,"/api/v1/selection/1")==404);
         brew=true;until(MachineMode::Brew,100000);auto start=now;
-        v.program.phases[0].stop.timeMs=1500;assert(NativeProfileJson::encode(v,limits,text.data(),text.size(),n)==NativeJsonResult::Ok);assert(f.call(M::Put,"/api/v1/profiles/1/1/1",{text.data(),n})==200);
-        assert(f.call(M::Post,"/api/v1/select/2/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/2")==200&&f.result.find("busy")!=std::string::npos);
+        v.program.phases[0].stop.timeMs=1500;assert(NativeProfileJson::encode(v,limits,text.data(),text.size(),n)==NativeJsonResult::Ok);assert(f.call(M::Put,"/api/v1/profiles/2/1/1",{text.data(),n})==200);
+        assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/2")==200&&f.result.find("busy")!=std::string::npos);
         until(MachineMode::ShotComplete,2000000);assert(now-start>=500000&&now-start<550000);
-        brew=false;until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/2/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/3")==200&&f.result.find("applied")!=std::string::npos);
+        brew=false;until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/3")==200&&f.result.find("applied")!=std::string::npos);
         brew=true;until(MachineMode::Brew,100000);start=now;until(MachineMode::ShotComplete,2000000);assert(now-start>=1500000&&now-start<1550000);
     }
     std::cout<<"4 end-to-end API selection and active-shot edit-isolation extraction pairs passed across all four zero-cross rates.\n";
@@ -126,4 +159,4 @@ static std::vector<WorkObservation> workload(unsigned rate,bool busy){
 }
 static void isolation(){size_t compared=0;for(unsigned rate:{50u,60u,100u,120u}){const auto clean=workload(rate,false),loaded=workload(rate,true);assert(clean==loaded);compared+=clean.size();}std::cout<<compared<<" identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs including at least 116 maximum-size community previews; not physical scheduling evidence.\n";}
 
-int main(){apiTests();budgets();selection();integrated();isolation();}
+int main(){apiTests();budgets();selection();hmiIntegration();integrated();isolation();}

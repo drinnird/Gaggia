@@ -1,4 +1,5 @@
 #include "MonitorApi.h"
+#include "AdaptiveObservationInput.h"
 #include "TaskLaunch.h"
 #include "LiveDisplay.h"
 #include <cassert>
@@ -13,25 +14,39 @@ static LiveTelemetry frame(uint64_t base,uint64_t shot,uint32_t ms){
 }
 int main(){
     unsigned learned=0,rejected=0;
+    for(unsigned transport=0;transport<2;++transport){
     for(unsigned i=0;i<1200;++i){
         const unsigned variant=i%12;const uint64_t b=1000000+uint64_t(i)*2000000;AdaptiveRuntimeObserver o(250000);AdaptiveQualification q{uint64_t(i)+1,2,3,4,true};
-        auto s=frame(b,q.shot,0);o.consume(b,&s,variant==1?nullptr:&q);
+        auto consume=[&](uint64_t at,const LiveTelemetry* s,const AdaptiveQualification* qualification=nullptr,const QualifiedFlowEvidence* evidence=nullptr){
+            if(!transport){o.consume(at,s,qualification,evidence);return;}
+            AdaptiveObservationPublication p{};p.publishedAt=at;if(qualification)p.qualification=*qualification;if(evidence){p.hasEvidence=true;p.evidence=*evidence;}
+            consumeAdaptivePublication(o,at,s,qualification?&p:nullptr,250000);
+        };
+        auto s=frame(b,q.shot,0);consume(b,&s,variant==1?nullptr:&q);
         for(unsigned ms=500;ms<=900;ms+=100){s=frame(b,q.shot,ms);QualifiedFlowEvidence e{q,s.source.flowStampUs,2.25f,true,true,true};
             if(ms==900){if(variant==2)e.stampUs--;if(variant==3)s.adaptiveFrame.flow.wholePhase=false;if(variant==4)s.adaptiveFrame.flow.held=true;if(variant==5)e.bypassExcluded=false;if(variant==6)e.calibratedDomain=false;if(variant==7)e.outputEstablished=false;if(variant==8)e.binding.calibrationRevision++;}
-            o.consume(s.captured,&s,&q,&e);
+            consume(s.captured,&s,&q,&e);
         }
         auto last=s;s=frame(b,q.shot,1000);s.source.flowStampUs=last.source.flowStampUs;s.adaptiveFrame.flow=last.adaptiveFrame.flow;
         if(variant==9)s.adaptiveFrame.previousPhaseMs=950;
         if(variant==10)s.source.recipeRevision++;
         if(variant==11)s.phase=2;
-        o.consume(s.captured,&s,&q);const auto r=o.report();
+        consume(s.captured,&s,&q);const auto r=o.report();
         if(!variant){assert(r.state==AdaptiveRuntimeState::LearnedPreview&&r.decision.learned&&r.decision.target==2.25f&&r.calibrationRevision==4);++learned;SharedTrace<4> trace;assert(trace.consume(s.captured,s,&r));AdaptiveRuntimeReport read{};assert(trace.adaptiveReport(read)&&read.shot==r.shot&&read.decision.target==r.decision.target);char buf[2048];assert(telemetryJson(s.captured,&s,buf,sizeof buf,&read));assert(std::string(buf).find("\"observed_target_ml_s\":2.250")!=std::string::npos);read.recipeRevision++;assert(telemetryJson(s.captured,&s,buf,sizeof buf,&read)&&std::string(buf).find("observed_target_ml_s")==std::string::npos);}
         else {assert(!r.decision.learned&&r.state!=AdaptiveRuntimeState::LearnedPreview);++rejected;}
-        o.consume(s.captured+1,nullptr);assert(o.report().state==AdaptiveRuntimeState::Idle);o.consume(s.captured+2,&s,&q);assert(o.report().state==AdaptiveRuntimeState::Idle);
+        consume(s.captured+1,nullptr);assert(o.report().state==AdaptiveRuntimeState::Idle);consume(s.captured+2,&s,&q);assert(o.report().state==AdaptiveRuntimeState::Idle);
     }
+    }
+    for(unsigned variant=0;variant<5;++variant){AdaptiveRuntimeObserver observer(250000);auto s=frame(2000000,1,0);AdaptiveObservationPublication p{{1,2,3,4,true},{},s.captured,false};
+        if(variant==0)p.publishedAt-=250001;
+        else if(variant==1)++p.publishedAt;
+        else if(variant==2)p.qualification.shot=2;
+        else if(variant==3)p.qualification.calibrationRevision=0;
+        else p.qualification.qualified=false;
+        consumeAdaptivePublication(observer,s.captured,&s,&p,250000);assert(observer.report().state==AdaptiveRuntimeState::Unqualified);}
     TaskHealth health;TaskLaunch launch;assert(launch.begin());health.initialized(RuntimeRole::Pressure,true);health.initialized(RuntimeRole::Temperature,false);health.initialized(RuntimeRole::Controller,true);health.exited(RuntimeRole::Temperature);assert(launch.finish(true));auto h=health.snapshot();assert(h.initialized==5&&h.failed==2&&h.exited==2);
     auto s=frame(1000000,1,0);s.view.mode=MachineMode::HotWater;auto b=liveBatch(s.captured,s,0);std::string wire(reinterpret_cast<const char*>(b.bytes.data()),b.size);assert(wire.find("targetState=1")!=std::string::npos);
     s.view.mode=MachineMode::Idle;b=liveBatch(s.captured,s,0);wire.assign(reinterpret_cast<const char*>(b.bytes.data()),b.size);assert(wire.find("targetState=0")!=std::string::npos);
-    std::cout<<learned<<" qualified advisory captures; "<<rejected<<" invalid/unqualified runtime cases rejected; stale rearm, report matching, startup health and Nextion target mode passed.\n";
+    std::cout<<learned<<" qualified advisory captures (direct and mailbox publication); "<<rejected<<" invalid/unqualified runtime cases rejected; stale rearm, report matching, startup health and Nextion target mode passed.\n";
     std::cout<<"Host object bytes: MachineShadow="<<sizeof(MachineShadow)<<", LiveTelemetry="<<sizeof(LiveTelemetry)<<", observer="<<sizeof(AdaptiveRuntimeObserver)<<"\n";
 }
