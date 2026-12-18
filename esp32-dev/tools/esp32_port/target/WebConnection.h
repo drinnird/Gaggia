@@ -22,6 +22,7 @@ public:
     static_assert(ResponseCapacity>=NativeProfileJson::MaxEncodedBytes&&
         ResponseCapacity>=CommunityPreviewApi::MaxReplyBytes&&
         ResponseCapacity>=MonitorApi::MaxReplyBytes&&
+        ResponseCapacity>=wizard::WizardUiApi::MaxReplyBytes&&
         ResponseCapacity>=ProfileApi::MaxCatalogReplyBytes&&
         ResponseCapacity>=ProfileApi::MutationReplyCapacity,"Review response workspace budget");
     WebConnection(OwnerLogin<Hmac>& login,WebSessions& sessions,HeaderAuthenticatedProfileApi& api,ConnectionPolicy policy,WebEntropy entropy,void* ctx):login_(login),sessions_(sessions),api_(api),policy_(policy),entropy_(entropy),ctx_(ctx){}

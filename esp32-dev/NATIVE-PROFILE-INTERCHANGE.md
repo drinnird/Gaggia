@@ -22,3 +22,7 @@ The format does not yet represent per-phase temperature, Gen 3 manual switches, 
 ## WP38 update
 
 Native v2 now supports optional profile and phase temperature targets. See `PROFILE-TEMPERATURE.md` for the exact six-key schema, inheritance, binary compatibility, provisional validation bounds and controller semantics. V1 is unchanged. The final paragraph above describes the original v1 format; Gen 3 conversion remains disabled.
+
+## WP49: native v3 preview
+
+Optional adaptive metadata uses `gaggia-native-v3` with the v2 root fields and an eight-element `adaptive` array: `[learning,minSamples,spacingMs,windowMs,minFlow,maxFlow,maxSpread,slewPerSecond]`. Index zero-based; time in ms, flow/spread in mL/s, slew in mL/s per second. See `CALIBRATION-ADAPTIVE-WP49.md` for restrictions. The conventional following phase is the only executable fallback. Unchanged recipes retain byte-compatible v1/v2 and GPL1/GPL2 images; GPL3 stores the optional policy. Do not downgrade an unqualified filesystem containing GPL3. No physical adaptive authority or Gen 3 conversion is enabled.

@@ -128,7 +128,10 @@ struct Training {Run run{};Measurement measurement{};size_t knot=0;};
 struct Fit {Model model{};std::array<Summary,MaxTraining> runs{};std::array<Normalized,MaxTraining> measurements{};std::array<Measurement,MaxTraining> rawMeasurements{};std::array<DeliveryMetrics,MaxTraining> delivery{};};
 inline bool fit(const Training* runs,size_t count,size_t knots,const PumpCalibration& baseline,uint32_t baseRevision,uint32_t revision,const Policy& p,const DeliveryPermit& permit,Fit& out){
     out={};if(!permit.allowed()||!runs||(knots!=3&&knots!=5)||count!=2*knots||!p.valid(baseline))return false;
-    Fit f{};auto& m=f.model;m.revision=revision;m.baselineRevision=baseRevision;m.baseline=baseline;m.count=knots;m.lowPressure=p.highPressure;m.highPressure=p.lowPressure;
+    // Write the caller-owned result directly; clear it on every failure.
+    // Avoid a second full Fit on the service stack and the final large copy.
+    struct ClearOnFailure {Fit& value;bool success=false;~ClearOnFailure(){if(!success)value={};}} guard{out};
+    auto& f=out;auto& m=f.model;m.revision=revision;m.baselineRevision=baseRevision;m.baseline=baseline;m.count=knots;m.lowPressure=p.highPressure;m.highPressure=p.lowPressure;
     std::array<double,MaxKnots> rates{},ratios{},low{},high{},sumMeasured{},sumPredicted{};std::array<unsigned,MaxKnots> n{};
     for(size_t i=0;i<count;++i){const auto& t=runs[i];auto& s=f.runs[i];auto& v=f.measurements[i];const size_t k=t.knot;f.rawMeasurements[i]=t.measurement;
         if(k>=knots||n[k]>=2||t.run.planId||t.run.pattern!=Pattern::Regular||!replay(t.run,baseline,p,s)||!normalize(t.measurement,p,v)||
@@ -143,7 +146,7 @@ inline bool fit(const Training* runs,size_t count,size_t knots,const PumpCalibra
     // Re-evaluate training through the exact proposed rate interpolation. A
     // poorly represented run is not accepted merely because its average fits.
     for(size_t i=0;i<count;++i){auto& s=f.runs[i];if(!replay(runs[i].run,baseline,p,s,&m)||std::fabs(s.candidateMl-f.measurements[i].ml)+f.measurements[i].uncertaintyMl>p.maxError*f.measurements[i].ml)return false;}
-    out=f;return true;
+    guard.success=true;return true;
 }
 enum class VerifyPurpose:uint8_t {NewCandidate,Existing,Factory};
 enum class VerifyState:uint8_t {Idle,AwaitRun,AwaitMeasurement,Compared,Failed};

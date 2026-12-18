@@ -9,7 +9,15 @@ struct PhaseLimits { float pressure,flow,weight,water;uint32_t timeMs; float tem
 struct PhaseStops {int32_t timeMs=-1;float pressureAbove=-1,pressureBelow=-1,flowAbove=-1,flowBelow=-1,weight=-1,water=-1;};
 struct PhaseSpec {PredictivePhase meta{};float start=-1,end=0,restriction=-1;Curve curve=Curve::Instant;uint32_t transitionMs=0;PhaseStops stop{};float temperatureC=-1;};
 struct GlobalStops {int32_t timeMs=-1;float weight=-1,water=-1;};
-struct Program {static constexpr size_t Capacity=16;std::array<PhaseSpec,Capacity> phases{};size_t count=0;GlobalStops stop{};float temperatureC=-1;};
+// Optional v3 observation policy. One adjacent pressure/flow pair per recipe.
+// Conventional flow phase remains the executable fallback.
+struct AdaptiveSpec {
+    uint8_t learning=255,minSamples=0;uint16_t spacingMs=0;uint32_t windowMs=0;
+    float minFlow=0,maxFlow=0,maxSpread=0,slewPerSecond=0;
+    bool enabled()const{return learning!=255;}
+    bool empty()const{return !enabled()&&!minSamples&&!spacingMs&&!windowMs&&minFlow==0&&maxFlow==0&&maxSpread==0&&slewPerSecond==0;}
+};
+struct Program {static constexpr size_t Capacity=16;std::array<PhaseSpec,Capacity> phases{};size_t count=0;GlobalStops stop{};float temperatureC=-1;AdaptiveSpec adaptive{};};
 // -1 inherits; zero never represents a temperature. Old callers opt out of
 // overrides by leaving both reviewed temperature bounds at zero.
 inline bool temperatureOverrideValid(float t,const PhaseLimits& l){
@@ -19,6 +27,14 @@ inline bool hasTemperatureOverrides(const Program& p){
     if(p.temperatureC!=-1)return true;
     for(size_t i=0;i<p.count&&i<p.Capacity;++i)if(p.phases[i].temperatureC!=-1)return true;
     return false;
+}
+inline bool adaptiveValid(const Program& p,const PhaseLimits& l){
+    const auto& a=p.adaptive;if(!a.enabled())return a.empty();
+    if(p.count>Program::Capacity||size_t(a.learning)+1>=p.count||a.minSamples<3||a.minSamples>16||!a.spacingMs||!a.windowMs||a.windowMs>l.timeMs||uint64_t(a.spacingMs)*(a.minSamples-1)>a.windowMs||
+       !std::isfinite(a.minFlow)||!std::isfinite(a.maxFlow)||!std::isfinite(a.maxSpread)||!std::isfinite(a.slewPerSecond)||a.minFlow<=0||a.maxFlow<a.minFlow||a.maxFlow>l.flow||a.maxSpread<=0||a.maxSpread>l.flow||a.slewPerSecond<=0||a.slewPerSecond>l.flow)return false;
+    const auto& learn=p.phases[a.learning];const auto& flow=p.phases[a.learning+1];
+    return learn.meta.pressureMode&&learn.meta.preinfusionFinished&&!learn.meta.soakEnabled&&learn.end>0&&learn.stop.timeMs>0&&a.windowMs<=uint32_t(learn.stop.timeMs)&&learn.transitionMs<=uint32_t(learn.stop.timeMs)-a.windowMs&&
+           !flow.meta.pressureMode&&flow.end>=a.minFlow&&flow.end<=a.maxFlow&&flow.restriction>0&&flow.restriction<=l.pressure;
 }
 struct ProgramSample {float pressure=0,flow=0,weight=0,water=0;};
 enum class ProgramState {Idle, Running, Finished, Fault};
@@ -72,7 +88,7 @@ public:
         for(size_t i=0;i<p.count;++i){const auto& x=p.phases[i];const auto& s=x.stop;
             const float bound=x.meta.pressureMode?limits.pressure:limits.flow;
             if(!temperatureOverrideValid(x.temperatureC,limits)||!x.meta.valid()||x.meta.preinfusionTarget>limits.pressure||x.meta.multiFlowStart>limits.pressure||x.meta.transitionFlowStart>limits.pressure||!field(x.start,bound)||!field(x.end,bound)||(x.end<0&&!noMaintenanceSoak(x))||!field(x.restriction,x.meta.pressureMode?limits.flow:limits.pressure)||unsigned(x.curve)>unsigned(Curve::Instant)||x.transitionMs>limits.timeMs||!duration(s.timeMs,limits)||!field(s.pressureAbove,limits.pressure)||!field(s.pressureBelow,limits.pressure)||!field(s.flowAbove,limits.flow)||!field(s.flowBelow,limits.flow)||!field(s.weight,limits.weight)||!field(s.water,limits.water))return false;
-        }return true;
+        }return adaptiveValid(p,limits);
     }
 private:
     bool sampleValid(ProgramSample s)const{return std::isfinite(s.pressure)&&std::isfinite(s.flow)&&s.flow>=0&&std::isfinite(s.weight)&&s.weight>=lastSample_.weight&&std::isfinite(s.water)&&s.water>=lastSample_.water;}

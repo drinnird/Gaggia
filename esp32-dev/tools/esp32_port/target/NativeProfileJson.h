@@ -1,5 +1,5 @@
 #pragma once
-// Native v1/v2 recipe interchange. Bounded schema parser, no dynamic memory,
+// Native v1/v2/v3 recipe interchange. Bounded schema parser, no dynamic memory,
 // no GPIO, no I/O, no implicit selection. Service-owner only. Not Gen3 JSON.
 #include "ProfileLibrary.h"
 #include <cerrno>
@@ -15,8 +15,8 @@ public:
     static constexpr size_t MaxBytes=16384;
     // Response-only bound: escaped name, header/global fields, 13 floats
     // (including phase temperature), 3 integers, booleans and punctuation per
-    // phase. %.17g of finite binary32 fits 32 bytes; int64 text fits 21.
-    static constexpr size_t MaxEncodedBytes=320+2*ProfileName::Capacity+Program::Capacity*(13*32+3*21+128);
+    // phase. %.17g of finite binary32 fits 26 bytes (sign, 17 digits, decimal, exponent; fixed notation uses at most four leading zeros); int64 text fits 21.
+    static constexpr size_t MaxEncodedBytes=640+2*ProfileName::Capacity+Program::Capacity*(13*26+3*21+128);
     // Output remains unchanged on rejection. Caller supplies the machine's
     // reviewed recipe limits; these are not independent hardware limits.
     static NativeJsonResult decode(const char* text,size_t length,PhaseLimits limits,NativeRecipe& out){
@@ -27,13 +27,13 @@ public:
         unsigned seen=0,version=0;size_t temperatureCount=0;
         for(unsigned i=0;;++i){
             if(i&&r.take('}'))break;
-            if(i>=6)return NativeJsonResult::Invalid;
+            if(i>=7)return NativeJsonResult::Invalid;
             if(i&&!r.take(','))return NativeJsonResult::Invalid;
-            const int k=r.key({"format","name","stop","phases","temperature_c","phase_temperatures_c"});
+            const int k=r.key({"format","name","stop","phases","temperature_c","phase_temperatures_c","adaptive"});
             if(k<0||(seen&(1u<<k))||!r.take(':'))return NativeJsonResult::Invalid;
             seen|=1u<<k;
             switch(k){
-            case 0: {const int k=r.key({"gaggia-native-v1","gaggia-native-v2"});if(k<0)return NativeJsonResult::Invalid;version=unsigned(k+1);break;}
+            case 0: {const int k=r.key({"gaggia-native-v1","gaggia-native-v2","gaggia-native-v3"});if(k<0)return NativeJsonResult::Invalid;version=unsigned(k+1);break;}
             case 1: {char b[ProfileName::Capacity];size_t n=0;if(!r.string(b,sizeof b,n)||!v.name.assign(b,n))return NativeJsonResult::Invalid;break;}
             case 2: if(!global(r,v.program.stop,limits))return NativeJsonResult::Invalid;break;
             case 3: if(!phases(r,v.program,limits))return NativeJsonResult::Invalid;break;
@@ -43,10 +43,13 @@ public:
                 do{if(temperatureCount==Program::Capacity||!r.number(v.program.phases[temperatureCount++].temperatureC,limits.temperatureMax))return NativeJsonResult::Invalid;}while(r.take(','));
                 if(!r.take(']'))return NativeJsonResult::Invalid;
                 break;
+            case 6: {auto& a=v.program.adaptive;int64_t learning,samples,spacing,window;
+                if(!r.take('[')||!r.integer(learning,0,Program::Capacity-2)||!r.take(',')||!r.integer(samples,3,16)||!r.take(',')||!r.integer(spacing,1,UINT16_MAX)||!r.take(',')||!r.integer(window,1,limits.timeMs)||!r.take(',')||!r.number(a.minFlow,limits.flow,false)||!r.take(',')||!r.number(a.maxFlow,limits.flow,false)||!r.take(',')||!r.number(a.maxSpread,limits.flow,false)||!r.take(',')||!r.number(a.slewPerSecond,limits.flow,false)||!r.take(']'))return NativeJsonResult::Invalid;
+                a.learning=uint8_t(learning);a.minSamples=uint8_t(samples);a.spacingMs=uint16_t(spacing);a.windowMs=uint32_t(window);break;}
             default:return NativeJsonResult::Invalid;
             }
         }
-        if(!r.done()||!((version==1&&seen==15)||(version==2&&seen==63&&temperatureCount==v.program.count&&hasTemperatureOverrides(v.program)))||!LegacyProgram::validate(v.program,limits))return NativeJsonResult::Invalid;
+        if(!r.done()||!((version==1&&seen==15)||(version==2&&seen==63&&temperatureCount==v.program.count&&hasTemperatureOverrides(v.program))||(version==3&&seen==127&&temperatureCount==v.program.count&&v.program.adaptive.enabled()))||!LegacyProgram::validate(v.program,limits))return NativeJsonResult::Invalid;
         out=v;return NativeJsonResult::Ok;
     }
     // Complete JSON or failure (length=0); buffer need not be NUL terminated.
@@ -58,15 +61,15 @@ public:
         length=0;ProfileName name;
         if(!name.assign(sourceName.bytes.data(),sourceName.size)||!LegacyProgram::validate(program,limits))return NativeJsonResult::Invalid;
         if(!text)return NativeJsonResult::NoSpace;
-        const bool v2=hasTemperatureOverrides(program);
-        Writer w{text,cap<MaxBytes?cap:MaxBytes};w.put(v2?"{\"format\":\"gaggia-native-v2\",\"name\":" : "{\"format\":\"gaggia-native-v1\",\"name\":");w.string(name);w.put(",\"stop\":[");
+        const bool v3=program.adaptive.enabled(),v2=v3||hasTemperatureOverrides(program);
+        Writer w{text,cap<MaxBytes?cap:MaxBytes};w.put(v3?"{\"format\":\"gaggia-native-v3\",\"name\":" : v2?"{\"format\":\"gaggia-native-v2\",\"name\":" : "{\"format\":\"gaggia-native-v1\",\"name\":");w.string(name);w.put(",\"stop\":[");
         w.integer(program.stop.timeMs);w.comma();w.number(program.stop.weight);w.comma();w.number(program.stop.water);w.put("],\"phases\":[");
         for(size_t i=0;i<program.count;++i){if(i)w.comma();const auto& x=program.phases[i];const auto& m=x.meta;const auto& s=x.stop;
             w.put("{\"predictive\":[");w.boolean(m.pressureMode);w.comma();w.boolean(m.preinfusionFinished);w.comma();w.boolean(m.soakEnabled);w.comma();w.boolean(m.reduceRisingFlow);w.comma();w.number(m.preinfusionTarget);w.comma();w.number(m.multiFlowStart);w.comma();w.number(m.transitionFlowStart);
             w.put("],\"target\":[");w.number(x.start);w.comma();w.number(x.end);w.comma();w.number(x.restriction);w.comma();w.integer(unsigned(x.curve));w.comma();w.integer(x.transitionMs);
             w.put("],\"stop\":[");w.integer(s.timeMs);w.comma();w.number(s.pressureAbove);w.comma();w.number(s.pressureBelow);w.comma();w.number(s.flowAbove);w.comma();w.number(s.flowBelow);w.comma();w.number(s.weight);w.comma();w.number(s.water);w.put("]}");
         }
-        w.ch(']');if(v2){w.put(",\"temperature_c\":");w.number(program.temperatureC);w.put(",\"phase_temperatures_c\":[");for(size_t i=0;i<program.count;++i){if(i)w.comma();w.number(program.phases[i].temperatureC);}w.ch(']');}w.ch('}');if(!w.ok)return NativeJsonResult::NoSpace;
+        w.ch(']');if(v2){w.put(",\"temperature_c\":");w.number(program.temperatureC);w.put(",\"phase_temperatures_c\":[");for(size_t i=0;i<program.count;++i){if(i)w.comma();w.number(program.phases[i].temperatureC);}w.ch(']');}if(v3){const auto& a=program.adaptive;w.put(",\"adaptive\":[");w.integer(a.learning);w.comma();w.integer(a.minSamples);w.comma();w.integer(a.spacingMs);w.comma();w.integer(a.windowMs);w.comma();w.number(a.minFlow);w.comma();w.number(a.maxFlow);w.comma();w.number(a.maxSpread);w.comma();w.number(a.slewPerSecond);w.ch(']');}w.ch('}');if(!w.ok)return NativeJsonResult::NoSpace;
         length=w.pos;return NativeJsonResult::Ok;
     }
 private:

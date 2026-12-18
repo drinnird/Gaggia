@@ -37,3 +37,9 @@ Source metrics excluding host tests: 51 portable firmware headers 360,669 -> 362
 
 ### WP47 continuing efficiency
 Validate the immutable replay model once, use private checked-range interpolation at each sample (7,200 exact interval comparisons), reduce plan-level scratch from 101 bool elements to three unsigned levels, avoid aggregate report copies through service-only references. No changes to production control/ISR path, no target-size or speed measurements yet. Retain WP45/46 optimizations and all regression gates. New link anchors deliberately retain diagnostic candidate code; do not mistake this for production footprint.
+
+## WP48
+WP47 verified static RAM 100484 B, app flash 1198125 B and binary headroom 630304 B. WP48 uses a single caller-owned bounded training pool released after fit; no per-run max arrays or standalone training allocation. The new service object itself costs 8944 host bytes and requires target sizing. `fit()` no longer duplicates the entire result on stack: same GCC host -O2 -fstack-usage frame 2832 -> 496 B, 2336 B saved (82.5%). Linked flash and actual target stack/heap pending. No orphan removals. Existing WP45 and WP46 tests passed locally; no capacity or security reductions.
+
+## WP49
+Eliminate full temporary record copies in validated profile create/replace and remove the unused private validation helper. Intermediate v3 baseline host GCC `-O2 -fstack-usage`: create 1424 B, replace 1408 B (+8 B wrapper); optimized inlined wrappers each 176 B. These are individual frames, not total stack or target measurements. Adaptive metadata adds 24 B per host Program, GPL3 maximum image adds 200 B, and the dashboard grows; no net resource saving is claimed. Prior CRC, journal and response-budget gates retained. See `CALIBRATION-ADAPTIVE-WP49.md`.

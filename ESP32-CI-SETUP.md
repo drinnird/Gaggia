@@ -80,3 +80,9 @@ WP43 adds the required `pump_wizard_evidence_regressions` host check and inert `
 
 ### WP47 consolidated diagnostics
 WP47 is cumulative over WP46; run WP47 directly without a separate WP46 run. Expect 55 mandatory stages and 37 link anchors. The additional `wizard_service_regressions` stage covers nonblocking shadow mailbox, typed measurement validation, standalone frozen existing/factory verification and exact interpolation regression. The probe remains inert; never flash it. All preceding stage requirements remain unchanged.
+
+### WP48 consolidated diagnostics
+WP48 adds the mandatory `wizard_capture_regressions` stage and `gaggia_wizard_capture_link_check`. Expect 56 diagnostic stages and 38 anchors; anchor count is now generated from the actual required set. The service candidate is inert; no local authorization hardware or physical actuation is enabled. See `esp32-dev/WIZARD-CAPTURE-SERVICE.md`.
+
+### WP49 consolidated diagnostics
+WP49 is cumulative over WP48. New required `calibration_adaptive_regressions` (C++ sanitizer and Node) and three inert link anchors. Expect 57 stages and 41 retained target entries. `esp32-dev/CALIBRATION-ADAPTIVE-WP49.md` defines current preview-only scope and storage restrictions. No physical actuation or production flash authorization.

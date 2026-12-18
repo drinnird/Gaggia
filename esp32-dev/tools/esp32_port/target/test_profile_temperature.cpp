@@ -40,7 +40,7 @@ static void formats(){
     assert(b.erase(2,2,1)==ProfileResult::Ok);auto k=image(b,d);assert(d[3]=='1'&&k==n);assert(disabled.restore(d.data(),k));
     ProfileLibrary full(limits);char name[96];std::memset(name,'x',sizeof name);assert(r.name.assign(name,sizeof name));r.program.count=16;for(auto& p:r.program.phases){p.end=2;p.stop.timeMs=1000;p.temperatureC=92;}
     for(unsigned i=0;i<8;++i)assert(full.create(full.generation(),r.name,r.program,id)==ProfileResult::Ok);
-    assert(image(full,c)==ProfileLibrary::MaxImage&&recovered.restore(c.data(),c.size()));
+    assert(image(full,c)==ProfileLibrary::MaxV2Image&&recovered.restore(c.data(),ProfileLibrary::MaxV2Image));
     std::cout<<"1000 v2 native round trips, "<<phases<<" phases, "<<json.size()<<" truncated JSON prefixes, "<<m<<" mixed-version journal cut prefixes, "<<m*8<<" image bit flips, full v2 image and v1 downgrade after explicit removal of overrides passed.\n";
 }
 static void control(){

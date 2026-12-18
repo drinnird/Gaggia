@@ -21,7 +21,7 @@ static bool restore(ProfileLibrary& b,const uint8_t* p,size_t n){
 }
 int main(){
     std::mt19937 rng(450044);Image original{},altered{},after{},previous{};
-    for(size_t n=0;n<=original.size();++n){if(n)original[n-1]=uint8_t(rng());assert(ProfileLibrary::checksum(original.data(),n)==referenceCrc(original.data(),n));}
+    for(size_t n=0;n<=ProfileLibrary::MaxV2Image;++n){if(n)original[n-1]=uint8_t(rng());assert(ProfileLibrary::checksum(original.data(),n)==referenceCrc(original.data(),n));}
     unsigned accepted=0,rejected=0;
     for(unsigned version=0;version<2;++version){
         ProfileLibrary bank(limits),live(limits);add(live,2,false);
@@ -44,6 +44,6 @@ int main(){
     // Golden digest independently generated from the actual WP44 implementation.
     assert(accepted==1168&&rejected==8832&&digest==0x716218e18830cb2dULL);
 #endif
-    std::cout<<"CRC equivalent for "<<original.size()+1<<" lengths; 10000 corpus cases ("<<accepted<<" accepted, "<<rejected<<" rejected), digest="<<std::hex<<digest<<std::dec<<"\n";
+    std::cout<<"CRC equivalent for "<<ProfileLibrary::MaxV2Image+1<<" lengths; 10000 corpus cases ("<<accepted<<" accepted, "<<rejected<<" rejected), digest="<<std::hex<<digest<<std::dec<<"\n";
     std::cout<<"Host ABI: profile bank="<<sizeof(ProfileLibrary)<<", journal="<<sizeof(ProfileJournal)<<", program="<<sizeof(Program)<<", record="<<sizeof(ProfileRecord)<<" bytes.\n";
 }
