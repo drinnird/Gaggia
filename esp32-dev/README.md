@@ -31,3 +31,5 @@ WP52 adds shadow runtime adaptive observation, single selected recipe ownership,
 WP53 fixes both reported WP52 CI root failures, consolidates bounded service encoders, improves graph/Nextion work and fixes calibration report mappings. See [audit results](WP53-AUDIT-RESULTS.md). A separate standalone USB-only passive bench project is compile-only until verified; never flash the SDK probe or connect the passive bench to machine wiring. All prior required checks are retained.
 
 WP54: [standalone synthetic runtime USB bench](RUNTIME-BENCH-WP54.md) adds dual-core on-device performance instrumentation while retaining WP53 controller logic. No connected machine testing or Wi-Fi/TLS runtime qualification.
+
+WP55: AP-only TLS and read-only bench dashboard with actual network counters, frozen WP54-compatible release protocol, and conservative static ISR lock-address evidence. See [WP55 network runtime](WP55-NETWORK-RUNTIME.md). Still USB-only synthetic bench, not deployable machine firmware.

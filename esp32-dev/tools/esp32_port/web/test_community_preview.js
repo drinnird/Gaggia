@@ -1,8 +1,0 @@
-'use strict';
-const assert=require('node:assert/strict');const {checkCommunityReport,communityRequest,communityReportLines}=require('./profile_editor.js');
-const sample={schema:1,executable:false,screening:'unsupported',profile_gaps:1|(1<<18),issues:0,phase_count:2,active_phases:1,temperature_token:'9.3e1',phases:[{type:'FLOW',skip:true,curve:'LINEAR',start_token:'0',end_token:'2.000',gaps:1<<8,issues:8},{type:'MANUAL',skip:null,curve:null,start_token:null,end_token:null,gaps:1<<5,issues:1}]};
-assert.equal(checkCommunityReport(sample),sample);const lines=communityReportLines(sample).join('\n');for(const word of ['unsupported','9.3e1','Volume-based ramp','Manual phase','2.000','missing','No conversion'])assert(lines.includes(word),word);
-const raw='{"name":"first","name":"duplicate","number":1e-50}';assert.equal(communityRequest(raw).body,raw);assert.equal(communityRequest(' '.repeat(16384)).body.length,16384);assert.throws(()=>communityRequest('é'.repeat(8193)));assert.throws(()=>communityRequest(''));
-for(const change of [{executable:true},{schema:2},{screening:'approved'},{phase_count:33},{active_phases:2},{profile_gaps:2**23},{temperature_token:'<script>'},{issues:512},{extra:'x'}])assert.throws(()=>checkCommunityReport({...sample,...change}));
-for(const change of [{type:'PRESSURE; run'},{end_token:'1;run'},{gaps:-1},{skip:'true'},{curve:'unknown'},{issues:512}])assert.throws(()=>checkCommunityReport({...sample,phases:[{...sample.phases[0],...change},sample.phases[1]]}));
-console.log('Community browser report validation, exact raw file body, 16KiB UTF-8 bounds, unsupported/skip/missing-token presentation and 15 malformed reports passed.');

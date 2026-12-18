@@ -10,6 +10,7 @@ import struct
 import tempfile
 import zipfile
 import package_runtime_bench as p
+from flasher_v11_fixtures import fixed
 
 
 def rejects(fn):
@@ -60,28 +61,27 @@ def main():
         core = tmp / 'pio'
         boot_app = core / 'packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin'
         boot_app.parent.mkdir(parents=True)
-        boot_app.write_bytes(b'\xff' * 0x2000)
+        boot_app.write_bytes(fixed('boot_app0.bin'))
         build = root / '.pio/build' / p.ENV
         build.mkdir(parents=True)
         header = bytes([0xe9, 1, 2, 0x20]) + bytes(20)
         (build / 'bootloader.bin').write_bytes(header + b'bootloader fixture')
-        app = header + p.MARKER + b' ONLY SYNTHETIC TEST FIXTURE'
+        app = header + p.MARKER + p.REVISION_MARKER + b' ONLY SYNTHETIC TEST FIXTURE'
         (build / 'firmware.bin').write_bytes(app)
-        rows = b''.join(struct.pack('<HBBII16sI', 0x50aa, k, t, o, sz, name.encode(), 0) for k,t,o,sz,name in [(1,2,0x9000,0x5000,'nvs'),(1,0,0xe000,0x2000,'otadata'),(0,16,0x10000,0x140000,'app0'),(0,17,0x150000,0x140000,'app1')])
-        table = rows + b'\xeb\xeb' + b'\xff' * 14 + hashlib.md5(rows).digest()
-        table += b'\xff' * (0xc00 - len(table))
+        table = fixed('partitions.bin')
         (build / 'partitions.bin').write_bytes(table)
         env = tmp / 'env.txt'
         extra = [('0x1000', str(build / 'bootloader.bin')), ('0x8000', '$BUILD_DIR/partitions.bin'), ('0xe000', str(boot_app))]
         env.write_text(repr({'ESP32_APP_OFFSET':'0x10000','FLASH_EXTRA_IMAGES':extra}))
         report = tmp / 'report.json'
-        evidence = {'machine_driver_symbols':0,'forced_anchors':0,'project_machine_driver_sources':0,'runtime_tasks':2,'synthetic_only':True,'synthetic_controller_headers':25,'hardware_qualification':False,'binary_sha256':p.digest(app),'binary_bytes':len(app)}
+        evidence = {'machine_driver_symbols':0,'forced_anchors':0,'project_machine_driver_sources':0,'runtime_tasks':2,'synthetic_only':True,'synthetic_controller_headers':25,'hardware_qualification':False,'binary_sha256':p.digest(app),'binary_bytes':len(app),'development_revision':55,'network_bench':True,'network_transport':'tls12-ap-only'}
         report.write_text(json.dumps(evidence))
         args = (root,a.inspector,env,core,report,tmp/'bundle','1'*40,'12345','1')
         p.package(*args)
         with zipfile.ZipFile(tmp/'bundle/Gaggia-WP54-Runtime-USB-Bench.zip') as z:
             m = json.loads(z.read('manifest.json'))
             assert [x['offset'] for x in m['parts']] == [0x1000,0x8000,0xe000,0x10000]
+            assert m['development_revision']==55 and m['release_protocol']=='wp54-runtime-v1'
             assert not m['machine_firmware'] and not m['hardware_qualified'] and not m['automatic_erase']
             for part in m['parts']:
                 assert p.digest(z.read(part['path'])) == part['sha256']
@@ -100,6 +100,8 @@ def main():
         rejects(lambda:p.image(bad,'wrong flash size'))
         bad = bytearray(app); bad[2] = 0
         rejects(lambda:p.image(bad,'wrong flash mode'))
+        assert p.fixed_compatible('partitions.bin',table) and not p.fixed_compatible('partitions.bin',table+b'x')
+        assert p.fixed_compatible('boot_app0.bin',boot_app.read_bytes()) and not p.fixed_compatible('boot_app0.bin',b'\xff'*8192)
         invalid_report=copy.deepcopy(evidence); invalid_report['machine_driver_symbols']=1
         report.write_text(json.dumps(invalid_report))
         rejects(lambda:p.package(*args[:5],tmp/'bad-bundle',*args[6:]))
@@ -116,6 +118,8 @@ def main():
     print('PASS: synthetic packaging, exact offsets, SHA-256, source lock, 16 original rejection checks and six isolated staging rejection checks. No SDK compile or physical testing.')
     from test_verify_runtime_release import main as gate_tests
     gate_tests()
+    import subprocess,sys
+    subprocess.run([sys.executable,"-B",str(a.inspector.with_name("test_regression_cache.py"))],check=True)
 
 if __name__ == '__main__':
     main()

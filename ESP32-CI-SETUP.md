@@ -101,3 +101,6 @@ WP52 CI failed (53 PASS, 3 FAIL, 4 SKIPPED); WP51 is the last verified target. W
 
 ### WP54 runtime USB bench
 The WP54 overlay preserves WP53 cumulative gates and adds runtime dependency equality, composition, scenario regressions, separate SDK runtime compile and symbol inspection (68 expected). See `esp32-dev/RUNTIME-BENCH-WP54.md`. The separate firmware overlay replaces the existing automatic release workflow filename on `esp32-firmware` so only the WP54 runtime USB package is published. No target executable is produced locally. Do not flash the machine SDK probe.
+
+### WP55 unified release
+Continue using `esp32-firmware` as the only required build/release branch. The WP54 v1 release-family names and 71 mandatory stage identities remain fixed for flasher v1.1. WP55 expands the runtime, packaging and ISR audit checks inside those existing groups. See `GITHUB-WP55-FIRMWARE-BUILD.md` and `esp32-dev/WP55-NETWORK-RUNTIME.md`. Only the isolated synthetic USB bench is exported. No change to original firmware or machine authority.
