@@ -89,7 +89,7 @@ public:
     }
     // Canonical little-endian image, no struct padding, native bools or
     // architecture-dependent size_t. CRC detects damage, NOT malicious edits.
-    // Two disjoint buffers/library instances allow a future A/B flash journal.
+    // Stable, disjoint encoded bytes permit transactional two-pass recovery.
     static constexpr size_t MaxLegacyImage=33+Capacity*(9+ProfileName::Capacity+13+Program::Capacity*58)+4;
     static constexpr size_t MaxImage=33+Capacity*(9+ProfileName::Capacity+17+Program::Capacity*62)+4;
     bool encode(uint8_t* out,size_t cap,size_t& size)const{
@@ -102,52 +102,66 @@ public:
         uint32_t crc=checksum(out,w.pos);Writer tail{out+w.pos,cap-w.pos};tail.u32(crc);if(!tail.ok)return false;
         size=w.pos+4;return true;
     }
-    // Transactional restore; scratch may change on failure, live does not.
-    bool restore(const uint8_t* in,size_t n,ProfileLibrary& scratch){
-        if(&scratch==this)return false;
-        scratch.limits_=limits_;if(!scratch.decode(in,n))return false;
-        *this=scratch;return true;
+    // Both passes operate on the same immutable, disjoint, service-owned image.
+    // The validation pass touches no live data. Materialization uses the exact
+    // same field decoder and cannot fail for that already validated image.
+    // No other owner may read/write this bank or image during restore.
+    bool restore(const uint8_t* in,size_t n){
+        if(overlaps(in,n))return false;
+        uint32_t generation=0;
+        if(!parseImage(in,n,generation,nullptr))return false;
+        return parseImage(in,n,generation,this);
     }
-    // Destructive validation on a dedicated scratch bank, never on live data.
-    bool inspectImage(const uint8_t* in,size_t n,uint32_t& generation){
-        if(!decode(in,n))return false;
-        generation=generation_;return true;
+    bool inspectImage(const uint8_t* in,size_t n,uint32_t& generation)const{
+        return parseImage(in,n,generation,nullptr);
     }
     enum class Recovery {None,First,Second,Conflict};
-    // Boot-only A/B image selection. Actual flash I/O is not installed.
-    Recovery recover(const uint8_t* a,size_t na,const uint8_t* b,size_t nb,ProfileLibrary& scratch){
-        if(&scratch==this)return Recovery::None;
-        scratch.limits_=limits_;
-        const bool va=scratch.decode(a,na);const uint32_t ga=scratch.generation_;
-        const bool vb=scratch.decode(b,nb);const uint32_t gb=scratch.generation_;
+    // Boot-only A/B selection; no full scratch bank.
+    Recovery recover(const uint8_t* a,size_t na,const uint8_t* b,size_t nb){
+        uint32_t ga=0,gb=0;
+        const bool va=!overlaps(a,na)&&inspectImage(a,na,ga),vb=!overlaps(b,nb)&&inspectImage(b,nb,gb);
         if(!va&&!vb)return Recovery::None;
         if(va&&vb&&ga==gb&&(na!=nb||std::memcmp(a,b,na)))return Recovery::Conflict;
-        if(va&&(!vb||ga>=gb))return restore(a,na,scratch)?Recovery::First:Recovery::None;
-        *this=scratch;return Recovery::Second;
+        if(va&&(!vb||ga>=gb))return restore(a,na)?Recovery::First:Recovery::None;
+        return restore(b,nb)?Recovery::Second:Recovery::None;
     }
-    static uint32_t checksum(const uint8_t* p,size_t n){uint32_t crc=~uint32_t(0);for(size_t i=0;i<n;++i){crc^=p[i];for(unsigned b=0;b<8;++b)crc=(crc>>1)^(0xedb88320u&uint32_t(0u-(crc&1u)));}return ~crc;}
+    // Same IEEE CRC-32 polynomial, two nibble steps instead of eight bit steps.
+    // 64 bytes of constant data; no dynamic table initialization.
+    static uint32_t checksum(const uint8_t* p,size_t n){
+        static constexpr uint32_t table[]={0x00000000u,0x1db71064u,0x3b6e20c8u,0x26d930acu,0x76dc4190u,0x6b6b51f4u,0x4db26158u,0x5005713cu,0xedb88320u,0xf00f9344u,0xd6d6a3e8u,0xcb61b38cu,0x9b64c2b0u,0x86d3d2d4u,0xa00ae278u,0xbdbdf21cu};
+        uint32_t crc=~uint32_t(0);for(size_t i=0;i<n;++i){crc^=p[i];crc=(crc>>4)^table[crc&15u];crc=(crc>>4)^table[crc&15u];}return ~crc;
+    }
 private:
     static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"IEEE binary32 required");
-    bool decode(const uint8_t* in,size_t n){
+    bool overlaps(const uint8_t* in,size_t n)const{
+        if(!in||!n)return false;
+        const auto a=reinterpret_cast<uintptr_t>(in),b=reinterpret_cast<uintptr_t>(this);
+        return a<=b?b-a<n:a-b<sizeof(*this);
+    }
+    bool parseImage(const uint8_t* in,size_t n,uint32_t& generation,ProfileLibrary* dest)const{
         if(!in||n<37||n>MaxImage)return false;
-        Reader crc{in+n-4,4};if(crc.u32()!=checksum(in,n-4))return false;
+        // Materialization is private and reached only after complete validation
+        // of the same stable bytes. Avoid a second CRC pass in that case.
+        if(!dest){Reader crc{in+n-4,4};if(crc.u32()!=checksum(in,n-4))return false;}
         Reader r{in,n-4};const auto magic=r.u32();const bool v2=magic==0x324c5047u;if(!v2&&magic!=0x314c5047u)return false;
-        count_=0;favorites_.fill(0);for(auto& p:records_)p={};generation_=r.u32();nextId_=r.u32();const size_t count=r.u8();
-        if(count>Capacity||!nextId_||nextId_>uint64_t(generation_)+1)return false;
-        for(auto& f:favorites_)f=r.u32();
-        uint32_t lastId=0;bool anyTemperature=false;
+        const uint32_t gen=r.u32(),nextId=r.u32();const size_t count=r.u8();
+        if(count>Capacity||!nextId||nextId>uint64_t(gen)+1)return false;
+        std::array<uint32_t,FavoriteCount> favorites{};for(auto& f:favorites)f=r.u32();
+        std::array<uint32_t,Capacity> ids{};uint32_t lastId=0;bool anyTemperature=false;
         for(size_t i=0;i<count;++i){
-            auto& p=records_[i];p.id=r.u32();p.revision=r.u32();const size_t len=r.u8();
+            ProfileRecord p{};p.id=r.u32();p.revision=r.u32();const size_t len=r.u8();
             if(!r.ok||len>ProfileName::Capacity||len>r.remaining()||!p.name.assign(reinterpret_cast<const char*>(r.data+r.pos),len))return false;
             r.pos+=len;readProgram(r,p.program,v2);
-            if(!r.ok||p.id<=lastId||p.id>=nextId_||p.revision>generation_||!valid(p))return false;
-            anyTemperature|=hasTemperatureOverrides(p.program);lastId=p.id;++count_;
+            if(!r.ok||p.id<=lastId||p.id>=nextId||!p.revision||p.revision>gen||!LegacyProgram::validate(p.program,limits_))return false;
+            anyTemperature|=hasTemperatureOverrides(p.program);lastId=p.id;ids[i]=p.id;
+            if(dest)dest->records_[i]=p;
         }
-        for(size_t i=0;i<FavoriteCount;++i){auto f=favorites_[i];if(!f)continue;if(!find(f))return false;for(size_t j=0;j<i;++j)if(favorites_[j]==f)return false;}
+        for(size_t i=0;i<FavoriteCount;++i){auto f=favorites[i];if(!f)continue;bool found=false;for(size_t j=0;j<count;++j)found|=ids[j]==f;if(!found)return false;for(size_t j=0;j<i;++j)if(favorites[j]==f)return false;}
         if(!r.ok||r.remaining()||(v2&&!anyTemperature))return false;
-        return true;
+        if(dest){for(size_t i=count;i<Capacity;++i)dest->records_[i]={};dest->favorites_=favorites;dest->count_=count;dest->generation_=gen;dest->nextId_=nextId;}
+        generation=gen;return true;
     }
-    bool valid(const ProfileRecord& r)const{ProfileName n;LegacyProgram validator(limits_);return r.id&&r.revision&&n.assign(r.name.bytes.data(),r.name.size)&&validator.load(r.program);}
+    bool valid(const ProfileRecord& r)const{ProfileName n;return r.id&&r.revision&&n.assign(r.name.bytes.data(),r.name.size)&&LegacyProgram::validate(r.program,limits_);}
     struct Writer{
         uint8_t* data;size_t cap,pos=0;bool ok=true;
         void u8(uint8_t x){if(!ok||pos>=cap){ok=false;return;}data[pos++]=x;}

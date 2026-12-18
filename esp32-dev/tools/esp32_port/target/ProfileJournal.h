@@ -9,7 +9,6 @@ enum class SlotMatch {Equal,Different,IoError};
 enum class JournalResult {Ok,Empty,Unchanged,Busy,Unavailable,Corrupt,Conflict,IoError,VerifyFailed};
 class ProfileJournal {
 public:
-    explicit ProfileJournal(PhaseLimits limits):scratch_(limits){}
     bool ready()const{return ready_;}
     uint32_t durableGeneration()const{return generation_;}
     int activeSlot()const{return active_;}
@@ -17,7 +16,7 @@ public:
     // different from an unreadable or corrupt one. Never auto-format.
     template<class Io> JournalResult boot(Io& io,ProfileLibrary& bank,bool outputsOff){
         if(!outputsOff||ready_)return JournalResult::Busy;
-        Candidate a=inspect(io,0),b=inspect(io,1);
+        Candidate a=inspect(io,0,bank),b=inspect(io,1,bank);
         if(a.status==SlotRead::IoError||b.status==SlotRead::IoError)return JournalResult::IoError;
         if(!a.valid&&!b.valid){
             if(a.status!=SlotRead::Missing||b.status!=SlotRead::Missing)return JournalResult::Corrupt;
@@ -32,10 +31,10 @@ public:
         }
         const int pick=a.valid&&(!b.valid||a.generation>=b.generation)?0:1;
         const auto chosen=pick==0?a:b;
-        const auto check=inspect(io,pick);
+        const auto check=inspect(io,pick,bank);
         if(check.status==SlotRead::IoError)return JournalResult::IoError;
         if(!check.valid||check.generation!=chosen.generation||check.size!=chosen.size)return JournalResult::Corrupt;
-        if(!bank.restore(buffer_.data(),check.size,scratch_))return JournalResult::Corrupt;
+        if(!bank.restore(buffer_.data(),check.size))return JournalResult::Corrupt;
         active_=pick;generation_=check.generation;ready_=true;return JournalResult::Ok;
     }
     // The view must come from the actual controller's granted Storage state,
@@ -58,12 +57,14 @@ public:
     }
 private:
     struct Candidate{SlotRead status=SlotRead::Invalid;bool valid=false;uint32_t generation=0;size_t size=0;};
-    template<class Io> Candidate inspect(Io& io,int slot){
+    template<class Io> Candidate inspect(Io& io,int slot,const ProfileLibrary& bank){
         Candidate c;c.status=io.read(slot,buffer_.data(),buffer_.size(),c.size);
-        if(c.status==SlotRead::Ok&&c.size<=buffer_.size())c.valid=scratch_.inspectImage(buffer_.data(),c.size,c.generation);
+        if(c.status==SlotRead::Ok&&c.size<=buffer_.size())c.valid=bank.inspectImage(buffer_.data(),c.size,c.generation);
         return c;
     }
-    ProfileLibrary scratch_;std::array<uint8_t,ProfileLibrary::MaxImage> buffer_{};
+    std::array<uint8_t,ProfileLibrary::MaxImage> buffer_{};
     bool ready_=false;int active_=-1;uint32_t generation_=0;
 };
+// Prevent accidental reintroduction of an always-resident duplicate bank.
+static_assert(sizeof(ProfileJournal)<=ProfileLibrary::MaxImage+64,"Profile journal workspace budget");
 }

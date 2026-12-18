@@ -30,17 +30,17 @@ static void formats(){
     auto prefix=json.substr(0,json.find(",\"temperature_c\""));auto tail=json.substr(prefix.size()+1);tail.pop_back();assert(parse("{"+tail+","+prefix.substr(1)+"}")&&encode(decoded)==json);
     std::mt19937 rng(38);std::uniform_real_distribution<float> t(85,98);unsigned phases=0;
     for(unsigned i=0;i<1000;++i){auto p=r;p.program.count=1+i%16;p.program.temperatureC=i%2?t(rng):-1;for(size_t j=0;j<p.program.count;++j){p.program.phases[j].end=2;p.program.phases[j].stop.timeMs=1000;p.program.phases[j].temperatureC=j==0||j%2?t(rng):-1;}const auto doc=encode(p);assert(parse(doc)&&encode(decoded)==doc);phases+=p.program.count;}
-    ProfileLibrary b(limits),scratch(limits),recovered(limits),disabled(oldLimits);uint32_t id=0;Image a{},c{},d{};
-    assert(b.create(0,v1.name,v1.program,id)==ProfileResult::Ok&&id==1);auto n=image(b,a);assert(a[3]=='1'&&recovered.restore(a.data(),n,scratch)&&image(recovered,d)==n&&!std::memcmp(a.data(),d.data(),n));
+    ProfileLibrary b(limits),recovered(limits),disabled(oldLimits);uint32_t id=0;Image a{},c{},d{};
+    assert(b.create(0,v1.name,v1.program,id)==ProfileResult::Ok&&id==1);auto n=image(b,a);assert(a[3]=='1'&&recovered.restore(a.data(),n)&&image(recovered,d)==n&&!std::memcmp(a.data(),d.data(),n));
     const std::string expectedHex="47504c31010000000200000001000000000000000000000000000000000000000001000000010000000b54656d706572617475726503ffffffff000080bf000080bf00000000000000000000000000000080bf00000040000080bf0400000000f4010000000080bf000080bf000080bf000080bf000080bf000080bf00000000000000000000000000000080bf00000040000080bf0400000000f4010000000080bf000080bf000080bf000080bf000080bf000080bf00000000000000000000000000000080bf00000040000080bf0400000000f4010000000080bf000080bf000080bf000080bf000080bf000080bfce09c699";std::string actualHex;const char* hex="0123456789abcdef";for(size_t i=0;i<n;++i){actualHex+=hex[a[i]>>4];actualHex+=hex[a[i]&15];}assert(actualHex==expectedHex);
-    assert(b.create(1,r.name,r.program,id)==ProfileResult::Ok&&id==2);auto m=image(b,c);assert(c[3]=='2'&&recovered.restore(c.data(),m,scratch)&&image(recovered,d)==m&&!std::memcmp(c.data(),d.data(),m));assert(recovered.find(1)->program.temperatureC==-1&&recovered.find(2)->program.phases[1].temperatureC==85);assert(!disabled.restore(c.data(),m,scratch)&&!disabled.count());
-    for(size_t cut=0;cut<m;++cut)assert(recovered.recover(a.data(),n,c.data(),cut,scratch)==ProfileLibrary::Recovery::First&&recovered.generation()==1);
-    assert(recovered.recover(a.data(),n,c.data(),m,scratch)==ProfileLibrary::Recovery::Second&&recovered.generation()==2);
-    for(size_t bit=0;bit<m*8;++bit){c[bit/8]^=uint8_t(1u<<(bit%8));assert(!recovered.restore(c.data(),m,scratch)&&recovered.generation()==2);c[bit/8]^=uint8_t(1u<<(bit%8));}
-    assert(b.erase(2,2,1)==ProfileResult::Ok);auto k=image(b,d);assert(d[3]=='1'&&k==n);assert(disabled.restore(d.data(),k,scratch));
+    assert(b.create(1,r.name,r.program,id)==ProfileResult::Ok&&id==2);auto m=image(b,c);assert(c[3]=='2'&&recovered.restore(c.data(),m)&&image(recovered,d)==m&&!std::memcmp(c.data(),d.data(),m));assert(recovered.find(1)->program.temperatureC==-1&&recovered.find(2)->program.phases[1].temperatureC==85);assert(!disabled.restore(c.data(),m)&&!disabled.count());
+    for(size_t cut=0;cut<m;++cut)assert(recovered.recover(a.data(),n,c.data(),cut)==ProfileLibrary::Recovery::First&&recovered.generation()==1);
+    assert(recovered.recover(a.data(),n,c.data(),m)==ProfileLibrary::Recovery::Second&&recovered.generation()==2);
+    for(size_t bit=0;bit<m*8;++bit){c[bit/8]^=uint8_t(1u<<(bit%8));assert(!recovered.restore(c.data(),m)&&recovered.generation()==2);c[bit/8]^=uint8_t(1u<<(bit%8));}
+    assert(b.erase(2,2,1)==ProfileResult::Ok);auto k=image(b,d);assert(d[3]=='1'&&k==n);assert(disabled.restore(d.data(),k));
     ProfileLibrary full(limits);char name[96];std::memset(name,'x',sizeof name);assert(r.name.assign(name,sizeof name));r.program.count=16;for(auto& p:r.program.phases){p.end=2;p.stop.timeMs=1000;p.temperatureC=92;}
     for(unsigned i=0;i<8;++i)assert(full.create(full.generation(),r.name,r.program,id)==ProfileResult::Ok);
-    assert(image(full,c)==ProfileLibrary::MaxImage&&recovered.restore(c.data(),c.size(),scratch));
+    assert(image(full,c)==ProfileLibrary::MaxImage&&recovered.restore(c.data(),c.size()));
     std::cout<<"1000 v2 native round trips, "<<phases<<" phases, "<<json.size()<<" truncated JSON prefixes, "<<m<<" mixed-version journal cut prefixes, "<<m*8<<" image bit flips, full v2 image and v1 downgrade after explicit removal of overrides passed.\n";
 }
 static void control(){

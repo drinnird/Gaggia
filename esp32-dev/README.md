@@ -23,3 +23,5 @@ WP36 adds authenticated Gen 3 community JSON inspection in the browser, using th
 WP39 adds a controller-owned, RAM-only default brew-temperature setting with a revision-checked mailbox, authenticated read/apply/receipt routes, and a browser settings view. No blocking work or storage operation in the controller path. See `docs/esp32/WP39_STATUS.md`.
 
 WP43 incorporates the owner-approved adaptive-profile and automatic pump-calibration handoff. Implements increment A's bounded calibration evidence/normalization, rate-model preview and premeasurement frozen holdout records. Wizard actuation, apply/rollback, persistence, adaptive profile schema and flow authority are staged B–D, not enabled. See `ADAPTIVE-PROFILE-PUMP-WIZARD-ROADMAP.md`. The previous WP42 preview and all ordinary control paths are unchanged.
+
+WP45 audits resource usage and removes the full duplicate journal bank, uses pure recipe validation, a byte-compatible nibble CRC and bounded contiguous trace-page copies. Retains all 35 probe anchors and every existing regression, adds resource-efficiency differential gate. See `EFFICIENCY-AUDIT.md`.

@@ -22,7 +22,6 @@ public:
     bool ready()const{return ready_;}
     uint32_t sequence()const{return sequence_;}
     uint16_t durableDeciC()const{return deci_;}
-    bool hasDurable()const{return active_>=0;}
     int activeSlot()const{return active_;}
     template<class Io> JournalResult boot(Io& io,MachineSettings& config,const BootStoragePermit& permit){
         if(!permit.allowed()||ready_)return JournalResult::Busy;

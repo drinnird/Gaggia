@@ -42,14 +42,13 @@ public:
             default:return NativeJsonResult::Invalid;
             }
         }
-        LegacyProgram validator(limits);
-        if(!r.done()||!((version==1&&seen==15)||(version==2&&seen==63&&temperatureCount==v.program.count&&hasTemperatureOverrides(v.program)))||!validator.load(v.program))return NativeJsonResult::Invalid;
+        if(!r.done()||!((version==1&&seen==15)||(version==2&&seen==63&&temperatureCount==v.program.count&&hasTemperatureOverrides(v.program)))||!LegacyProgram::validate(v.program,limits))return NativeJsonResult::Invalid;
         out=v;return NativeJsonResult::Ok;
     }
     // Complete JSON or failure (length=0); buffer need not be NUL terminated.
     static NativeJsonResult encode(const NativeRecipe& v,PhaseLimits limits,char* text,size_t cap,size_t& length){
-        length=0;ProfileName name;LegacyProgram validator(limits);
-        if(!name.assign(v.name.bytes.data(),v.name.size)||!validator.load(v.program))return NativeJsonResult::Invalid;
+        length=0;ProfileName name;
+        if(!name.assign(v.name.bytes.data(),v.name.size)||!LegacyProgram::validate(v.program,limits))return NativeJsonResult::Invalid;
         if(!text)return NativeJsonResult::NoSpace;
         const bool v2=hasTemperatureOverrides(v.program);
         Writer w{text,cap<MaxBytes?cap:MaxBytes};w.put(v2?"{\"format\":\"gaggia-native-v2\",\"name\":" : "{\"format\":\"gaggia-native-v1\",\"name\":");w.string(name);w.put(",\"stop\":[");
@@ -92,7 +91,6 @@ private:
                 else if(!emit(0xf0|(cp>>18))||!emit(0x80|((cp>>12)&63))||!emit(0x80|((cp>>6)&63))||!emit(0x80|(cp&63)))return false;
             }return false;
         }
-        bool literalString(const char* s){char b[32];size_t k=0;return string(b,sizeof b,k)&&k==std::strlen(s)&&!std::memcmp(b,s,k);}
         int key(std::initializer_list<const char*> keys){char b[32];size_t k=0;if(!string(b,sizeof b,k))return -1;int i=0;for(auto s:keys){if(k==std::strlen(s)&&!std::memcmp(b,s,k))return i;++i;}return -1;}
         static bool digit(char c){return c>='0'&&c<='9';}
         template<size_t N> bool token(char (&b)[N],bool integer){

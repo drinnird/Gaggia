@@ -27,7 +27,7 @@ public:
     explicit LegacyProgram(PhaseLimits l):limits_(l){}
     bool load(const Program& p){
         if(state_==ProgramState::Running)return false;
-        if(!validate(p))return false;
+        if(!validate(p,limits_))return false;
         program_=p;
         // Original addSoakPhase emits pressure=-1, restriction=-1 for a
         // no-maintenance soak. Canonicalize this specific trusted sentinel
@@ -63,15 +63,18 @@ public:
 private:
     static bool positive(float x){return std::isfinite(x)&&x>0;}
     static bool field(float x,float limit){return std::isfinite(x)&&(x==-1||(x>=0&&x<=limit));}
-    bool duration(int32_t t)const{return t==-1||(t>=0&&uint32_t(t)<=limits_.timeMs);}
+    static bool duration(int32_t t,const PhaseLimits& limits){return t==-1||(t>=0&&uint32_t(t)<=limits.timeMs);}
     static bool noMaintenanceSoak(const PhaseSpec& x){return x.meta.pressureMode&&x.start==-1&&x.end==-1&&x.restriction==-1&&x.transitionMs==0&&x.curve==Curve::Instant;}
-    bool validate(const Program& p)const{
-        if(!positive(limits_.pressure)||!positive(limits_.flow)||!positive(limits_.weight)||!positive(limits_.water)||!limits_.timeMs||!temperatureOverrideValid(p.temperatureC,limits_)||!p.count||p.count>Program::Capacity||!duration(p.stop.timeMs)||!field(p.stop.weight,limits_.weight)||!field(p.stop.water,limits_.water))return false;
+public:
+    // Pure validation: no program copy, canonicalization or controller state.
+    static bool validate(const Program& p,const PhaseLimits& limits){
+        if(!positive(limits.pressure)||!positive(limits.flow)||!positive(limits.weight)||!positive(limits.water)||!limits.timeMs||!temperatureOverrideValid(p.temperatureC,limits)||!p.count||p.count>Program::Capacity||!duration(p.stop.timeMs,limits)||!field(p.stop.weight,limits.weight)||!field(p.stop.water,limits.water))return false;
         for(size_t i=0;i<p.count;++i){const auto& x=p.phases[i];const auto& s=x.stop;
-            const float bound=x.meta.pressureMode?limits_.pressure:limits_.flow;
-            if(!temperatureOverrideValid(x.temperatureC,limits_)||!x.meta.valid()||x.meta.preinfusionTarget>limits_.pressure||x.meta.multiFlowStart>limits_.pressure||x.meta.transitionFlowStart>limits_.pressure||!field(x.start,bound)||!field(x.end,bound)||(x.end<0&&!noMaintenanceSoak(x))||!field(x.restriction,x.meta.pressureMode?limits_.flow:limits_.pressure)||unsigned(x.curve)>unsigned(Curve::Instant)||x.transitionMs>limits_.timeMs||!duration(s.timeMs)||!field(s.pressureAbove,limits_.pressure)||!field(s.pressureBelow,limits_.pressure)||!field(s.flowAbove,limits_.flow)||!field(s.flowBelow,limits_.flow)||!field(s.weight,limits_.weight)||!field(s.water,limits_.water))return false;
+            const float bound=x.meta.pressureMode?limits.pressure:limits.flow;
+            if(!temperatureOverrideValid(x.temperatureC,limits)||!x.meta.valid()||x.meta.preinfusionTarget>limits.pressure||x.meta.multiFlowStart>limits.pressure||x.meta.transitionFlowStart>limits.pressure||!field(x.start,bound)||!field(x.end,bound)||(x.end<0&&!noMaintenanceSoak(x))||!field(x.restriction,x.meta.pressureMode?limits.flow:limits.pressure)||unsigned(x.curve)>unsigned(Curve::Instant)||x.transitionMs>limits.timeMs||!duration(s.timeMs,limits)||!field(s.pressureAbove,limits.pressure)||!field(s.pressureBelow,limits.pressure)||!field(s.flowAbove,limits.flow)||!field(s.flowBelow,limits.flow)||!field(s.weight,limits.weight)||!field(s.water,limits.water))return false;
         }return true;
     }
+private:
     bool sampleValid(ProgramSample s)const{return std::isfinite(s.pressure)&&std::isfinite(s.flow)&&s.flow>=0&&std::isfinite(s.weight)&&s.weight>=lastSample_.weight&&std::isfinite(s.water)&&s.water>=lastSample_.water;}
     bool globalReached(uint32_t t,ProgramSample s)const{
         const auto& g=program_.stop;if(t<1000)return false;

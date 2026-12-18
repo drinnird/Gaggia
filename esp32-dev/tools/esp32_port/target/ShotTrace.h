@@ -1,6 +1,7 @@
 #pragma once
 #include "LiveTelemetry.h"
 #include <array>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 namespace gaggia::target {
@@ -50,18 +51,31 @@ public:
         const auto& grant=s.view.grant;
         if(!grant.allowed){p.flags|=TraceDemand;p.pump=0;}
         else if(grant.issued<=s.captured&&s.captured<grant.expires&&std::isfinite(grant.demand.pump)&&grant.demand.pump>=0&&grant.demand.pump<=100){p.flags|=TraceDemand;p.pump=static_cast<uint8_t>(grant.demand.pump);}
-        if(summary_.count==Capacity){points_[head_]=p;head_=(head_+1)%Capacity;++summary_.discarded;}
-        else {points_[(head_+summary_.count)%Capacity]=p;++summary_.count;}
+        if(summary_.count==Capacity){points_[head_]=p;head_=wrap(head_+1);++summary_.discarded;}
+        else {points_[wrap(head_+summary_.count)]=p;++summary_.count;}
     }
     TraceSummary summary()const{return summary_;}
-    bool point(size_t index,TracePoint& out)const{if(index>=summary_.count)return false;out=points_[(head_+index)%Capacity];return true;}
+    bool point(size_t index,TracePoint& out)const{if(index>=summary_.count)return false;out=points_[wrap(head_+index)];return true;}
     // Absolute ordinal + shot ID avoids mixing records during paged export.
     // A stale or overwritten cursor fails, rather than returning another point.
     bool pointByOrdinal(uint64_t id,uint64_t ordinal,TracePoint& out)const{
         if(!id||id!=summary_.id||ordinal<summary_.discarded||ordinal-summary_.discarded>=summary_.count)return false;
         return point(static_cast<size_t>(ordinal-summary_.discarded),out);
     }
+    // All bounds checked before copying. At most two contiguous copies even
+    // when a page crosses the physical ring boundary; no per-point lookup.
+    bool copyRange(uint64_t id,uint64_t ordinal,TracePoint* out,size_t count)const{
+        if(!id||id!=summary_.id||ordinal<summary_.discarded||ordinal-summary_.discarded>summary_.count)return false;
+        const auto offset=static_cast<size_t>(ordinal-summary_.discarded);
+        if(count>summary_.count-offset||(count&&!out))return false;
+        if(!count)return true;
+        const size_t first=wrap(head_+offset),run=std::min(count,Capacity-first);
+        std::copy_n(points_.data()+first,run,out);
+        if(run<count)std::copy_n(points_.data(),count-run,out+run);
+        return true;
+    }
 private:
+    static constexpr size_t wrap(size_t i){return i<Capacity?i:i-Capacity;}
     std::array<TracePoint,Capacity> points_{};TraceSummary summary_{};size_t head_=0;uint64_t lastSlot_=0,lastCapture_=0;bool haveSlot_=false,seen_=false;
 };
 // Bounded one-row CSV encoder for a future service. Empty means unavailable,

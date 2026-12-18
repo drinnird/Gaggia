@@ -38,13 +38,13 @@ static void integrated(){
     std::cout<<"4 active-shot edit isolation and 4 subsequent revision selection cases passed across 50/60/100/120 Hz.\n";
 }
 int main(){
-    ProfileLibrary b(limits),scratch(limits),dest(limits);Image a{},c{},out{};
+    ProfileLibrary b(limits),dest(limits);Image a{},c{},out{};
     assert(ProfileLibrary::checksum(reinterpret_cast<const uint8_t*>("123456789"),9)==0xcbf43926u);
     auto name=named(u8"Caf\u00e9 \u6d45\u714e\u308a \u2615");
     const char* invalid[]={"", " ", "a\n", "\xc0\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x80\xae", "\x80", "\xe2\x82"};
     for(auto x:invalid){auto n=name;assert(!n.assign(x,std::strlen(x)));assert(n.size==name.size&&n.bytes==name.bytes);}
     char longName[97];std::memset(longName,'x',sizeof longName);assert(!name.assign(longName,sizeof longName));assert(!name.assign("a\0b",3));
-    auto empty=encode(b,a);assert(empty==37&&dest.restore(a.data(),empty,scratch)&&dest.count()==0);
+    auto empty=encode(b,a);assert(empty==37&&dest.restore(a.data(),empty)&&dest.count()==0);
     uint32_t id=0;assert(b.create(1,name,recipe(0,1),id)==ProfileResult::Conflict&&!id);
     for(size_t i=0;i<8;++i){assert(b.create(b.generation(),name,recipe(unsigned(i),i+1),id)==ProfileResult::Ok);assert(id==i+1);}
     assert(b.create(b.generation(),name,recipe(0,1),id)==ProfileResult::Full&&!id);
@@ -53,22 +53,22 @@ int main(){
     auto gen=b.generation();assert(b.replace(gen-1,1,1,name,recipe(0,1))==ProfileResult::Conflict);assert(b.replace(gen,1,2,name,recipe(0,1))==ProfileResult::Conflict);
     auto bad=recipe(0,1);bad.phases[0].end=std::numeric_limits<float>::quiet_NaN();assert(b.replace(gen,1,1,name,bad)==ProfileResult::Invalid&&b.generation()==gen);
     assert(b.replace(gen,1,1,name,recipe(3,16))==ProfileResult::Ok&&b.find(1)->revision==2);
-    auto n=encode(b,a);assert(dest.restore(a.data(),n,scratch));assert(n==encode(dest,out)&&!std::memcmp(a.data(),out.data(),n));
-    assert(!dest.restore(a.data(),n,dest));size_t z=123;assert(!dest.encode(out.data(),n-1,z)&&!z);
-    unsigned flips=0;for(size_t i=0;i<n;++i)for(unsigned bit=0;bit<8;++bit){a[i]^=uint8_t(1u<<bit);assert(!dest.restore(a.data(),n,scratch));a[i]^=uint8_t(1u<<bit);++flips;}
-    for(size_t i=0;i<n;++i)assert(!dest.restore(a.data(),i,scratch));
+    auto n=encode(b,a);assert(dest.restore(a.data(),n));assert(n==encode(dest,out)&&!std::memcmp(a.data(),out.data(),n));
+    assert(!dest.restore(reinterpret_cast<const uint8_t*>(&dest),sizeof dest));size_t z=123;assert(!dest.encode(out.data(),n-1,z)&&!z);
+    unsigned flips=0;for(size_t i=0;i<n;++i)for(unsigned bit=0;bit<8;++bit){a[i]^=uint8_t(1u<<bit);assert(!dest.restore(a.data(),n));a[i]^=uint8_t(1u<<bit);++flips;}
+    for(size_t i=0;i<n;++i)assert(!dest.restore(a.data(),i));
     assert(dest.generation()==b.generation()&&encode(dest,out)==n&&!std::memcmp(a.data(),out.data(),n));
-    auto corrupt=[&](size_t offset,uint8_t value){c=a;c[offset]=value;fixCrc(c,n);assert(!dest.restore(c.data(),n,scratch));};
+    auto corrupt=[&](size_t offset,uint8_t value){c=a;c[offset]=value;fixCrc(c,n);assert(!dest.restore(c.data(),n));};
     corrupt(0,0);corrupt(12,9);corrupt(8,0);corrupt(29,99);corrupt(33,0);corrupt(37,0);corrupt(41,0);corrupt(42,0);corrupt(42+name.size,17);corrupt(42+name.size+13,0x80);corrupt(42+name.size+13+25,255);
     assert(b.erase(b.generation(),1,2)==ProfileResult::Ok&&!b.find(1)&&!b.favorite(4));assert(b.create(b.generation(),name,recipe(4,16),id)==ProfileResult::Ok&&id==9);auto nc=encode(b,c);
     using R=ProfileLibrary::Recovery;
-    assert(dest.recover(a.data(),n,c.data(),nc,scratch)==R::Second&&dest.generation()==b.generation());
-    assert(dest.recover(a.data(),n,c.data(),nc-1,scratch)==R::First&&dest.find(1));assert(dest.recover(a.data(),n,a.data(),n,scratch)==R::First);
-    out=a;out[42]='X';fixCrc(out,n);assert(dest.recover(a.data(),n,out.data(),n,scratch)==R::Conflict);assert(dest.recover(nullptr,0,nullptr,0,scratch)==R::None&&dest.find(1));
-    for(size_t i=0;i<nc;++i)assert(dest.recover(a.data(),n,c.data(),i,scratch)==R::First);
+    assert(dest.recover(a.data(),n,c.data(),nc)==R::Second&&dest.generation()==b.generation());
+    assert(dest.recover(a.data(),n,c.data(),nc-1)==R::First&&dest.find(1));assert(dest.recover(a.data(),n,a.data(),n)==R::First);
+    out=a;out[42]='X';fixCrc(out,n);assert(dest.recover(a.data(),n,out.data(),n)==R::Conflict);assert(dest.recover(nullptr,0,nullptr,0)==R::None&&dest.find(1));
+    for(size_t i=0;i<nc;++i)assert(dest.recover(a.data(),n,c.data(),i)==R::First);
     ProfileLibrary full(limits);ProfileName maxName;assert(maxName.assign(longName,96));for(unsigned i=0;i<8;++i)assert(full.create(full.generation(),maxName,recipe(i,16),id)==ProfileResult::Ok);
-    auto nf=encode(full,out);assert(nf==ProfileLibrary::MaxLegacyImage);assert(dest.restore(out.data(),nf,scratch));assert(encode(dest,c)==nf&&!std::memcmp(out.data(),c.data(),nf));
-    std::mt19937 rng(813);for(unsigned i=0;i<1000;++i){ProfileLibrary r(limits);auto p=recipe(rng()%100,1+rng()%16);assert(r.create(0,name,p,id)==ProfileResult::Ok);size_t l=encode(r,a);assert(dest.restore(a.data(),l,scratch));assert(encode(dest,c)==l&&!std::memcmp(a.data(),c.data(),l));}
+    auto nf=encode(full,out);assert(nf==ProfileLibrary::MaxLegacyImage);assert(dest.restore(out.data(),nf));assert(encode(dest,c)==nf&&!std::memcmp(out.data(),c.data(),nf));
+    std::mt19937 rng(813);for(unsigned i=0;i<1000;++i){ProfileLibrary r(limits);auto p=recipe(rng()%100,1+rng()%16);assert(r.create(0,name,p,id)==ProfileResult::Ok);size_t l=encode(r,a);assert(dest.restore(a.data(),l));assert(encode(dest,c)==l&&!std::memcmp(a.data(),c.data(),l));}
     std::cout<<flips<<" single-bit corruptions, "<<n<<" truncations, "<<nc<<" power-cut prefixes, 1000 recipe image round trips; max image="<<nf<<", bank bytes="<<sizeof(ProfileLibrary)<<".\n";
     integrated();
 }

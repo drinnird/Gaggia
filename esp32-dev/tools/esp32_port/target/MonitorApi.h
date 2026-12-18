@@ -25,12 +25,17 @@ public:
     bool consume(uint64_t now,const LiveTelemetry& value){Guard g(flag_);if(!g.acquired)return false;trace_.consume(now,value);return true;}
     bool summary(TraceSummary& out){Guard g(flag_);if(!g.acquired)return false;out=trace_.summary();return true;}
     TraceRead page(uint64_t id,uint64_t ordinal,TracePage& out){
-        Guard g(flag_);if(!g.acquired)return TraceRead::Busy;
-        const auto s=trace_.summary();if(!id||!s.id)return TraceRead::Missing;
-        if(id!=s.id||ordinal<s.discarded||ordinal-s.discarded>s.count||s.discarded>UINT64_MAX-s.count)return TraceRead::Conflict;
-        TracePage copy{};copy.summary=s;copy.first=ordinal;copy.count=std::min<size_t>(TracePageCapacity,s.count-size_t(ordinal-s.discarded));
-        for(size_t i=0;i<copy.count;++i)if(!trace_.pointByOrdinal(id,ordinal+i,copy.points[i]))return TraceRead::Conflict;
-        out=copy;return TraceRead::Ok;
+        {
+            Guard g(flag_);if(!g.acquired)return TraceRead::Busy;
+            const auto s=trace_.summary();if(!id||!s.id)return TraceRead::Missing;
+            if(id!=s.id||ordinal<s.discarded||ordinal-s.discarded>s.count||s.discarded>UINT64_MAX-s.count)return TraceRead::Conflict;
+            const size_t count=std::min<size_t>(TracePageCapacity,s.count-size_t(ordinal-s.discarded));
+            if(!trace_.copyRange(id,ordinal,out.points.data(),count))return TraceRead::Conflict;
+            out.summary=s;out.first=ordinal;out.count=count;
+        }
+        // The caller owns the output; clear unused entries after unlocking.
+        std::fill(out.points.begin()+out.count,out.points.end(),TracePoint{});
+        return TraceRead::Ok;
     }
 private:
     std::atomic<uint32_t> flag_{0};ShotTrace<Capacity> trace_;

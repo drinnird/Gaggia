@@ -15,7 +15,7 @@ ProfileLibrary bank(limits);
 ProfileSelection selection;
 BrewSettingsMailbox settingsMailbox;
 MachineSettingsApi settingsApi(settingsMailbox);
-ProfileJournal journal(limits);
+ProfileJournal journal;
 ProfileSlotIo slots("/littlefs/gaggia-a.bin","/littlefs/gaggia-b.bin");
 BrewSettingsJournal settingsJournal;
 ProfileSlotIo settingSlots("/littlefs/settings-a.bin","/littlefs/settings-b.bin");

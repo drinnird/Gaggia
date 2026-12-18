@@ -75,7 +75,6 @@ public:
     }
     bool endFlash(bool ioQuiescent,bool committed){if(state_!=SessionState::Flash||!storage_.endFlash(ioQuiescent,committed))return false;state_=SessionState::WaitRelease;return true;}
     SessionState state()const{return state_;}
-    control::Access storageOwner()const{return storage_.owner();}
     bool heatAt(uint64_t now){return heater_.observe(now);}
     control::Demand demandAt(uint64_t now)const{return control::atTime(grant_,now);}
     control::Grant grant()const{return grant_;}
