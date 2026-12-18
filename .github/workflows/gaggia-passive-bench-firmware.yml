@@ -1,0 +1,90 @@
+name: Gaggia WP54 Runtime USB Bench Firmware
+on:
+  push:
+    branches: [esp32-firmware]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/esp32-firmware'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      BENCH_SOURCE: ${{ github.workspace }}/esp32-dev/tools/esp32_port/runtime_bench
+      INSPECTOR: ${{ github.workspace }}/esp32-dev/tools/esp32_port/diagnostics/inspect_runtime_bench.py
+      PACKAGER: ${{ github.workspace }}/.github/scripts/package_runtime_bench.py
+      BUILD_ENV: esp32-wroom-runtime-bench
+    steps:
+      - name: Initialize runner-local PlatformIO directory
+        run: |
+          printf 'PLATFORMIO_CORE_DIR=%s/gaggia-bench-pio\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'BENCH=%s/gaggia-bench-source\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.18'
+      - name: Stage exactly the locked runtime files outside the checkout
+        run: python -B "$PACKAGER" --root "$BENCH_SOURCE" --inspector "$INSPECTOR" --stage-to "$BENCH"
+      - name: Validate locked WP54 standalone composition and test packager
+        run: |
+          python -B "$PACKAGER" --root "$BENCH" --inspector "$INSPECTOR" --check-source
+          python -B "$INSPECTOR" --root "$BENCH"
+          python -B .github/scripts/test_package_runtime_bench.py --root "$BENCH" --inspector "$INSPECTOR"
+      - name: Run mandatory synthetic controller and service regressions
+        run: python -B esp32-dev/tools/esp32_port/run_wp54_runtime_bench.py --root "$BENCH"
+      - name: Install pinned PlatformIO Core
+        run: |
+          python -m pip install 'platformio==6.1.18'
+          pio --version
+      - name: Build standalone firmware only (no upload)
+        run: |
+          pio run -d "$BENCH" -e "$BUILD_ENV"
+          pio run -d "$BENCH" -e "$BUILD_ENV" -t envdump > "$RUNNER_TEMP/bench-envdump.txt"
+          pio pkg list -d "$BENCH" -e "$BUILD_ENV"
+      - name: Inspect ELF, validate layout and package binaries
+        run: |
+          BUILD="$BENCH/.pio/build/$BUILD_ENV"
+          NM="$PLATFORMIO_CORE_DIR/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm"
+          ESPTOOL="$PLATFORMIO_CORE_DIR/packages/tool-esptoolpy/esptool.py"
+          python -B "$ESPTOOL" --chip esp32 image_info "$BUILD/bootloader.bin"
+          python -B "$ESPTOOL" --chip esp32 image_info "$BUILD/firmware.bin"
+          python -B "$INSPECTOR" --root "$BENCH" --elf "$BUILD/firmware.elf" --bin "$BUILD/firmware.bin" --nm "$NM" --out "$RUNNER_TEMP/bench-composition.json"
+          python -B "$PACKAGER" --root "$BENCH" --inspector "$INSPECTOR" --envdump "$RUNNER_TEMP/bench-envdump.txt" --core "$PLATFORMIO_CORE_DIR" --report "$RUNNER_TEMP/bench-composition.json" --out "$RUNNER_TEMP/gaggia-runtime-bundle" --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Upload flash package (only if every check passes)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-WP54-Runtime-USB-Bench-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-runtime-bundle/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build summary
+        run: |
+          echo '## Standalone synthetic runtime USB bench firmware' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Build and packaging checks passed. Synthetic inputs and logical outputs only. No machine qualification. Never flash the machine-control probe.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The flash ZIP and SHA-256 sidecar are also published automatically by the separate release job if it succeeds.' >> "$GITHUB_STEP_SUMMARY"
+  publish:
+    if: github.ref == 'refs/heads/esp32-firmware' && needs.build.result == 'success'
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Gaggia-WP54-Runtime-USB-Bench-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bundle
+      - name: Verify artifact and create unique prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c Gaggia-WP54-Runtime-USB-Bench.zip.sha256
+          TAG="gaggia-wp54-runtime-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" Gaggia-WP54-Runtime-USB-Bench.zip Gaggia-WP54-Runtime-USB-Bench.zip.sha256 --target "$GITHUB_SHA" --prerelease --latest=false --title "WP54 isolated USB bench ($GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT)" --notes 'Synthetic runtime original ESP32 USB bench only; physically disconnect the entire machine and adapter. Not machine firmware. No hardware qualification. Verify SHA-256 and manifest; do not automatically flash or erase.'
+          echo "Prerelease: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Direct ZIP: https://github.com/$GH_REPO/releases/download/$TAG/Gaggia-WP54-Runtime-USB-Bench.zip" >> "$GITHUB_STEP_SUMMARY"
