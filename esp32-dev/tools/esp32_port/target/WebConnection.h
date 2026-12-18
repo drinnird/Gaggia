@@ -5,6 +5,7 @@
 // accepted by TLS. On WANT_WRITE retry the identical outstanding bytes. Caller
 // polls regularly, including when no socket is ready. No blocking I/O here.
 #include "HttpRequestFrame.h"
+#include "DashboardAsset.h"
 #include <cstdio>
 namespace gaggia::target {
 struct ConnectionPolicy {uint64_t receiveUs=0,loginUs=0,sendUs=0;};
@@ -33,6 +34,13 @@ public:
         if(r.state==FrameState::Rejected){respond(r.status,0,now);return false;}
         if(r.state==FrameState::NeedMore)return true;
         FramedRequest req{};if(!frame_.take(req)){respond(400,0,now);return false;}
+        if(req.path=="/"){
+            std::string_view host{},origin{};
+            for(size_t i=0;i<req.count;++i){const auto& h=req.headers[i];if(HttpRequestFrame::equalName(h.name,"host"))host=h.value;else if(HttpRequestFrame::equalName(h.name,"origin"))origin=h.value;}
+            if(req.method!=ApiMethod::Get){respond(405,0,now);return true;}
+            if(!sessions_.allowsDashboard(host,origin)){respond(403,0,now);return true;}
+            respond(200,sizeof(DashboardHtml)-1,now,true);return true;
+        }
         if(req.path=="/api/v1/login"){
             auto result=startFramedLogin(login_,true,req,now);clearInput();
             if(result.status==202&&result.ticket){ticket_=result.ticket;state_=ConnectionState::Authenticating;since_=now;return true;}
@@ -63,7 +71,7 @@ public:
         const bool head=sent_<headLength_;const size_t off=head?sent_:sent_-headLength_;
         const size_t remaining=head?headLength_-off:bodyLength_-off;
         offered_=std::min(remaining,Chunk);
-        return {head?header_.data()+off:body_.data()+off,offered_};
+        return {head?header_.data()+off:(dashboard_?DashboardHtml:body_.data())+off,offered_};
     }
     bool acknowledge(size_t count,uint64_t now){
         if(!check(now)||state_!=ConnectionState::Sending)return false;
@@ -76,7 +84,7 @@ public:
     void disconnect(){
         if(ticket_)login_.cancel(ticket_);
         if(uncommitted_)sessions_.revoke(issued_.view());
-        eraseWebMemory(issued_.text.data(),issued_.text.size());uncommitted_=false;ticket_=0;
+        eraseWebMemory(issued_.text.data(),issued_.text.size());uncommitted_=false;ticket_=0;dashboard_=false;
         clearInput();eraseWebMemory(body_.data(),body_.size());header_={};headLength_=bodyLength_=sent_=offered_=0;state_=ConnectionState::Closed;
     }
 private:
@@ -87,15 +95,15 @@ private:
         if(now-since_>=limit){if(state_==ConnectionState::Receiving){respond(408,0,now);}else disconnect();return false;}return true;
     }
     void clearInput(){eraseWebMemory(input_.data(),received_);received_=0;frame_=HttpRequestFrame{};}
-    void respond(unsigned status,size_t n,uint64_t now){
-        clearInput();const char* reason=httpReason(status);if(!reason||n>body_.size()||(status==204&&n)){disconnect();return;}
-        char content[96]{};if(status!=204){const int k=std::snprintf(content,sizeof(content),"Content-Length: %u\r\nContent-Type: application/json\r\n",unsigned(n));if(k<0||size_t(k)>=sizeof(content)){disconnect();return;}}
-        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\n%sConnection: close\r\n\r\n",status,reason,content,status==401?"WWW-Authenticate: Bearer\r\n":"");
+    void respond(unsigned status,size_t n,uint64_t now,bool dashboard=false){
+        clearInput();const char* reason=httpReason(status);if(!reason||(!dashboard&&n>body_.size())||(status==204&&n)||(dashboard&&(status!=200||n!=sizeof(DashboardHtml)-1))){disconnect();return;}
+        char content[96]{};if(status!=204){const int k=std::snprintf(content,sizeof(content),"Content-Length: %u\r\nContent-Type: %s\r\n",unsigned(n),dashboard?"text/html; charset=utf-8":"application/json");if(k<0||size_t(k)>=sizeof(content)){disconnect();return;}}
+        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":"");
         if(length<0||size_t(length)>=header_.size()){disconnect();return;}
-        headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
+        dashboard_=dashboard;headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
     }
     OwnerLogin<Hmac>& login_;WebSessions& sessions_;HeaderAuthenticatedProfileApi& api_;const ConnectionPolicy policy_;WebEntropy entropy_;void* ctx_;
     std::array<char,HttpRequestFrame::MaxWire> input_{};std::array<char,NativeProfileJson::MaxBytes> body_{};std::array<char,512> header_{};
-    HttpRequestFrame frame_{};WebToken issued_{};bool uncommitted_=false,started_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
+    HttpRequestFrame frame_{};WebToken issued_{};bool uncommitted_=false,started_=false,dashboard_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
 };
 }

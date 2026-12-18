@@ -31,7 +31,8 @@ public:
         if(out.screening==Gen3ScreenResult::Invalid||out.screening==Gen3ScreenResult::TooLarge||out.screening==Gen3ScreenResult::InvalidPolicy)return out;
         out.phases=preview.count;
         out.profile=gap(Gen3Gap::GlobalTemperature)|gap(Gen3Gap::PredictiveMetadata);
-        // The native record lacks profile temperature and dose/yield/ratio metadata.
+        // Native v2 has temperature fields, but Gen3 temperature units, inheritance,
+        // phase timing and control equivalence remain unqualified. Dose/yield metadata is absent.
         if(!fitsName(bytes,preview.name))out.profile|=gap(Gen3Gap::NativeNameCapacity);
         for(const auto& v:preview.recipe)if(v.wire.present())out.profile|=gap(Gen3Gap::RecipeMetadata);
         if(preview.manualPressure==1||preview.manualFlow==1)out.profile|=gap(Gen3Gap::GlobalManual);

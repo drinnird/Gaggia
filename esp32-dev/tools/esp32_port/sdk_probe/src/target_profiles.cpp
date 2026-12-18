@@ -5,14 +5,21 @@
 #include "../../target/ProfileCatalog.h"
 #include "../../target/MachineShadow.h"
 #include "../../target/ProfileSlotIo.h"
+#include "../../target/MachineSettingsApi.h"
+#include "../../target/PersistenceOwner.h"
 #include <LittleFS.h>
 namespace {
 using namespace gaggia::target;
-constexpr PhaseLimits limits{12,12,100,200,180000};
+constexpr PhaseLimits limits{12,12,100,200,180000,85,98};
 ProfileLibrary bank(limits);
 ProfileSelection selection;
+BrewSettingsMailbox settingsMailbox;
+MachineSettingsApi settingsApi(settingsMailbox);
 ProfileJournal journal(limits);
 ProfileSlotIo slots("/littlefs/gaggia-a.bin","/littlefs/gaggia-b.bin");
+BrewSettingsJournal settingsJournal;
+ProfileSlotIo settingSlots("/littlefs/settings-a.bin","/littlefs/settings-b.bin");
+PersistenceOwner persistence(journal,settingsJournal);
 }
 namespace gaggia::target {
 // Trusted service-owner endpoints only; external authentication not installed.
@@ -23,20 +30,23 @@ ProfileResult readProfileDetail(uint32_t generation,uint32_t id,uint32_t revisio
 ProfileResult submitRecipeSelection(uint32_t generation,uint32_t id,uint32_t revision,uint32_t& ticket){return selection.submit(bank,generation,id,revision,ticket);}
 ProfileResult submitManualSelection(float flow,float restriction,uint32_t& ticket){return selection.submitManual(flow,restriction,ticket);}
 bool takeSelectionReceipt(SelectionReceipt& receipt){return selection.take(receipt);}
-void consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);}
+void consumeProfileSelection(MachineShadow& machine,const MachineInput& input){selection.consume(machine,input);settingsMailbox.consume(machine,input);}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_selection_link_check(uint32_t generation,uint32_t id,uint32_t revision,bool manual){
     uint32_t ticket=0;SelectionReceipt receipt{};CatalogPage page{};ProfileRecord detail{};
     const auto r=manual?gaggia::target::submitManualSelection(2,0,ticket):gaggia::target::submitRecipeSelection(generation,id,revision,ticket);
     return unsigned(r)+unsigned(gaggia::target::takeSelectionReceipt(receipt))+unsigned(gaggia::target::readProfileCatalog(generation,0,page))+unsigned(gaggia::target::readProfileDetail(generation,id,revision,detail))+unsigned(gaggia::target::profileCatalogGeneration());
 }
-// Never invoked by the probe. Mount only before tasks/outputs; writes only
-// with a real controller grant. No auto-format. Integration still pending.
-extern "C" __attribute__((noinline)) unsigned gaggia_storage_link_check(bool boot,bool outputsOff,const MachineView& view){
-    if(boot){if(!outputsOff||journal.ready())return unsigned(JournalResult::Busy);
-        if(!LittleFS.begin(false))return unsigned(JournalResult::Unavailable);
-        return unsigned(journal.boot(slots,bank,outputsOff));}
-    return unsigned(journal.commit(slots,bank,view,outputsOff));
+// Inert trusted maintenance fixture. No automatic idle/remote flash requests.
+// Caller must hold actual hardware exclusion, not a browser-controlled flag.
+extern "C" __attribute__((noinline)) unsigned gaggia_storage_link_check(bool boot,MachineSettings& config,const BootStoragePermit& bootPermit,const MaintenanceStoragePermit& writePermit,PersistenceResult& result){
+    if(boot){
+        if(!bootPermit.allowed()){result={JournalResult::Busy,JournalResult::Busy};return 0;}
+        if(journal.ready()||settingsJournal.ready()){result={JournalResult::Busy,JournalResult::Busy};return 0;}
+        if(!LittleFS.begin(false)){result={JournalResult::Unavailable,JournalResult::Unavailable};return 0;}
+        result=persistence.boot(slots,settingSlots,bank,config,bootPermit);
+    }else result=persistence.commit(slots,settingSlots,bank,settingsMailbox.snapshot(),config,writePermit);
+    return 1;
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_library_link_check(){
     using namespace gaggia::target;
@@ -45,7 +55,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_library_link_check(){
     // Separate fixture never invoked by setup/loop, no storage access here.
     if(!name.assign("Fixture",7)||bank.create(bank.generation(),name,p,id)!=ProfileResult::Ok)return 0;
     if(bank.setFavorite(bank.generation(),0,id)!=ProfileResult::Ok)return 0;
-    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
+    const MachineSettings cfg{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,{12,12,100,200,180000,85,98},{93,140,11,2,3,100,2,4,true,true,900000000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow machine(cfg);
     const auto selected=bank.select(id,1,machine);
     return unsigned(selected)+unsigned(bank.count());
@@ -102,9 +112,13 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(cons
 // never calls this anchor. The external adapter must supply trusted TLS and
 // verified credential issuance, never a request-controlled boolean.
 #include "../../target/WebHeaders.h"
+namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummary(TraceSummary&);TraceRead readShotPage(uint64_t,uint64_t,TracePage&);}
 namespace {
 gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
-gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi);
+gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage});
+// Screening envelope from WP26 fixture, not hardware safety limits.
+gaggia::target::CommunityPreviewApi communityApi({80000,100000,12000,8000,180000,200000,100000,30000,5000});
+gaggia::target::AuthenticatedProfileApi authenticatedApi(webSessions,profileApi,&monitorApi,&communityApi,&settingsApi);
 gaggia::target::HeaderAuthenticatedProfileApi headerApi(authenticatedApi);
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsigned operation,uint64_t now,bool trustedWrite,gaggia::target::WebEntropy entropy,void* context,gaggia::target::WebCredentials& credentials,bool verifiedTls,const gaggia::target::WebHeader* headers,size_t count,gaggia::target::ApiMethod method,std::string_view path,std::string_view body,char* output,size_t capacity,size_t& written){
@@ -117,4 +131,4 @@ extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsi
 }
 
 // Trusted local-auth adapter only; not an HTTP-accessible issuance route.
-namespace gaggia::target { WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }
+namespace gaggia::target { void pollProfileService(){profileApi.pollSelection();settingsApi.poll();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }
