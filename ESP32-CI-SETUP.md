@@ -69,3 +69,5 @@ WP36 adds mandatory `community_preview_regressions`, extends the real host TLS s
 WP37 adds mandatory `local_enrollment_regressions` and `gaggia_local_enrollment_link_check`. Expected target diagnostics: 45 stages and 31 retained entry points. The local commissioning coordinator is inert in the SDK probe. No network startup or physical deployment is authorized by compilation. See `esp32-dev/LOCAL-ENROLLMENT.md`.
 
 WP38 adds mandatory `profile_temperature_regressions` (46 target-inclusive stages; 31 retained entry points). Native v1/v2 profile interchange and temperature-aware controller selection are compile-only candidates; see `esp32-dev/PROFILE-TEMPERATURE.md`. Do not flash the probe.
+
+WP40 adds the mandatory `persistence_owner_regressions` host stage; the existing storage anchor now links both profile and brew-setting journals. No normal-operation flash writes or remote maintenance entry are introduced. See `esp32-dev/PERSISTENCE-OWNER.md`. The compile-only probe must not be flashed.

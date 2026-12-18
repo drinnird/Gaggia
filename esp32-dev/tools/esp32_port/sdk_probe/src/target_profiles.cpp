@@ -6,6 +6,7 @@
 #include "../../target/MachineShadow.h"
 #include "../../target/ProfileSlotIo.h"
 #include "../../target/MachineSettingsApi.h"
+#include "../../target/PersistenceOwner.h"
 #include <LittleFS.h>
 namespace {
 using namespace gaggia::target;
@@ -16,6 +17,9 @@ BrewSettingsMailbox settingsMailbox;
 MachineSettingsApi settingsApi(settingsMailbox);
 ProfileJournal journal(limits);
 ProfileSlotIo slots("/littlefs/gaggia-a.bin","/littlefs/gaggia-b.bin");
+BrewSettingsJournal settingsJournal;
+ProfileSlotIo settingSlots("/littlefs/settings-a.bin","/littlefs/settings-b.bin");
+PersistenceOwner persistence(journal,settingsJournal);
 }
 namespace gaggia::target {
 // Trusted service-owner endpoints only; external authentication not installed.
@@ -33,13 +37,16 @@ extern "C" __attribute__((noinline)) unsigned gaggia_selection_link_check(uint32
     const auto r=manual?gaggia::target::submitManualSelection(2,0,ticket):gaggia::target::submitRecipeSelection(generation,id,revision,ticket);
     return unsigned(r)+unsigned(gaggia::target::takeSelectionReceipt(receipt))+unsigned(gaggia::target::readProfileCatalog(generation,0,page))+unsigned(gaggia::target::readProfileDetail(generation,id,revision,detail))+unsigned(gaggia::target::profileCatalogGeneration());
 }
-// Never invoked by the probe. Mount only before tasks/outputs; writes only
-// with a real controller grant. No auto-format. Integration still pending.
-extern "C" __attribute__((noinline)) unsigned gaggia_storage_link_check(bool boot,bool outputsOff,const MachineView& view){
-    if(boot){if(!outputsOff||journal.ready())return unsigned(JournalResult::Busy);
-        if(!LittleFS.begin(false))return unsigned(JournalResult::Unavailable);
-        return unsigned(journal.boot(slots,bank,outputsOff));}
-    return unsigned(journal.commit(slots,bank,view,outputsOff));
+// Inert trusted maintenance fixture. No automatic idle/remote flash requests.
+// Caller must hold actual hardware exclusion, not a browser-controlled flag.
+extern "C" __attribute__((noinline)) unsigned gaggia_storage_link_check(bool boot,MachineSettings& config,const BootStoragePermit& bootPermit,const MaintenanceStoragePermit& writePermit,PersistenceResult& result){
+    if(boot){
+        if(!bootPermit.allowed()){result={JournalResult::Busy,JournalResult::Busy};return 0;}
+        if(journal.ready()||settingsJournal.ready()){result={JournalResult::Busy,JournalResult::Busy};return 0;}
+        if(!LittleFS.begin(false)){result={JournalResult::Unavailable,JournalResult::Unavailable};return 0;}
+        result=persistence.boot(slots,settingSlots,bank,config,bootPermit);
+    }else result=persistence.commit(slots,settingSlots,bank,settingsMailbox.snapshot(),config,writePermit);
+    return 1;
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_library_link_check(){
     using namespace gaggia::target;

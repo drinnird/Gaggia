@@ -13,6 +13,11 @@ struct MachineSettings {
     control::Policy policy; PumpCalibration calibration; uint64_t flowPeriod, maxFlowInterval; PhaseLimits phaseLimits;
     ThermalSettings thermal; FillSettings fill; uint64_t recoveryUs; AdaptiveReliefSettings adaptiveRelief{};
 };
+// Shared validation for the controller's live apply and pre-task restored setting.
+// No caller may override the immutable safety envelope.
+inline bool defaultBrewTemperatureAllowed(float target,const MachineSettings& s){
+    return temperatureOverrideValid(target,s.phaseLimits)&&target!=-1&&target>s.policy.minTemperature&&target<s.policy.maxTemperature&&target<s.thermal.steamTemp&&s.adaptiveRelief.valid(target,s.policy.maxPressure);
+}
 struct MachineInput {
     control::Sample temperature{},pressure{}; Selection selection=Selection::None;
     bool brew=false,steam=false,stop=false,inputFault=false;
@@ -201,7 +206,7 @@ public:
     // No change to immutable machine safety policy, selected program or other state.
     bool applyDefaultBrewTemperature(float target,const MachineInput& in){
         if(view_.mode!=MachineMode::Idle||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault||brew_->state()!=SessionState::Ready)return false;
-        if(!temperatureOverrideValid(target,s_.phaseLimits)||target==-1||target<=s_.policy.minTemperature||target>=s_.policy.maxTemperature||target>=s_.thermal.steamTemp||!s_.adaptiveRelief.valid(target,s_.policy.maxPressure))return false;
+        if(!defaultBrewTemperatureAllowed(target,s_))return false;
         defaultBrewTemperature_=target;return true;
     }
     float idleTemperature()const{return loaded_&&!manual_&&recipe_.temperatureC!=-1?recipe_.temperatureC:defaultBrewTemperature_;}
