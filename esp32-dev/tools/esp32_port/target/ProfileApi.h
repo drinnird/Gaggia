@@ -14,6 +14,7 @@ struct ProfileApiBudget {uint32_t writes=0;uint64_t windowUs=0;};
 class ProfileApi {
 public:
     static constexpr size_t MaxPath=128,MutationReplyCapacity=256;
+    static constexpr size_t MaxCatalogReplyBytes=256+CatalogPage::Capacity*(2*ProfileName::Capacity+96);
     ProfileApi(ProfileLibrary& bank,ProfileSelection& selection,PhaseLimits limits,ProfileApiBudget budget):bank_(bank),editor_(bank,limits),selection_(selection),budget_(budget){}
     // Service-owner periodic call, independent of client connections. The API
     // is the sole submitter/receipt collector for this mailbox while in use.

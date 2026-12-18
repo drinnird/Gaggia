@@ -58,4 +58,4 @@ static void rejection(){
     Plan plan{};Run run{};Measurement measurement{};Fit linked{};assert(gaggia_pump_wizard_evidence_link_check(f.train.data(),6,3,f.baseline,1,2,policy,permitted,linked,nullptr,0,0,plan,run,measurement));assert(linked.model.revision==2);
     std::cout<<"31 denied permits, 14 invalid measurements, 14 invalid training cases, 10 interrupted/mismatched verification runs, worse holdout rejection, copied plan and measurement chronology passed.\n";
 }
-int main(){recovery();rejection();}
+int main(){recovery();rejection();return 0;}

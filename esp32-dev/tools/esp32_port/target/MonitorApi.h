@@ -47,6 +47,9 @@ struct MonitorSources {
 };
 class MonitorApi {
 public:
+    // Four uint64 cursors; per point uint64 time, six bounded numeric strings,
+    // phase, flag and keys. Includes terminator and spare margin.
+    static constexpr size_t MaxReplyBytes=512+TracePageCapacity*(192+6*24);
     explicit MonitorApi(MonitorSources sources):sources_(sources){}
     static bool handles(std::string_view path){return path=="/api/v1/telemetry"||path=="/api/v1/shot"||path.substr(0,13)=="/api/v1/shot/";}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* out,size_t cap)const{

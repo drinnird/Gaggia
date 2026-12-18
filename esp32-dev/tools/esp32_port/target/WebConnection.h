@@ -16,7 +16,14 @@ inline const char* httpReason(unsigned status){
 }
 template<class Hmac> class WebConnection {
 public:
-    static constexpr size_t Chunk=1024;
+    static constexpr size_t Chunk=1024,ResponseCapacity=10240;
+    // Request and response sizes are independent. Dashboard is streamed from
+    // immutable flash. Future routes must review worst-case encoded lengths.
+    static_assert(ResponseCapacity>=NativeProfileJson::MaxEncodedBytes&&
+        ResponseCapacity>=CommunityPreviewApi::MaxReplyBytes&&
+        ResponseCapacity>=MonitorApi::MaxReplyBytes&&
+        ResponseCapacity>=ProfileApi::MaxCatalogReplyBytes&&
+        ResponseCapacity>=ProfileApi::MutationReplyCapacity,"Review response workspace budget");
     WebConnection(OwnerLogin<Hmac>& login,WebSessions& sessions,HeaderAuthenticatedProfileApi& api,ConnectionPolicy policy,WebEntropy entropy,void* ctx):login_(login),sessions_(sessions),api_(api),policy_(policy),entropy_(entropy),ctx_(ctx){}
     WebConnection(const WebConnection&)=delete;WebConnection& operator=(const WebConnection&)=delete;
     ~WebConnection(){disconnect();}
@@ -103,7 +110,7 @@ private:
         dashboard_=dashboard;headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
     }
     OwnerLogin<Hmac>& login_;WebSessions& sessions_;HeaderAuthenticatedProfileApi& api_;const ConnectionPolicy policy_;WebEntropy entropy_;void* ctx_;
-    std::array<char,HttpRequestFrame::MaxWire> input_{};std::array<char,NativeProfileJson::MaxBytes> body_{};std::array<char,512> header_{};
+    std::array<char,HttpRequestFrame::MaxWire> input_{};std::array<char,ResponseCapacity> body_{};std::array<char,512> header_{};
     HttpRequestFrame frame_{};WebToken issued_{};bool uncommitted_=false,started_=false,dashboard_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
 };
 }

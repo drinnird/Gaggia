@@ -77,3 +77,6 @@ WP41 adds `calibration_evidence_regressions` and the 32nd inert target anchor `g
 WP42 adds mandatory `delivery_calibration_regressions` and the 33rd inert target entry `gaggia_delivery_calibration_link_check` (50 target-inclusive stages). See `esp32-dev/DELIVERY-CALIBRATION.md`. Offline evidence evaluation only; no live calibration, acquisition, deployment or changes to normal brewing.
 
 WP43 adds the required `pump_wizard_evidence_regressions` host check and inert `gaggia_pump_wizard_evidence_link_check` target anchor. The cumulative target run requires 51 diagnostic stages and 34 anchors, including all WP42 checks. See `esp32-dev/ADAPTIVE-PROFILE-PUMP-WIZARD-ROADMAP.md` for the approved sequence and release blockers.
+
+### WP47 consolidated diagnostics
+WP47 is cumulative over WP46; run WP47 directly without a separate WP46 run. Expect 55 mandatory stages and 37 link anchors. The additional `wizard_service_regressions` stage covers nonblocking shadow mailbox, typed measurement validation, standalone frozen existing/factory verification and exact interpolation regression. The probe remains inert; never flash it. All preceding stage requirements remain unchanged.

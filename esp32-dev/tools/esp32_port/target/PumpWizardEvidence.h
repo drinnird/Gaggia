@@ -79,18 +79,26 @@ struct Model {
     bool correction(double rate,double pressure,double& factor)const{
         factor=1;if(schema!=1||(count!=3&&count!=5)||!finite(rate)||!finite(pressure)||!finite(lowPressure)||!finite(highPressure)||pressure<lowPressure||pressure>highPressure||rate<knots[0].rate||rate>knots[count-1].rate)return false;
         for(size_t i=0;i<count;++i){if(!positive(knots[i].rate)||!positive(knots[i].factor)||(i&&knots[i].rate<=knots[i-1].rate))return false;}
+        return interpolateValidated(rate,pressure,factor);
+    }
+private:
+    // Only replay (which validates the immutable model once) and correction
+    // may use the fast path. No validation is skipped for untrusted records.
+    bool interpolateValidated(double rate,double pressure,double& factor)const{
+        factor=1;if(!finite(rate)||!finite(pressure)||pressure<lowPressure||pressure>highPressure||rate<knots[0].rate||rate>knots[count-1].rate)return false;
         for(size_t i=1;i<count;++i){if(rate<=knots[i].rate){const auto a=knots[i-1],b=knots[i];const double next=a.factor+(b.factor-a.factor)*(rate-a.rate)/(b.rate-a.rate);if(!positive(next))return false;factor=next;return true;}}
         return false;
     }
+    friend bool replay(const Run&,const PumpCalibration&,const Policy&,Summary&,const Model*,const struct Plan*);
 };
 struct Segment {unsigned demand=0;uint64_t durationUs=0;};
 struct Plan {
     uint64_t id=0;size_t count=0;std::array<Segment,MaxSegments> segments{};
     bool valid(const Policy& p,uint64_t& duration)const{
         duration=0;if(!id||count<4||count>MaxSegments)return false;
-        bool levels[101]{};unsigned distinct=0;bool sawOn=false,pause=false,restart=false;
+        std::array<unsigned,3> levels{};unsigned distinct=0;bool sawOn=false,pause=false,restart=false;
         for(size_t i=0;i<count;++i){const auto s=segments[i];if(s.demand>100||!s.durationUs||s.durationUs>p.maxRunUs-duration)return false;duration+=s.durationUs;
-            if(s.demand){if(!levels[s.demand]){levels[s.demand]=true;++distinct;}sawOn=true;if(pause)restart=true;}else if(sawOn)pause=true;}
+            if(s.demand){if(distinct<levels.size()){bool seen=false;for(unsigned j=0;j<distinct;++j)if(levels[j]==s.demand)seen=true;if(!seen)levels[distinct++]=s.demand;}sawOn=true;if(pause)restart=true;}else if(sawOn)pause=true;}
         return distinct>=3&&restart;
     }
 };
@@ -106,7 +114,7 @@ inline bool replay(const Run& r,const PumpCalibration& baseline,const Policy& p,
         if(w.count.timeUs<=prior||w.count.timeUs-s.begin>p.maxRunUs||w.pressure.time<prior||!control::usable(w.pressure,w.count.timeUs,p.maxPressureAgeUs,static_cast<float>(p.lowPressure),static_cast<float>(p.highPressure)))return false;
         const auto f=account.update(w.count,w.pressure.value,pump);if(!f.valid||f.clicks>p.maxClicks-s.clicks)return false;
         const double rate=double(f.clicks)*1000000./double(f.elapsedUs);if(rate>baseline.mainsHz)return false; // reject unresolved boundary-rate ambiguity in preview
-        double factor=1;if(model&&f.clicks&&!model->correction(rate,w.pressure.value,factor))return false;
+        double factor=1;if(model&&f.clicks&&!model->interpolateValidated(rate,w.pressure.value,factor))return false;
         if(plan){if(segment>=plan->count||w.count.timeUs>segmentEnd||(!plan->segments[segment].demand&&f.clicks))return false;segmentClicks+=f.clicks;
             if(w.count.timeUs==segmentEnd){if(plan->segments[segment].demand){if(!segmentClicks)return false;const double mean=double(segmentClicks)*1000000./double(plan->segments[segment].durationUs);bool unique=true;for(size_t j=0;j<rateCount;++j)if(std::fabs(positiveRates[j]-mean)<p.minKnotSpacing)unique=false;if(unique)positiveRates[rateCount++]=mean;}segmentClicks=0;++segment;if(segment<plan->count)segmentEnd+=plan->segments[segment].durationUs;}}
         s.clicks+=f.clicks;s.legacyMl+=f.ml;s.candidateMl+=double(f.ml)*factor;weighted+=double(w.pressure.value)*double(f.clicks);
@@ -137,6 +145,7 @@ inline bool fit(const Training* runs,size_t count,size_t knots,const PumpCalibra
     for(size_t i=0;i<count;++i){auto& s=f.runs[i];if(!replay(runs[i].run,baseline,p,s,&m)||std::fabs(s.candidateMl-f.measurements[i].ml)+f.measurements[i].uncertaintyMl>p.maxError*f.measurements[i].ml)return false;}
     out=f;return true;
 }
+enum class VerifyPurpose:uint8_t {NewCandidate,Existing,Factory};
 enum class VerifyState:uint8_t {Idle,AwaitRun,AwaitMeasurement,Compared,Failed};
 struct Prediction {uint64_t runId=0,planId=0;uint32_t revision=0,baselineRevision=0;Summary summary{};double legacyGrams=0,candidateGrams=0;};
 struct Comparison {Prediction prediction{};Normalized measured{};Measurement rawMeasurement{};DeliveryMetrics delivery{};double legacySignedMl=0,candidateSignedMl=0,legacyRelative=0,candidateRelative=0,upperRelative=0;bool accepted=false;};
@@ -146,14 +155,39 @@ struct Comparison {Prediction prediction{};Normalized measured{};Measurement raw
 class Verification {
 public:
     VerifyState state()const{return state_;} Prediction prediction()const{return prediction_;} Comparison comparison()const{return comparison_;}
-    bool begin(const Model& m,const Plan& plan,uint64_t runId,uint64_t now,const Policy& p,const DeliveryPermit& permit){
+    bool begin(const Model& m,const Plan& plan,uint64_t runId,uint64_t now,const Policy& p,const DeliveryPermit& permit,VerifyPurpose purpose=VerifyPurpose::NewCandidate){
         if(state_!=VerifyState::Idle)return false;
-        uint64_t duration=0;if(!permit.allowed()||!m.valid(p)||!plan.valid(p,duration)||runId<=m.lastTrainingId||now<m.lastTrainingEnd){state_=VerifyState::Failed;return false;}
-        model_=m;plan_=plan;policy_=p;runId_=runId;beganAt_=now;state_=VerifyState::AwaitRun;return true;
+        uint64_t duration=0;if(!permit.allowed()||!m.valid(p)||!plan.valid(p,duration)||!runId||(purpose!=VerifyPurpose::NewCandidate&&purpose!=VerifyPurpose::Existing)||
+            (purpose==VerifyPurpose::NewCandidate&&(runId<=m.lastTrainingId||now<m.lastTrainingEnd))){state_=VerifyState::Failed;return false;}
+        model_=m;purpose_=purpose;plan_=plan;policy_=p;runId_=runId;beganAt_=now;state_=VerifyState::AwaitRun;return true;
+    }
+    bool beginFactory(const PumpCalibration& baseline,uint32_t revision,unsigned edgeRate,const Plan& plan,uint64_t runId,uint64_t now,const Policy& p,const DeliveryPermit& permit){
+        if(state_!=VerifyState::Idle)return false;
+        uint64_t duration=0;if(!permit.allowed()||!p.valid(baseline)||!revision||!runId||!plan.valid(p,duration)||(edgeRate!=baseline.mainsHz&&edgeRate!=2*baseline.mainsHz)){state_=VerifyState::Failed;return false;}
+        model_={};model_.baseline=baseline;model_.revision=model_.baselineRevision=revision;model_.edgeRate=edgeRate;purpose_=VerifyPurpose::Factory;
+        plan_=plan;policy_=p;runId_=runId;beganAt_=now;state_=VerifyState::AwaitRun;return true;
+    }
+    VerifyPurpose purpose()const{return purpose_;}
+    bool matchesPolicy(const Policy& p)const{
+        const auto& q=policy_;
+        return p.minClicks==q.minClicks&&p.maxClicks==q.maxClicks&&p.maxRunUs==q.maxRunUs&&p.maxIntervalUs==q.maxIntervalUs&&p.maxPressureAgeUs==q.maxPressureAgeUs&&
+          p.lowPressure==q.lowPressure&&p.highPressure==q.highPressure&&p.minMl==q.minMl&&p.maxMl==q.maxMl&&p.maxRelativeUncertainty==q.maxRelativeUncertainty&&
+          p.minFactor==q.minFactor&&p.maxFactor==q.maxFactor&&p.minKnotSpacing==q.minKnotSpacing&&p.maxRateSpread==q.maxRateSpread&&p.maxRepeatSpread==q.maxRepeatSpread&&p.maxMeanError==q.maxMeanError&&p.maxError==q.maxError;
+    }
+    // Service owner only: compact aggregate review avoids repeated copies of
+    // measurement and prediction records. No reference crosses owner boundary.
+    const Comparison& review()const{return comparison_;}
+    bool sameSchedule(const Verification& other)const{
+        if(plan_.count!=other.plan_.count)return false;
+        for(size_t i=0;i<plan_.count;++i)if(plan_.segments[i].demand!=other.plan_.segments[i].demand||plan_.segments[i].durationUs!=other.plan_.segments[i].durationUs)return false;
+        return true;
+    }
+    bool matchesFactory(const PumpCalibration& b,uint32_t revision,unsigned edgeRate)const{
+        return purpose_==VerifyPurpose::Factory&&model_.revision==revision&&model_.edgeRate==edgeRate&&model_.baseline.mainsHz==b.mainsHz&&model_.baseline.zeroFlowPerClick==b.zeroFlowPerClick&&model_.baseline.minPressure==b.minPressure&&model_.baseline.maxPressure==b.maxPressure;
     }
     bool freeze(const Run& r,uint64_t now,const DeliveryPermit& permit){
         if(state_!=VerifyState::AwaitRun)return false;
-        Summary s{};if(!permit.allowed()||r.id!=runId_||r.initial.timeUs<=model_.lastTrainingEnd||r.initial.timeUs<beganAt_||!replay(r,model_.baseline,policy_,s,&model_,&plan_)||s.maxRate<=s.minRate||now<s.end){state_=VerifyState::Failed;return false;}
+        Summary s{};if(!permit.allowed()||r.id!=runId_||(purpose_==VerifyPurpose::NewCandidate&&r.initial.timeUs<=model_.lastTrainingEnd)||r.initial.timeUs<beganAt_||r.initial.edgeRate!=model_.edgeRate||!replay(r,model_.baseline,policy_,s,purpose_==VerifyPurpose::Factory?nullptr:&model_,&plan_)||s.maxRate<=s.minRate||now<s.end){state_=VerifyState::Failed;return false;}
         prediction_={r.id,plan_.id,model_.revision,model_.baselineRevision,s,s.legacyMl*density(ReferenceC),s.candidateMl*density(ReferenceC)};frozenAt_=now;state_=VerifyState::AwaitMeasurement;return true;
     }
     bool measure(uint64_t runId,uint64_t planId,const Measurement& measurement,uint64_t now,const DeliveryPermit& permit){
@@ -163,26 +197,44 @@ public:
         c.legacyRelative=std::fabs(c.legacySignedMl)/m.ml;c.candidateRelative=std::fabs(c.candidateSignedMl)/m.ml;
         c.upperRelative=(std::fabs(c.candidateSignedMl)+m.uncertaintyMl)/(m.ml-m.uncertaintyMl);
         // Improvement must exceed the measurement uncertainty on both errors.
-        c.accepted=finite(c.upperRelative)&&c.upperRelative<=policy_.maxError&&std::fabs(c.candidateSignedMl)+2*m.uncertaintyMl<std::fabs(c.legacySignedMl);
+        c.accepted=finite(c.upperRelative)&&c.upperRelative<=policy_.maxError&&(purpose_!=VerifyPurpose::NewCandidate||std::fabs(c.candidateSignedMl)+2*m.uncertaintyMl<std::fabs(c.legacySignedMl));
         comparison_=c;state_=VerifyState::Compared;return true;
     }
     bool matches(const Model& m)const{
-        if(m.schema!=model_.schema||m.revision!=model_.revision||m.baselineRevision!=model_.baselineRevision||m.edgeRate!=model_.edgeRate||m.count!=model_.count||m.lastTrainingId!=model_.lastTrainingId||m.lastTrainingEnd!=model_.lastTrainingEnd||m.lowPressure!=model_.lowPressure||m.highPressure!=model_.highPressure||m.baseline.mainsHz!=model_.baseline.mainsHz||m.baseline.zeroFlowPerClick!=model_.baseline.zeroFlowPerClick||m.baseline.minPressure!=model_.baseline.minPressure||m.baseline.maxPressure!=model_.baseline.maxPressure)return false;
+        if(purpose_==VerifyPurpose::Factory||m.count>MaxKnots||m.schema!=model_.schema||m.revision!=model_.revision||m.baselineRevision!=model_.baselineRevision||m.edgeRate!=model_.edgeRate||m.count!=model_.count||m.lastTrainingId!=model_.lastTrainingId||m.lastTrainingEnd!=model_.lastTrainingEnd||m.lowPressure!=model_.lowPressure||m.highPressure!=model_.highPressure||m.baseline.mainsHz!=model_.baseline.mainsHz||m.baseline.zeroFlowPerClick!=model_.baseline.zeroFlowPerClick||m.baseline.minPressure!=model_.baseline.minPressure||m.baseline.maxPressure!=model_.baseline.maxPressure)return false;
         for(size_t i=0;i<m.count;++i){if(m.knots[i].rate!=model_.knots[i].rate||m.knots[i].factor!=model_.knots[i].factor)return false;}return true;
     }
     void cancel(){if(state_==VerifyState::AwaitRun||state_==VerifyState::AwaitMeasurement)state_=VerifyState::Failed;}
 private:
-    VerifyState state_=VerifyState::Idle;Model model_{};Plan plan_{};Policy policy_{};uint64_t runId_=0,beganAt_=0,frozenAt_=0;Prediction prediction_{};Comparison comparison_{};
+    VerifyState state_=VerifyState::Idle;VerifyPurpose purpose_=VerifyPurpose::NewCandidate;Model model_{};Plan plan_{};Policy policy_{};uint64_t runId_=0,beganAt_=0,frozenAt_=0;Prediction prediction_{};Comparison comparison_{};
 };
 // Independent chronological holdouts with distinct immutable plans. This is
 // a preview decision only; not a save/apply authorization or hardware gate.
-inline bool acceptedHoldouts(const Model& m,const Verification* c,size_t count,const Policy& p){
-    if(!m.valid(p)||!c||count!=Holdouts)return false;
-    double sum=0;uint64_t lastId=m.lastTrainingId,lastEnd=m.lastTrainingEnd;
-    for(size_t i=0;i<count;++i){if(c[i].state()!=VerifyState::Compared||!c[i].matches(m))return false;const auto a=c[i].comparison();const auto& q=a.prediction;const auto& s=q.summary;
-        if(!a.accepted||q.revision!=m.revision||q.baselineRevision!=m.baselineRevision||q.runId!=s.id||q.runId<=lastId||s.begin<=lastEnd||s.end<=s.begin||!q.planId||!finite(a.upperRelative)||a.upperRelative<0||a.upperRelative>p.maxError)return false;
-        for(size_t j=0;j<i;++j)if(q.planId==c[j].prediction().planId)return false;
+// Internal common aggregation: current-session chronology is independent of
+// boot-local IDs/time saved with an older verified calibration. New candidates
+// still require all holdouts to follow their training records.
+inline bool reviewHoldouts(const Verification* c,size_t count,const Policy& p,VerifyPurpose purpose,uint32_t revision,uint32_t baseRevision,uint64_t lastId,uint64_t lastEnd){
+    if(!c||count!=Holdouts)return false;
+    double sum=0;
+    for(size_t i=0;i<count;++i){if(c[i].state()!=VerifyState::Compared||c[i].purpose()!=purpose||!c[i].matchesPolicy(p))return false;const auto& a=c[i].review();const auto& q=a.prediction;const auto& s=q.summary;
+        if(!a.accepted||q.revision!=revision||q.baselineRevision!=baseRevision||q.runId!=s.id||q.runId<=lastId||s.begin<=lastEnd||s.end<=s.begin||!q.planId||!finite(a.upperRelative)||a.upperRelative<0||a.upperRelative>p.maxError)return false;
+        for(size_t j=0;j<i;++j)if(q.planId==c[j].review().prediction.planId||c[i].sameSchedule(c[j]))return false;
         sum+=a.upperRelative;lastId=q.runId;lastEnd=s.end;
     }return sum/count<=p.maxMeanError;
+}
+inline bool acceptedHoldouts(const Model& m,const Verification* c,size_t count,const Policy& p){
+    if(!m.valid(p)||!c||count!=Holdouts)return false;
+    for(size_t i=0;i<count;++i)if(!c[i].matches(m))return false;
+    return reviewHoldouts(c,count,p,VerifyPurpose::NewCandidate,m.revision,m.baselineRevision,m.lastTrainingId,m.lastTrainingEnd);
+}
+inline bool acceptedExistingHoldouts(const Model& m,const Verification* c,size_t count,const Policy& p){
+    if(!m.valid(p)||!c||count!=Holdouts)return false;
+    for(size_t i=0;i<count;++i)if(!c[i].matches(m))return false;
+    return reviewHoldouts(c,count,p,VerifyPurpose::Existing,m.revision,m.baselineRevision,0,0);
+}
+inline bool acceptedFactoryHoldouts(const PumpCalibration& b,uint32_t revision,unsigned edgeRate,const Verification* c,size_t count,const Policy& p){
+    if(!p.valid(b)||!revision||!c||count!=Holdouts)return false;
+    for(size_t i=0;i<count;++i)if(!c[i].matchesFactory(b,revision,edgeRate))return false;
+    return reviewHoldouts(c,count,p,VerifyPurpose::Factory,revision,revision,0,0);
 }
 }

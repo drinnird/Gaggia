@@ -39,7 +39,7 @@ enum class Gen3ScreenResult:uint8_t {PreviewOnly,Invalid,TooLarge,InvalidPolicy,
 class Gen3ProfilePreview {
     using Reader=NativeProfileJson::Reader;
 public:
-    static constexpr size_t MaxBytes=16384;
+    static constexpr size_t MaxBytes=16384, MaxNumberToken=64;
     // out is a caller-owned scratch/index; invalidated on every failed parse.
     // Retain the exact immutable input for as long as any spans are used.
     // Names remain untrusted data; never concatenate into HTML/HMI/path.
@@ -114,7 +114,7 @@ private:
         }
     };
     static bool number(Reader& r,Gen3Number& out,bool integer=false){
-        r.ws();const size_t start=r.pos;char token[65];if(!r.token(token,false))return false;
+        r.ws();const size_t start=r.pos;char token[MaxNumberToken+1];if(!r.token(token,false))return false;
         DecimalDigits d;if(!d.parse(token))return false;
         if(integer&&!d.whole())return false;
         const char* cap=integer?"4294967295":"9007199254740991";
@@ -126,7 +126,7 @@ private:
     static int compare(const char* bytes,const Gen3Number& n,uint32_t bound,unsigned scale){
         if(!n.positive)return bound?-1:0;
         if(!bound)return 1;
-        char token[65]{};std::memcpy(token,bytes+n.wire.offset,n.wire.length);DecimalDigits d;
+        char token[MaxNumberToken+1]{};std::memcpy(token,bytes+n.wire.offset,n.wire.length);DecimalDigits d;
         if(!d.parse(token))return 1;
         char b[10];int first=10;do{b[--first]=char('0'+bound%10);bound/=10;}while(bound);
         return d.compare(b+first,10-first,scale);

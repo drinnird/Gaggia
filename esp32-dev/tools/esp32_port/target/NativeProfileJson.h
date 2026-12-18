@@ -13,6 +13,10 @@ enum class NativeJsonResult {Ok, Invalid, TooLarge, NoSpace};
 class NativeProfileJson {
 public:
     static constexpr size_t MaxBytes=16384;
+    // Response-only bound: escaped name, header/global fields, 13 floats
+    // (including phase temperature), 3 integers, booleans and punctuation per
+    // phase. %.17g of finite binary32 fits 32 bytes; int64 text fits 21.
+    static constexpr size_t MaxEncodedBytes=320+2*ProfileName::Capacity+Program::Capacity*(13*32+3*21+128);
     // Output remains unchanged on rejection. Caller supplies the machine's
     // reviewed recipe limits; these are not independent hardware limits.
     static NativeJsonResult decode(const char* text,size_t length,PhaseLimits limits,NativeRecipe& out){
@@ -47,18 +51,22 @@ public:
     }
     // Complete JSON or failure (length=0); buffer need not be NUL terminated.
     static NativeJsonResult encode(const NativeRecipe& v,PhaseLimits limits,char* text,size_t cap,size_t& length){
+        return encode(v.name,v.program,limits,text,cap,length);
+    }
+    // Immutable service-owned recipe: no complete Program copy.
+    static NativeJsonResult encode(const ProfileName& sourceName,const Program& program,PhaseLimits limits,char* text,size_t cap,size_t& length){
         length=0;ProfileName name;
-        if(!name.assign(v.name.bytes.data(),v.name.size)||!LegacyProgram::validate(v.program,limits))return NativeJsonResult::Invalid;
+        if(!name.assign(sourceName.bytes.data(),sourceName.size)||!LegacyProgram::validate(program,limits))return NativeJsonResult::Invalid;
         if(!text)return NativeJsonResult::NoSpace;
-        const bool v2=hasTemperatureOverrides(v.program);
+        const bool v2=hasTemperatureOverrides(program);
         Writer w{text,cap<MaxBytes?cap:MaxBytes};w.put(v2?"{\"format\":\"gaggia-native-v2\",\"name\":" : "{\"format\":\"gaggia-native-v1\",\"name\":");w.string(name);w.put(",\"stop\":[");
-        w.integer(v.program.stop.timeMs);w.comma();w.number(v.program.stop.weight);w.comma();w.number(v.program.stop.water);w.put("],\"phases\":[");
-        for(size_t i=0;i<v.program.count;++i){if(i)w.comma();const auto& x=v.program.phases[i];const auto& m=x.meta;const auto& s=x.stop;
+        w.integer(program.stop.timeMs);w.comma();w.number(program.stop.weight);w.comma();w.number(program.stop.water);w.put("],\"phases\":[");
+        for(size_t i=0;i<program.count;++i){if(i)w.comma();const auto& x=program.phases[i];const auto& m=x.meta;const auto& s=x.stop;
             w.put("{\"predictive\":[");w.boolean(m.pressureMode);w.comma();w.boolean(m.preinfusionFinished);w.comma();w.boolean(m.soakEnabled);w.comma();w.boolean(m.reduceRisingFlow);w.comma();w.number(m.preinfusionTarget);w.comma();w.number(m.multiFlowStart);w.comma();w.number(m.transitionFlowStart);
             w.put("],\"target\":[");w.number(x.start);w.comma();w.number(x.end);w.comma();w.number(x.restriction);w.comma();w.integer(unsigned(x.curve));w.comma();w.integer(x.transitionMs);
             w.put("],\"stop\":[");w.integer(s.timeMs);w.comma();w.number(s.pressureAbove);w.comma();w.number(s.pressureBelow);w.comma();w.number(s.flowAbove);w.comma();w.number(s.flowBelow);w.comma();w.number(s.weight);w.comma();w.number(s.water);w.put("]}");
         }
-        w.ch(']');if(v2){w.put(",\"temperature_c\":");w.number(v.program.temperatureC);w.put(",\"phase_temperatures_c\":[");for(size_t i=0;i<v.program.count;++i){if(i)w.comma();w.number(v.program.phases[i].temperatureC);}w.ch(']');}w.ch('}');if(!w.ok)return NativeJsonResult::NoSpace;
+        w.ch(']');if(v2){w.put(",\"temperature_c\":");w.number(program.temperatureC);w.put(",\"phase_temperatures_c\":[");for(size_t i=0;i<program.count;++i){if(i)w.comma();w.number(program.phases[i].temperatureC);}w.ch(']');}w.ch('}');if(!w.ok)return NativeJsonResult::NoSpace;
         length=w.pos;return NativeJsonResult::Ok;
     }
 private:

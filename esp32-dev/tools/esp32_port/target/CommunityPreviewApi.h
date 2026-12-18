@@ -7,6 +7,8 @@
 namespace gaggia::target {
 class CommunityPreviewApi {
 public:
+    // Terminator, longest labels, integer fields, quoted maximum numeric spans.
+    static constexpr size_t MaxReplyBytes=256+Gen3ProfilePreview::MaxNumberToken+Gen3Preview::Capacity*(132+2*Gen3ProfilePreview::MaxNumberToken);
     static constexpr std::string_view Path="/api/v1/community/preview";
     explicit CommunityPreviewApi(Gen3ScreenPolicy policy):policy_(policy){}
     CommunityPreviewApi(const CommunityPreviewApi&)=delete;

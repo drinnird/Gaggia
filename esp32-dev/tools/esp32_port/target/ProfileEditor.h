@@ -32,7 +32,7 @@ public:
         n=0;if(expected!=bank_.generation())return receipt(EditStatus::Conflict);
         const auto* r=bank_.find(id);if(!r)return receipt(EditStatus::Missing);
         if(r->revision!=revision)return receipt(EditStatus::Conflict);
-        auto result=NativeProfileJson::encode({r->name,r->program},limits_,output,cap,n);
+        auto result=NativeProfileJson::encode(r->name,r->program,limits_,output,cap,n);
         return receipt(map(result),result==NativeJsonResult::Ok?id:0,result==NativeJsonResult::Ok?revision:0);
     }
     // Service uses this to request a deferred save, not to authorize flash.
