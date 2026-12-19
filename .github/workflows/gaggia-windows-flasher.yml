@@ -28,6 +28,7 @@ jobs:
         shell: pwsh
         env:
           PORTABLE: ${{ inputs.portable && 'true' || 'false' }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           ./windows-flasher/build-windows.ps1 -Output (Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output') -Portable:($env:PORTABLE -eq 'true')
       - uses: actions/upload-artifact@v4

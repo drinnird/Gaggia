@@ -23,7 +23,14 @@ $stage = Join-Path ([System.IO.Path]::GetTempPath()) ('gaggia-esptool-' + [Guid]
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     $asset = 'esptool-v4.9.0-windows-amd64.zip'
-    $api = Invoke-RestMethod -Uri 'https://api.github.com/repos/espressif/esptool/releases/tags/v4.9.0' -Headers @{'User-Agent'='GaggiaFlasher-build/1.5'}
+    # Authenticate only the GitHub REST request; never forward the token to asset downloads.
+    $apiHeaders = @{'User-Agent'='GaggiaFlasher-build/1.5'; 'Accept'='application/vnd.github+json'; 'X-GitHub-Api-Version'='2022-11-28'}
+    if ($env:GITHUB_TOKEN) {
+        $apiHeaders['Authorization'] = "Bearer $($env:GITHUB_TOKEN)"
+    } elseif ($env:GITHUB_ACTIONS -eq 'true') {
+        throw 'GITHUB_TOKEN is missing from the build step. Use the updated GitHub Actions workflow.'
+    }
+    $api = Invoke-RestMethod -Uri 'https://api.github.com/repos/espressif/esptool/releases/tags/v4.9.0' -Headers $apiHeaders
     $matches = @($api.assets | Where-Object name -eq $asset)
     if ($matches.Count -ne 1) { throw 'Pinned Espressif asset not found' }
     $zip = Join-Path $stage $asset

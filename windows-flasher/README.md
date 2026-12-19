@@ -14,6 +14,10 @@ The build runs the included console validator tests first, then publishes a comp
 
 To build locally, install a .NET 10 SDK and PowerShell on Windows, then run `pwsh -File windows-flasher/build-windows.ps1` from the repository root. Choose a different `-Output` directory for subsequent builds; add `-Portable` for a self-contained distribution. Alternatively open `windows-flasher/src/Gaggia.Flasher.csproj` in a Visual Studio version supporting .NET 10, build, and locate the official esptool v4.9.0 executable through the app's button. Upstream: https://github.com/espressif/esptool/releases/tag/v4.9.0. The bundled version is deliberately matched to the validated v4 CLI; a v5 binary is not accepted.
 
+## Build fix: GitHub API rate limiting
+
+The build step passes the automatically issued, read-only `github.token` as `GITHUB_TOKEN` to authenticate the pinned esptool release metadata request. No personal token or new secret is required for GitHub Actions. The token is not sent to the asset download, bundled in the app, or printed. The existing upstream digest (when available), HTTPS download and executable version checks remain unchanged. For optional local builds, the script can use an existing `GITHUB_TOKEN` environment variable, or make an anonymous request if it is absent.
+
 ## Operation: isolated USB benches only
 
 Use only an original 4 MB ESP32 development module, powered solely via USB and physically disconnected from the espresso machine, adapter, mains, sensors and all actuators. This is not operational espresso-machine firmware. Do not use on an attached controller. Flashing will replace bootloader, partition table, OTA selection and application; it can invalidate existing firmware or data. Back up any needed existing firmware/data separately first. Do not swap, unplug or reconnect the device during the operation. No automatic erase, unattended flash, `--force`, efuse operations or machine probe flashing.
