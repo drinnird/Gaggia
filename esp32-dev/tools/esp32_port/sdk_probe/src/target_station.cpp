@@ -150,13 +150,6 @@ namespace gaggia::target {
 // has no caller and no operational provisioning UI. The service task owns all
 // subsequent network operations. An unconfigured startup stays offline.
 namespace {
-struct PendingEnrollment {
-    std::array<char,32> ssid{};std::array<char,63> wifi{};std::array<char,128> owner{};
-    std::array<uint8_t,4096> cert{};std::array<uint8_t,1024> key{};
-    size_t ns=0,nw=0,no=0,nc=0,nk=0;bool ready=false;
-    void wipe(){auto clear=[](auto& a){volatile uint8_t* ptr=reinterpret_cast<volatile uint8_t*>(a.data());for(size_t i=0;i<a.size();++i)ptr[i]=0;};clear(ssid);clear(wifi);clear(owner);clear(cert);clear(key);ns=nw=no=nc=nk=0;ready=false;}
-    EnrollmentInput input()const{return {{ssid.data(),ns},{wifi.data(),nw},{owner.data(),no},cert.data(),nc,key.data(),nk};}
-};
 PendingEnrollment pendingEnrollment;
 std::atomic<bool> operationalNetworkAllowed{false};
 bool serviceBooted=false;
@@ -165,9 +158,8 @@ EnrollmentPublication operationalEnrollmentStatus;
 // Only before launch; the trusted caller must serialize staging and launch.
 LaunchState shadowLaunchState();
 bool stageOperationalEnrollment(const EnrollmentInput& in,bool trustedLocal){
-    if(!trustedLocal||shadowLaunchState()!=LaunchState::Dormant||pendingEnrollment.ready||serviceBooted||!validEnrollmentInput(in))return false;
-    auto& p=pendingEnrollment;p.ns=in.ssid.size();p.nw=in.wifiPassword.size();p.no=in.ownerPassword.size();p.nc=in.certLen;p.nk=in.keyLen;
-    std::memcpy(p.ssid.data(),in.ssid.data(),p.ns);std::memcpy(p.wifi.data(),in.wifiPassword.data(),p.nw);std::memcpy(p.owner.data(),in.ownerPassword.data(),p.no);std::memcpy(p.cert.data(),in.cert,p.nc);std::memcpy(p.key.data(),in.key,p.nk);p.ready=true;operationalNetworkAllowed.store(true,std::memory_order_release);return true;
+    if(!trustedLocal||shadowLaunchState()!=LaunchState::Dormant||serviceBooted||!pendingEnrollment.stage(in))return false;
+    operationalNetworkAllowed.store(true,std::memory_order_release);return true;
 }
 void cancelOperationalEnrollmentBeforeService(){pendingEnrollment.wipe();operationalNetworkAllowed.store(false,std::memory_order_release);}
 void revokeOperationalNetwork(){operationalNetworkAllowed.store(false,std::memory_order_release);}
@@ -177,7 +169,7 @@ void pollOperationalServices(uint64_t now){
     // Same task owns profile/calibration API and TLS callbacks. UART and
     // controller remain independent. No duplicate service task or connection.
     pollProfileService();const bool allowed=operationalNetworkAllowed.load(std::memory_order_acquire);
-    if(!serviceBooted){serviceBooted=true;if(pendingEnrollment.ready&&allowed)(void)enrollment.start(now,true,true,pendingEnrollment.input());pendingEnrollment.wipe();}
+    if(!serviceBooted){serviceBooted=true;if(pendingEnrollment.ready()&&allowed)(void)enrollment.start(now,true,true,pendingEnrollment.input());pendingEnrollment.wipe();}
     if(!allowed){if(enrollment.state()!=EnrollmentState::Off)enrollment.stop();}
     else if(enrollment.state()!=EnrollmentState::Off&&enrollment.state()!=EnrollmentState::Failed)(void)enrollment.step(now,true,true,true);
     operationalEnrollmentStatus.publish({enrollment.state(),enrollment.failure(),allowed,allowed&&enrollment.state()==EnrollmentState::Configured&&owner.serving()});

@@ -5,7 +5,11 @@
 // accepted by TLS. On WANT_WRITE retry the identical outstanding bytes. Caller
 // polls regularly, including when no socket is ready. No blocking I/O here.
 #include "HttpRequestFrame.h"
+#if defined(GAGGIA_ISOLATED_WEB_USB)
+#include "IsolatedDashboardAsset.h"
+#else
 #include "DashboardAsset.h"
+#endif
 #include <cstdio>
 namespace gaggia::target {
 struct ConnectionPolicy {uint64_t receiveUs=0,loginUs=0,sendUs=0;};

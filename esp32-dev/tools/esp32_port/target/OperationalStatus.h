@@ -11,6 +11,8 @@ public:
     EnrollmentStatus snapshot()const{const auto b=bits_.load(std::memory_order_acquire);return {EnrollmentState(b&255),EnrollmentFailure((b>>8)&255),bool(b&(1u<<16)),bool(b&(1u<<17))};}
 private:std::atomic<uint32_t> bits_{0};
 };
+enum class DurabilityState:uint8_t {Unavailable,NoRecord,Matches,Changed,Uncertain};
+struct StorageStatus {DurabilityState profiles=DurabilityState::Unavailable,settings=DurabilityState::Unavailable;};
 // A diagnostic snapshot, not a health verdict or output permit.
-struct OperationalStatus {LaunchState launch=LaunchState::Dormant;TaskHealthSnapshot tasks{};EnrollmentStatus network{};};
+struct OperationalStatus {LaunchState launch=LaunchState::Dormant;TaskHealthSnapshot tasks{};EnrollmentStatus network{};StorageStatus storage{};};
 }

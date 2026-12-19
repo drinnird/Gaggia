@@ -3,6 +3,7 @@
 // permission, or calls from an ISR. CRC detects damage, not malicious edits.
 #include "ProfileJournal.h"
 #include "MachineSettingsApi.h"
+#include "OperationalStatus.h"
 namespace gaggia::target {
 struct BootStoragePermit {
     bool localMaintenance=false,tasksNotStarted=false,outputsOff=false;
@@ -20,6 +21,7 @@ public:
     static constexpr size_t ImageSize=16;
     static bool valid(uint16_t deci,const MachineSettings& config){return deci>=850&&deci<=980&&defaultBrewTemperatureAllowed(float(deci)/10,config);}
     bool ready()const{return ready_;}
+    bool uncertain()const{return uncertain_;}
     uint32_t sequence()const{return sequence_;}
     uint16_t durableDeciC()const{return deci_;}
     int activeSlot()const{return active_;}
@@ -41,17 +43,18 @@ public:
     }
     template<class Io> JournalResult commit(Io& io,BrewSettingsSnapshot s,const MachineSettings& config,const MaintenanceStoragePermit& permit){
         if(!permit.allowed())return JournalResult::Busy;
-        if(!ready_)return JournalResult::Unavailable;
+        if(!ready_||uncertain_)return JournalResult::Unavailable;
         if(!s.revision||s.revision>0xfffff||!valid(s.deciC,config))return JournalResult::Corrupt;
         if(active_>=0&&s.deciC==deci_){
             const auto bytes=encode(sequence_,deci_);const auto m=io.matches(active_,bytes.data(),bytes.size());
+            if(m!=SlotMatch::Equal)uncertain_=true;
             return m==SlotMatch::Equal?JournalResult::Unchanged:m==SlotMatch::IoError?JournalResult::IoError:JournalResult::Conflict;
         }
         if(sequence_==UINT32_MAX)return JournalResult::Conflict;
         const auto bytes=encode(sequence_+1,s.deciC);const int dest=active_==0?1:0;
-        if(!io.write(dest,bytes.data(),bytes.size()))return JournalResult::IoError;
+        if(!io.write(dest,bytes.data(),bytes.size())){uncertain_=true;return JournalResult::IoError;}
         const auto m=io.matches(dest,bytes.data(),bytes.size());
-        if(m!=SlotMatch::Equal)return m==SlotMatch::IoError?JournalResult::IoError:JournalResult::VerifyFailed;
+        if(m!=SlotMatch::Equal){uncertain_=true;return m==SlotMatch::IoError?JournalResult::IoError:JournalResult::VerifyFailed;}
         active_=dest;++sequence_;deci_=s.deciC;return JournalResult::Ok;
     }
 private:
@@ -68,7 +71,7 @@ private:
         c.sequence=get32(b.data()+4);const auto value=get32(b.data()+8);if(!c.sequence||value>UINT16_MAX||!valid(uint16_t(value),config))return c;
         c.deci=uint16_t(value);c.valid=true;return c;
     }
-    bool ready_=false;int active_=-1;uint32_t sequence_=0;uint16_t deci_=0;
+    bool ready_=false,uncertain_=false;int active_=-1;uint32_t sequence_=0;uint16_t deci_=0;
 };
 struct PersistenceResult {JournalResult profiles=JournalResult::Unavailable,settings=JournalResult::Unavailable;};
 // Independent commits: successful profile durability does not imply successful
@@ -84,6 +87,14 @@ public:
     template<class ProfileIo,class SettingsIo> PersistenceResult commit(ProfileIo& pi,SettingsIo& si,const ProfileLibrary& bank,BrewSettingsSnapshot s,const MachineSettings& config,const MaintenanceStoragePermit& permit){
         if(!permit.allowed())return {JournalResult::Busy,JournalResult::Busy};
         return {profiles_.commit(pi,bank,permit.view,true),settings_.commit(si,s,config,permit)};
+    }
+    // Same service owner as the catalog; settings snapshot is atomic. No I/O.
+    // Matches is equality to the last verified record, not a live disk scan.
+    StorageStatus status(const ProfileLibrary& bank,BrewSettingsSnapshot s)const{
+        using D=DurabilityState;
+        const auto profile=profiles_.uncertain()?D::Uncertain:!profiles_.ready()?D::Unavailable:profiles_.activeSlot()<0?D::NoRecord:bank.generation()==profiles_.durableGeneration()?D::Matches:D::Changed;
+        const auto setting=settings_.uncertain()?D::Uncertain:!settings_.ready()||!s.revision?D::Unavailable:settings_.activeSlot()<0?D::NoRecord:s.deciC==settings_.durableDeciC()?D::Matches:D::Changed;
+        return {profile,setting};
     }
 private:
     ProfileJournal& profiles_;BrewSettingsJournal& settings_;

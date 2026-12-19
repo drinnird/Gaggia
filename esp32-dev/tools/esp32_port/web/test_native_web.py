@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Hosted browser -> loopback TLS -> native C++ regression; no device access."""
+import http.client
+import json
+import os
+import pathlib
+import shutil
+import socketserver
+import ssl
+import subprocess
+import tempfile
+import threading
+from playwright.sync_api import sync_playwright, expect
+
+HERE = pathlib.Path(__file__).resolve().parent
+PASSWORD = 'My espresso passphrase 2026!'  # Host fixture only.
+
+class Native:
+    def __init__(self, exe, authority, storage):
+        self.args = [str(exe), authority, str(storage)]
+        self.lock = threading.Lock()
+        self.start()
+    def start(self):
+        self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def _exchange(self, message):
+        self.proc.stdin.write(message)
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline()
+        assert line and line.strip().isdigit(), 'Native fixture stopped or invalid reply'
+        size = int(line)
+        assert 0 < size < 200000
+        reply = self.proc.stdout.read(size)
+        assert len(reply) == size
+        return reply
+    def exchange(self, req):
+        with self.lock:
+            return self._exchange(str(len(req)).encode()+b'\n'+req)
+    def local(self, command):
+        with self.lock:
+            return self._exchange(command+b'\n')
+    def close(self):
+        self.proc.stdin.close()
+        assert self.proc.wait(timeout=20) == 0
+        self.proc.stdout.close()
+    def reboot(self):
+        with self.lock:
+            self.close()
+            self.start()
+
+class Relay(socketserver.BaseRequestHandler):
+    def handle(self):
+        try:
+            self.request.settimeout(10)
+            with self.server.tls.wrap_socket(self.request, server_side=True) as conn:
+                wire = bytearray()
+                while b'\r\n\r\n' not in wire:
+                    fragment = conn.recv(1024)
+                    if not fragment: return
+                    wire.extend(fragment)
+                    if len(wire) >= 4096 and b'\r\n\r\n' not in wire: return
+                head, _, body = wire.partition(b'\r\n\r\n')
+                lengths = [x.partition(b':')[2].strip() for x in head.split(b'\r\n')[1:] if x.partition(b':')[0].lower() == b'content-length']
+                length = int(lengths[0]) if len(lengths)==1 and lengths[0].isdigit() and len(lengths[0])<=6 else 0
+                if length <= 16384:
+                    while len(body) < length:
+                        fragment = conn.recv(min(1024,length-len(body)))
+                        if not fragment: return
+                        body.extend(fragment)
+                raw = bytes(head+b'\r\n\r\n'+body)
+                reply = self.server.native.exchange(raw)
+                conn.sendall(reply)
+        except OSError:
+            return
+        except Exception as error:
+            self.server.errors.append(repr(error))
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+def run(exe, directory):
+    cert=directory/'cert.pem'; key=directory/'key.pem'; store=directory/'storage'; store.mkdir()
+    subprocess.run(['openssl','req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1','-keyout',str(key),'-out',str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    with Server(('127.0.0.1',0),Relay) as server:
+        server.errors=[]; server.tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); server.tls.minimum_version=ssl.TLSVersion.TLSv1_2; server.tls.load_cert_chain(cert,key)
+        authority=f'127.0.0.1:{server.server_address[1]}'; origin='https://'+authority
+        server.native=Native(exe,authority,store)
+        thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
+        try:
+            client_context=ssl.create_default_context(cafile=str(cert))
+            def request(method,path,body=None,headers=None):
+                conn=http.client.HTTPSConnection('127.0.0.1',server.server_address[1],context=client_context,timeout=30)
+                try:
+                    conn.request(method,path,body=body,headers=headers or {})
+                    r=conn.getresponse(); return r.status,r.read()
+                finally: conn.close()
+            assert request('GET','/api/v1/catalog')[0]==401
+            assert request('GET','/',headers={'Host':'other.local'})[0]==403
+            assert request('POST','/api/v1/login',PASSWORD,{'Origin':'https://other.local','Content-Type':'application/octet-stream'})[0]==403
+            with sync_playwright() as p:
+                chrome=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('google-chrome')
+                browser=p.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+                context=browser.new_context(ignore_https_errors=True)
+                external=[]; errors=[]; responses=[]
+                def route_request(route):
+                    if route.request.url.startswith(origin+'/') and os.environ.get('GAGGIA_NATIVE_DIRECT')=='1': route.continue_()
+                    else: external.append(route.request.url); route.abort()
+                context.route('**/*',route_request)
+                page=context.new_page(); page.on('pageerror',lambda e: errors.append(str(e))); page.on('response',lambda r: responses.append((r.url,r.status)))
+                dialogs=[]; decline=[False]
+                def dialog(d):
+                    dialogs.append(d.message)
+                    if decline[0]: d.dismiss()
+                    else: d.accept()
+                page.on('dialog',dialog)
+                if os.environ.get('GAGGIA_NATIVE_DIRECT')=='1':
+                    page.goto(origin+'/')
+                else:
+                    # The sandbox denies browser navigation to loopback, even
+                    # with interception. Execute the exact asset via set_content
+                    # and bridge fetch to a CA-verified Python HTTPS client.
+                    def native_fetch(source,path,method,headers,body):
+                        assert path.startswith('/api/v1/')
+                        if method!='GET': headers['Origin']=origin
+                        code,data=request(method,path,bytes(body) if body is not None else None,headers)
+                        responses.append((origin+path,code))
+                        return {'status':code,'body':data.decode('utf-8')}
+                    page.expose_binding('nativeFetch',native_fetch)
+                    page.evaluate("""() => {window.fetch=async(path,o)=>{let body=o.body===undefined?null:Array.from(typeof o.body==='string'?new TextEncoder().encode(o.body):o.body);const r=await nativeFetch(path,o.method||'GET',o.headers||{},body);return new Response(r.status===204?null:r.body,{status:r.status});}}""")
+                    code,asset=request('GET','/');assert code==200
+                    page.set_content(asset.decode('utf-8'))
+                expect(page.get_by_role('heading',name='USB-ONLY SYNTHETIC WEB TEST')).to_be_visible()
+                def click(name): page.get_by_role('button',name=name,exact=True).click()
+                def login():
+                    page.locator('#password').fill(PASSWORD);click('Sign in');expect(page.locator('#logout')).to_be_visible(timeout=45000)
+                page.locator('#password').fill('wrong');click('Sign in');expect(page.locator('#status')).to_contain_text('Sign-in failed',timeout=45000)
+                login();expect(page.locator('#pressure')).to_have_text('8.5',timeout=15000);expect(page.locator('#shot')).to_contain_text('samples',timeout=15000);page.wait_for_timeout(3500)
+                click('Profile library');expect(page.locator('#catalogState')).to_contain_text('0 / 8 resident profiles',timeout=15000)
+                click('New native profile');page.get_by_label('Profile name',exact=True).fill('Native integration');page.get_by_label('End target (bar)',exact=True).fill('9');page.get_by_label('Phase time (ms; -1 disables, 0 is immediate)',exact=True).fill('30000');click('Save draft');expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles',timeout=15000)
+                click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration',timeout=15000);page.get_by_label('Profile name',exact=True).fill('Native integration edited');click('Save draft');expect(page.locator('#recipes')).to_contain_text('Native integration edited',timeout=15000)
+                # Round-trip the native v2 phase editor through the real API.
+                click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration edited',timeout=15000)
+                page.get_by_label('Profile temperature (°C; -1 machine default)',exact=True).fill('92.5')
+                page.get_by_label('Phase temperature (°C; -1 inherits)',exact=True).fill('94')
+                click('Duplicate');page.get_by_label('End target (bar)',exact=True).last.fill('7');page.get_by_label('Phase temperature (°C; -1 inherits)',exact=True).last.fill('91')
+                page.get_by_role('button',name='Move up',exact=True).last.click();click('Save draft')
+                expect(page.locator('#recipes')).to_contain_text('2 phases',timeout=15000)
+                with page.expect_download(timeout=15000) as event: click('Export saved JSON')
+                exported=json.loads(pathlib.Path(event.value.path()).read_text());assert exported['format']=='gaggia-native-v2' and exported['temperature_c']==92.5 and exported['phase_temperatures_c']==[91,94] and [q['target'][1] for q in exported['phases']]==[7,9]
+                click('Import native JSON');exported['name']='Native round trip';raw=json.dumps(exported,separators=(',',':'))
+                page.locator('#draftFields input[type=file]').set_input_files({'name':'native.json','mimeType':'application/json','buffer':raw.encode()})
+                expect(page.locator('#profileStatus')).to_contain_text('Native file loaded');click('Save draft');expect(page.locator('#catalogState')).to_contain_text('2 / 8 resident profiles',timeout=15000)
+                with page.expect_download(timeout=15000) as event: page.get_by_role('button',name='Export saved JSON',exact=True).last.click()
+                assert json.loads(pathlib.Path(event.value.path()).read_text())==exported
+                page.get_by_role('button',name='Delete',exact=True).last.click();expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles',timeout=15000)
+                click('New automatic adaptive profile');page.get_by_label('Profile name',exact=True).fill('Adaptive native test');click('Save draft');expect(page.locator('#catalogState')).to_contain_text('2 / 8 resident profiles',timeout=15000)
+                with page.expect_download(timeout=15000) as event: page.get_by_role('button',name='Export saved JSON',exact=True).last.click()
+                adaptive=json.loads(pathlib.Path(event.value.path()).read_text());assert adaptive['format']=='gaggia-native-v3' and len(adaptive['phases'])==3 and len(adaptive['adaptive'])==8
+                page.get_by_role('button',name='Delete',exact=True).last.click();expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles',timeout=15000)
+                click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration edited',timeout=15000);page.get_by_label('Profile name',exact=True).fill('Unsaved change')
+                decline[0]=True;click('Sign out');decline[0]=False;assert 'discard the unsaved profile draft' in dialogs[-1];expect(page.get_by_label('Profile name',exact=True)).to_have_value('Unsaved change');expect(page.locator('#logout')).to_be_visible();click('Discard draft')
+                click('Select saved revision');expect(page.locator('#selectionStatus')).to_contain_text('Controller accepted profile',timeout=15000)
+                page.get_by_label('Favorite 1',exact=True).select_option('1');page.get_by_role('button',name='Apply slot',exact=True).first.click();expect(page.locator('#profileStatus')).to_contain_text('Favorite slot updated',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000);expect(page.locator('#communityFile')).to_be_enabled()
+                page.locator('#communityFile').set_input_files({'name':'community.json','mimeType':'application/json','buffer':b'{"name":"Example","waterTemperature":93,"phases":[{"type":"PRESSURE","target":{"start":0,"end":9,"curve":"INSTANT"},"stopConditions":{"time":30000}}]}'})
+                expect(page.locator('#communityStatus')).to_contain_text('Inspected community.json',timeout=15000);expect(page.locator('#communityReport')).to_contain_text('Preview only',timeout=15000)
+                click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0',timeout=15000);page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
+                click('Calibration');expect(page.locator('#wizardEntry')).to_be_hidden();expect(page.locator('#wizardStatus')).to_contain_text('No locally authorized calibration session',timeout=15000)
+                assert server.native.local(b'S')==b'saved';assert any(store.iterdir())
+                click('Live extraction');assert server.native.local(b'R')==b'revoked';expect(page.locator('#login')).to_be_visible(timeout=15000)
+                server.native.reboot();login();click('Profile library');expect(page.locator('#recipes')).to_contain_text('Native integration',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000)
+                click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
+                click('Profile library');click('Delete');expect(page.locator('#catalogState')).to_contain_text('0 / 8 resident profiles',timeout=15000)
+                click('Sign out');expect(page.locator('#login')).to_be_visible(timeout=15000)
+                assert not external,external;assert not errors,errors
+                assert any('/api/v1/shot/1/' in url and code==200 for url,code in responses), 'No native trace page rendered'
+                browser.close()
+            code,raw=request('POST','/api/v1/login',PASSWORD,{'Origin':origin,'Content-Type':'application/octet-stream'});assert code==201
+            creds=json.loads(raw); h={'Origin':origin,'Authorization':'Bearer '+creds['session'],'X-CSRF-Token':creds['csrf'],'Content-Type':'application/json'}
+            assert request('GET','/api/v1/runtime',headers=h)[0]==200
+            assert request('PUT','/api/v1/settings/1','950',{**h,'X-CSRF-Token':'0'*64})[0]==403
+            assert request('POST','/api/v1/start','{}',h)[0]==404
+            assert request('GET','/api/v1/calibration',headers=h)==(200,b'{"schema":1,"available":false}')
+            assert request('POST','/api/v1/logout',headers=h)[0]==204
+            assert request('GET','/api/v1/catalog',headers=h)[0]==401
+            assert not server.errors,server.errors
+        finally:
+            server.shutdown();thread.join(timeout=5);server.native.close()
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory(prefix='gaggia-native-web-') as tmp:
+        root=pathlib.Path(tmp);exe=root/'native-web'
+        subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-Wformat','-Wformat-security','-fno-fast-math','-DGAGGIA_ISOLATED_WEB_USB=1','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'native_web_fixture.cpp'),'-lcrypto','-o',str(exe)],check=True,timeout=120)
+        run(exe,root)
+    print('PASS: real Chromium + loopback HTTPS + native C++ authentication, telemetry and trace, profile creation/edit/deletion, v2 phase reorder and JSON round-trip, v3 adaptive export, unsaved draft logout guard, community inspection, selection/favorite, settings, calibration unavailable, local POSIX persistence/reboot, revocation, CSRF and remote-start rejection. Host-only; no ESP32 or physical authority.')

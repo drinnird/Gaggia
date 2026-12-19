@@ -5,6 +5,7 @@
 #include "LegacyHmiInput.h"
 #include "ProfileApi.h"
 #include "LiveDisplay.h"
+#include "OperationalStatus.h"
 #include <atomic>
 namespace gaggia::target {
 template<class T> class HmiSlot {
@@ -15,7 +16,7 @@ private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free,"HMI requires lock-free mailbox");
     std::atomic<uint32_t> full_{0};T value_{};
 };
-struct HmiSelectionStatus {ProfileResult admission=ProfileResult::Invalid;SelectionReceipt receipt{};HmiAction action=HmiAction::SelectFavorite;uint32_t generation=UINT32_MAX,slot=UINT32_MAX;HmiMainFields main{};uint16_t deciC=0;uint32_t context=0;HmiPhaseFields phase{};int page=-1;};
+struct HmiSelectionStatus {ProfileResult admission=ProfileResult::Invalid;SelectionReceipt receipt{};HmiAction action=HmiAction::SelectFavorite;uint32_t generation=UINT32_MAX,slot=UINT32_MAX;HmiMainFields main{};uint16_t deciC=0;uint32_t context=0;HmiPhaseFields phase{};int page=-1;DurabilityState storage=DurabilityState::Unavailable;};
 // Only sanitized ASCII is allowed on the Nextion command channel. Even a
 // malformed local snapshot must not inject commands or 0xff terminators.
 inline DisplayBatch hmiFavoriteBatch(const HmiFavoriteLabels& labels){
@@ -31,7 +32,16 @@ inline DisplayBatch hmiMainBatch(const HmiMainFields& f){DisplayBatch b;for(size
 inline DisplayBatch hmiPhaseBatch(int page,const HmiPhaseFields& f){DisplayBatch b;for(size_t i=0;i<hmiPhaseFieldCount(page);++i){if(f.value[i]>10000||!b.number(hmiPhaseField(page,i),int(f.value[i])))return {};}return b;}
 inline DisplayBatch hmiSelectionNotice(const HmiSelectionStatus& s){
     DisplayBatch b;const char* text="Profile unavailable";
-    if(s.action==HmiAction::ProfileTemperature&&s.admission==ProfileResult::Ok)text="Temp in RAM; reselect";
+    if(s.action==HmiAction::SaveStatus&&s.admission==ProfileResult::Ok){
+        switch(s.storage){
+        case DurabilityState::Matches:text="Last verified save matches";break;
+        case DurabilityState::Changed:text="Unsaved; local service needed";break;
+        case DurabilityState::NoRecord:text="No verified save; local service";break;
+        case DurabilityState::Uncertain:text="Storage uncertain; recover first";break;
+        default:text="Save unavailable";break;
+        }
+    }
+    else if(s.action==HmiAction::ProfileTemperature&&s.admission==ProfileResult::Ok)text="Temp in RAM; reselect";
     else if((s.action==HmiAction::EditMain||s.action==HmiAction::EditPhase)&&s.admission==ProfileResult::Ok)text="Profile in RAM; reselect";
     else if((s.action==HmiAction::ReadMain||s.action==HmiAction::EditMain||s.action==HmiAction::ReadTemperature||s.action==HmiAction::ReadPhase||s.action==HmiAction::EditPhase)&&s.admission==ProfileResult::Invalid)text="Use web profile editor";
     else if(s.admission==ProfileResult::Ok&&s.receipt.ticket&&s.receipt.result==SelectionResult::Applied)text="Profile selected";
@@ -40,6 +50,12 @@ inline DisplayBatch hmiSelectionNotice(const HmiSelectionStatus& s){
     char cmd[64];const int n=std::snprintf(cmd,sizeof cmd,"popupMSG.t0.txt=\"%s\"",text);
     if(n>0&&size_t(n)<sizeof cmd){b.append(cmd);b.append("page popupMSG");}return b;
 }
+// Keep the initiating UI context on every outcome, including rejected and
+// delayed operations. A receipt may arrive after the user leaves the page.
+inline HmiSelectionStatus hmiStatus(const FavoriteIntent& v,ProfileResult r){
+    HmiSelectionStatus s{};s.admission=r;s.action=v.action;s.generation=v.generation;s.slot=v.slot;s.context=v.context;s.page=v.page;return s;
+}
+inline bool hmiCurrentContext(const HmiSelectionStatus& s,uint32_t context,int page){return s.context==context&&s.page==page;}
 class HmiSelectionBridge {
 public:
     uint32_t generation()const{return generation_.load(std::memory_order_acquire);}
@@ -51,29 +67,41 @@ public:
     }
     bool take(HmiSelectionStatus& s){if(!results_.take(s))return false;displayPending_=false;return true;}
     // One service owner only; call periodically even with no HTTPS client.
-    void poll(uint64_t now,ProfileApi& api,uint32_t generation){
+    void poll(uint64_t now,ProfileApi& api,uint32_t generation,StorageStatus storage={}){
         generation_.store(generation,std::memory_order_release);
         if(!labelsPublished_||labelGeneration_!=generation){auto snapshot=api.localFavoriteLabels();if(snapshot.generation==generation&&labels_.put(snapshot)){labelsPublished_=true;labelGeneration_=generation;}}
         if(serviceTicket_){SelectionReceipt r{};if(!api.takeLocalReceipt(r))return;
-            const HmiSelectionStatus s{r.ticket==serviceTicket_?ProfileResult::Ok:ProfileResult::Invalid,r};
+            auto s=hmiStatus(serviceIntent_,r.ticket==serviceTicket_?ProfileResult::Ok:ProfileResult::Invalid);s.receipt=r;
             serviceTicket_=0;publish(s);return;}
         if(replyPending_){publish(reply_);return;}
         FavoriteIntent v{};if(!intents_.take(v))return;
-        if(now<v.created||now-v.created>500000){publish({ProfileResult::Conflict,{},v.action});return;}
-        if(v.action==HmiAction::ProfileTemperature){publish({api.editLocalFavoriteTemperature(v.generation,v.slot,v.deciC),{},v.action});return;}
-        if(v.action==HmiAction::ReadMain||v.action==HmiAction::ReadTemperature){HmiSelectionStatus s{};s.action=v.action;s.generation=v.generation;s.slot=v.slot;s.context=v.context;
-            s.admission=v.action==HmiAction::ReadMain?api.readLocalMain(v.generation,v.slot,s.main):api.readLocalFavoriteTemperature(v.generation,v.slot,s.deciC);publish(s);return;}
-        if(v.action==HmiAction::ReadPhase){HmiSelectionStatus s{};s.action=v.action;s.generation=v.generation;s.slot=v.slot;s.context=v.context;s.page=v.page;s.admission=api.readLocalPhase(v.generation,v.slot,v.page,s.phase);publish(s);return;}
-        if(v.action==HmiAction::EditPhase){publish({api.editLocalPhase(v.generation,v.slot,v.page,v.phase),{},v.action});return;}
-        if(v.action==HmiAction::EditMain){publish({api.editLocalMain(v.generation,v.slot,v.main),{},v.action});return;}
-        const auto r=api.submitLocalFavorite(v.generation,v.slot,serviceTicket_);
-        if(r!=ProfileResult::Ok)publish({r,{}});
+        auto s=hmiStatus(v,ProfileResult::Invalid);
+        if(now<v.created||now-v.created>500000){s.admission=ProfileResult::Conflict;publish(s);return;}
+        if(v.generation!=generation){s.admission=ProfileResult::Conflict;publish(s);return;}
+        if(v.action==HmiAction::SaveStatus){
+            if(v.page>=0&&v.page<=15){s.admission=ProfileResult::Ok;s.storage=storage.profiles;}
+            publish(s);return; // read-only; never queues a write
+        }
+        if(!hmiQueryPage(v.action,v.page)){publish(s);return;}
+        switch(v.action){
+        case HmiAction::ProfileTemperature:s.admission=api.editLocalFavoriteTemperature(v.generation,v.slot,v.deciC);break;
+        case HmiAction::ReadMain:s.admission=api.readLocalMain(v.generation,v.slot,s.main);break;
+        case HmiAction::ReadTemperature:s.admission=api.readLocalFavoriteTemperature(v.generation,v.slot,s.deciC);break;
+        case HmiAction::ReadPhase:s.admission=api.readLocalPhase(v.generation,v.slot,v.page,s.phase);break;
+        case HmiAction::EditPhase:s.admission=api.editLocalPhase(v.generation,v.slot,v.page,v.phase);break;
+        case HmiAction::EditMain:s.admission=api.editLocalMain(v.generation,v.slot,v.main);break;
+        case HmiAction::SelectFavorite:
+            s.admission=api.submitLocalFavorite(v.generation,v.slot,serviceTicket_);
+            if(s.admission==ProfileResult::Ok){serviceIntent_=v;return;}break;
+        default:break; // unknown action must never become a selection
+        }
+        publish(s);
     }
 private:
     void publish(const HmiSelectionStatus& s){reply_=s;replyPending_=!results_.put(s);}
     HmiSlot<HmiFavoriteLabels> labels_;uint32_t labelGeneration_=0;bool labelsPublished_=false;
     HmiSlot<FavoriteIntent> intents_;HmiSlot<HmiSelectionStatus> results_;
-    std::atomic<uint32_t> generation_{UINT32_MAX};uint32_t serviceTicket_=0;
+    std::atomic<uint32_t> generation_{UINT32_MAX};uint32_t serviceTicket_=0;FavoriteIntent serviceIntent_{};
     HmiSelectionStatus reply_{};bool replyPending_=false,displayPending_=false;
 };
 }

@@ -54,7 +54,9 @@ OperationalBootResult startOperationalShadowInterfaces(const BootStoragePermit& 
     // The trusted local owner must prove isolation and serialize this call.
     // This never installs a physical output sink or invokes setup automatically.
     static OperationalBoot boot;
+    if(!permit.allowed())return OperationalBootResult::Denied;
     if(shadowLaunchState()!=LaunchState::Dormant)return OperationalBootResult::AlreadyAttempted;
+    if(input&&!validEnrollmentInput(*input))return OperationalBootResult::EnrollmentFailed;
     return boot.start(permit,[&](){PersistenceResult r{};gaggia_storage_link_check(true,bootRuntimeConfig(),permit,{},r);return r;},
         [&](){return !input||stageOperationalEnrollment(*input,true);},[&](){return launchShadowTasks(true);},[](){cancelOperationalEnrollmentBeforeService();});
 }

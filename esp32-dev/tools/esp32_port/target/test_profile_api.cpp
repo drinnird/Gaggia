@@ -86,7 +86,19 @@ static void hmiIntegration(){
     assert(frame({0x71,0x23,2,0x54,7,255,255,255}).kind==HmiKind::Number);
     assert(frame({0x23,3,0x54,7}).kind==HmiKind::None);
     assert(frame({0x23,2}).kind==HmiKind::None);now+=100001;assert(frame({0x23,2,0x50,0}).kind==HmiKind::Page);
-    HmiFavoriteQuery q;FavoriteIntent intent{};assert(!q.trigger(now,1,-1,now));assert(!q.trigger(now,1,0,now-HmiFavoriteQuery::MaxPageAge-1));
+    // Exhaust every byte-valued action across the HMI page domain. Reject
+    // invalid context before sending even one byte. UINT32_MAX is the
+    // adapter's unpublished-generation sentinel.
+    unsigned queryCases=0;
+    for(unsigned action=0;action<256;++action)for(int page=-1;page<=16;++page){
+        HmiFavoriteQuery candidate;const auto a=static_cast<HmiAction>(action);
+        const bool expected=(action==0&&page==0)||((action==2||action==3)&&page==3)||((action==1||action==4)&&page==7)||((action==5||action==6)&&(page==1||page==2||page==12));
+        assert(candidate.trigger(now,1,page,now,a)==expected);
+        assert(candidate.outstanding()==expected);++queryCases;
+    }
+    HmiFavoriteQuery q;FavoriteIntent intent{};assert(!q.trigger(now,UINT32_MAX,0,now));assert(!q.trigger(now,1,-1,now));
+    std::cout<<queryCases<<" HMI action/page combinations and unavailable generation rejected or admitted as expected.\n";
+assert(!q.trigger(now,1,0,now-HmiFavoriteQuery::MaxPageAge-1));
     assert(q.trigger(now,3,0,now));assert(!q.trigger(now,3,0,now));assert(!q.number(now,1,intent));
     std::vector<uint8_t> wire;auto write=[&](const uint8_t* p,size_t n){const size_t count=std::min<size_t>(n,2);wire.insert(wire.end(),p,p+count);return count;};
     while(q.sending()){assert(q.send(++now,write));}
@@ -107,13 +119,13 @@ static void hmiIntegration(){
         auto batch=hmiSelectionNotice({admission,{1,{1,1},SelectionResult::Applied,false}});
         std::string text(reinterpret_cast<const char*>(batch.bytes.data()),batch.size);assert(text.find("page popupMSG")!=std::string::npos);assert((text.find("Profile selected")!=std::string::npos)==(admission==ProfileResult::Ok));
     }
-    assert(bridge.submit({1,0,10}));assert(!bridge.submit({2,0,10}));bridge.poll(11,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict&&!out.receipt.ticket);
-    assert(bridge.submit({2,4,11}));bridge.poll(12,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Missing);
-    assert(bridge.submit({2,0,12}));bridge.poll(500013,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict);
-    assert(f.call(M::Post,"/api/v1/select/2/1/1")==202);assert(bridge.submit({2,0,500014}));bridge.poll(500015,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Busy);
+    assert(bridge.submit({1,0,10,HmiAction::SelectFavorite,0,{},0,{},0}));assert(!bridge.submit({2,0,10,HmiAction::SelectFavorite,0,{},0,{},0}));bridge.poll(11,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict&&!out.receipt.ticket);
+    assert(bridge.submit({2,4,11,HmiAction::SelectFavorite,0,{},0,{},0}));bridge.poll(12,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Missing);
+    assert(bridge.submit({2,0,12,HmiAction::SelectFavorite,0,{},0,{},0}));bridge.poll(500013,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict);
+    assert(f.call(M::Post,"/api/v1/select/2/1/1")==202);assert(bridge.submit({2,0,500014,HmiAction::SelectFavorite,0,{},0,{},0}));bridge.poll(500015,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Busy);
     MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};MachineShadow machine(settings);
     assert(f.selection.consume(machine,{}));assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("busy")!=std::string::npos);
-    assert(bridge.submit({2,0,500016}));bridge.poll(500017,f.api,2);assert(f.call(M::Post,"/api/v1/select/2/1/1")==409);assert(f.selection.consume(machine,{}));bridge.poll(500018,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Ok&&out.receipt.result==SelectionResult::Busy&&out.receipt.ticket==2);
+    assert(bridge.submit({2,0,500016,HmiAction::SelectFavorite,0,{},0,{},0}));bridge.poll(500017,f.api,2);assert(f.call(M::Post,"/api/v1/select/2/1/1")==409);assert(f.selection.consume(machine,{}));bridge.poll(500018,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Ok&&out.receipt.result==SelectionResult::Busy&&out.receipt.ticket==2);
     assert(f.call(M::Get,"/api/v1/selection/2")==404);assert(f.call(M::Get,"/api/v1/selection/1")==200);
     std::cout<<"Legacy HMI 16 page reports, nine trigger IDs, fragmented numeric replies, stale and malformed replies, safe favorite label projection and receipt framing, page-change invalidation, service ownership, web/local conflict and independent receipts passed.\n";
 }
@@ -130,7 +142,7 @@ static void integrated(){
         auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}assert(pump.stats().fault==ShadowFault::None);f.now=now;f.api.pollSelection();};
         auto until=[&](MachineMode mode,uint64_t span){uint64_t end=now+span;while(m.view().mode!=mode&&now<end)step();assert(m.view().mode==mode);};
         until(MachineMode::Idle,100000);
-        assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);HmiSelectionBridge hmi;hmi.poll(now,f.api,f.bank.generation());assert(hmi.submit({hmi.generation(),0,now}));hmi.poll(now,f.api,f.bank.generation());for(int i=0;i<20;++i)step();hmi.poll(now,f.api,f.bank.generation());HmiSelectionStatus hr{};assert(hmi.take(hr)&&hr.receipt.result==SelectionResult::Applied&&hr.receipt.recipe.id==1);assert(f.call(M::Get,"/api/v1/selection/1")==404);
+        assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);HmiSelectionBridge hmi;hmi.poll(now,f.api,f.bank.generation());assert(hmi.submit({hmi.generation(),0,now,HmiAction::SelectFavorite,0,{},0,{},0}));hmi.poll(now,f.api,f.bank.generation());for(int i=0;i<20;++i)step();hmi.poll(now,f.api,f.bank.generation());HmiSelectionStatus hr{};assert(hmi.take(hr)&&hr.receipt.result==SelectionResult::Applied&&hr.receipt.recipe.id==1);assert(f.call(M::Get,"/api/v1/selection/1")==404);
         brew=true;until(MachineMode::Brew,100000);auto start=now;
         v.program.phases[0].stop.timeMs=1500;assert(NativeProfileJson::encode(v,limits,text.data(),text.size(),n)==NativeJsonResult::Ok);assert(f.call(M::Put,"/api/v1/profiles/2/1/1",{text.data(),n})==200);
         assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/2")==200&&f.result.find("busy")!=std::string::npos);
@@ -176,7 +188,7 @@ static void hmiTemperature(){
     auto send=[&](const uint8_t*,size_t n){return n;};assert(query.trigger(now,2,7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));assert(query.sending()&&query.send(++now,send));assert(query.number(++now,95,intent)&&intent.action==HmiAction::ProfileTemperature&&intent.deciC==950);
     HmiSelectionBridge bridge;assert(bridge.submit(intent));bridge.poll(now,api,bank.generation());HmiSelectionStatus result{};assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&bank.find(id)->program.temperatureC==95&&bank.find(id)->program.phases[0].end==2);
     uint16_t current=0;assert(api.readLocalFavoriteTemperature(bank.generation(),0,current)==ProfileResult::Ok&&current==950);
-    FavoriteIntent read{bank.generation(),0,now,HmiAction::ReadTemperature};read.context=17;assert(bridge.submit(read));bridge.poll(now,api,bank.generation());assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&result.context==17&&result.deciC==950);
+    FavoriteIntent read{bank.generation(),0,now,HmiAction::ReadTemperature};read.context=17;read.page=7;assert(bridge.submit(read));bridge.poll(now,api,bank.generation());assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&result.context==17&&result.deciC==950);
     assert(api.editLocalFavoriteTemperature(2,0,930)==ProfileResult::Conflict);assert(api.editLocalFavoriteTemperature(bank.generation(),0,990)==ProfileResult::Invalid);
     query.reset();assert(query.trigger(now,bank.generation(),7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));query.pageChanged(0);assert(!query.send(++now,send));assert(!query.number(++now,95,intent));
     std::cout<<"Nextion profile temperature: two numeric reads, shared bank edit, stale generation, range and page-change rejection passed.\n";
@@ -232,4 +244,40 @@ static void hmiPhases(){
     }
     std::cout<<"Nextion PI, soak, transition and final extraction: pressure/flow roles, fragmented fields, exact roundtrip, preserved stops, shared web revision and invalid edit rejection passed.\n";
 }
-int main(){hmiTemperature();hmiMain();hmiPhases();apiTests();budgets();selection();hmiIntegration();integrated();isolation();}
+static void hmiContextRegression(){
+    Fixture f;assert(f.call(M::Post,"/api/v1/profiles/0",recipe())==201);assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);
+    HmiSelectionBridge bridge;HmiSelectionStatus out{};const uint32_t gen=f.bank.generation();
+    FavoriteIntent v{gen,0,100,HmiAction::ReadMain};v.page=3;v.context=42;
+    assert(bridge.submit(v));bridge.poll(500101,f.api,gen);assert(bridge.take(out));
+    assert(out.admission==ProfileResult::Conflict&&out.action==v.action&&out.generation==gen&&out.slot==0&&hmiCurrentContext(out,42,3));
+    assert(!hmiCurrentContext(out,43,3)&&!hmiCurrentContext(out,42,7));
+    v.created=600000;v.action=static_cast<HmiAction>(255);assert(bridge.submit(v));bridge.poll(v.created,f.api,gen);assert(bridge.take(out)&&out.admission==ProfileResult::Invalid&&!out.receipt.ticket);
+    v.action=HmiAction::SelectFavorite;v.page=0;v.context=44;assert(bridge.submit(v));bridge.poll(v.created,f.api,gen);assert(bridge.pending());
+    MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{60,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};MachineShadow machine(settings);
+    assert(f.selection.consume(machine,{}));bridge.poll(v.created+1,f.api,gen);assert(bridge.take(out)&&out.receipt.ticket&&hmiCurrentContext(out,44,0));assert(!hmiCurrentContext(out,45,0));
+    HmiFavoriteQuery q;FavoriteIntent intent{};auto send=[](const uint8_t*,size_t n){return n;};uint64_t now=700000;
+    assert(q.trigger(now,gen,7,now,HmiAction::ProfileTemperature));q.generationChanged(gen);assert(q.send(++now,send));assert(!q.number(++now,1,intent));q.generationChanged(gen);assert(q.send(++now,send));assert(q.number(++now,95,intent)&&intent.page==7&&intent.deciC==950);
+    assert(q.trigger(now,gen,3,now,HmiAction::ReadMain));assert(q.send(++now,send));q.generationChanged(gen+1);assert(!q.number(++now,1,intent));assert(!q.trigger(now,gen+1,3,now));
+    std::cout<<"HMI context regression: expired reads, unknown action rejection, delayed selection context, temperature page and catalog-generation invalidation passed.\n";
+}
+static void hmiSaveStatus(){
+    Fixture f;assert(f.call(M::Post,"/api/v1/profiles/0",recipe())==201);
+    assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);
+    HmiSelectionBridge bridge;HmiSelectionStatus out{};const auto gen=f.bank.generation();
+    FavoriteIntent v{gen,0,100,HmiAction::SaveStatus};v.page=0;v.context=91;
+    const char* expected[]={"Save unavailable","No verified save","Last verified save matches","Unsaved","Storage uncertain"};
+    for(unsigned i=0;i<5;++i){
+        assert(hmiTriggerRoute(8,0)==HmiTriggerRoute::SaveStatus&&!hmiQueryPage(HmiAction::SaveStatus,0));
+        assert(bridge.submit(v));bridge.poll(101,f.api,gen,{DurabilityState(i),DurabilityState::Matches});
+        assert(bridge.take(out)&&out.admission==ProfileResult::Ok&&out.storage==DurabilityState(i)&&hmiCurrentContext(out,91,0));
+        auto b=hmiSelectionNotice(out);std::string wire(reinterpret_cast<const char*>(b.bytes.data()),b.size);
+        assert(wire.find(expected[i])!=std::string::npos&&wire.find("Profile selected")==std::string::npos);
+        assert(f.bank.generation()==gen&&f.bank.find(1)->revision==1&&!out.receipt.ticket);
+    }
+    v.page=-1;assert(bridge.submit(v));bridge.poll(101,f.api,gen);assert(bridge.take(out)&&out.admission==ProfileResult::Invalid);
+    v.page=0;v.generation=gen-1;assert(bridge.submit(v));bridge.poll(101,f.api,gen);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict);
+    v.generation=gen;v.action=HmiAction::EditMain;assert(bridge.submit(v));bridge.poll(101,f.api,gen);assert(bridge.take(out)&&out.admission==ProfileResult::Invalid);
+    assert(f.bank.generation()==gen&&f.bank.find(1)->revision==1);
+    std::cout<<"5 read-only HMI save states, stale/invalid page rejection and no catalog mutation passed.\n";
+}
+int main(){hmiSaveStatus();hmiContextRegression();hmiTemperature();hmiMain();hmiPhases();apiTests();budgets();selection();hmiIntegration();integrated();isolation();}

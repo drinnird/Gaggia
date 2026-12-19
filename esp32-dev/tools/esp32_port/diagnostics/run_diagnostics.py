@@ -72,7 +72,7 @@ class Diagnostic:
         passed = {s['name'] for s in self.steps if s['status']=='PASS'}
         ok = not bad and required <= passed
         overall = 'PASS' if ok else 'FAIL'
-        report = {'format_version':1,'suite':'Gaggia WP60 RC6 automated diagnostics + mandatory legacy behavioral, machine, runtime and adaptive pressure gates','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session, worker, flow, brew, profile, thermal, integrated machine, pressure relief, runtime, popup, adaptive pressure and task launch and read-only live display and shot trace and native profile library and profile journal and selection and native JSON interchange and Gen3 wire preview, compatibility inventory, native editor, profile API and authenticated web session and owner password, HTTP framing and established TLS connection and station-bound HTTPS admission and station ownership, authenticated read-only monitor, embedded browser dashboard, native profile editor, authenticated Gen3 community preview, local enrollment, native temperature targets, controller-owned brew settings, maintenance-only profile/settings persistence, local sensor calibration evidence, delivery/weight calibration preview, pump wizard evidence and frozen holdout preview and shadow maintenance sequence, resource efficiency, bounded response workspace, wizard service handoff and standalone verification, captured-run orchestration, calibration observation registry and pattern preview, native v3 adaptive observation profiles, guided adaptive editor and observation evidence integrity, runtime shot provenance and pump polynomial reuse, shadow adaptive observation integration, wizard verification preparation barrier and startup health, legacy HMI page/trigger framing and shared local/web profile selection, shadow calibration service/API coordination and qualified advisory evidence publication, and candidate partition budget, interface report consistency and separate standalone USB passive and synthetic runtime benches including WP60 open AP-only HTTP/TLS and read-only dashboard protocol' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
+        report = {'format_version':1,'suite':'Gaggia WP60 RC8.1 automated diagnostics + mandatory legacy behavioral, machine, runtime and adaptive pressure gates','overall':overall,'scope':'host + compile-only ESP32 SDK probe, peripheral, shadow timer, input, session, worker, flow, brew, profile, thermal, integrated machine, pressure relief, runtime, popup, adaptive pressure and task launch and read-only live display and shot trace and native profile library and profile journal and selection and native JSON interchange and Gen3 wire preview, compatibility inventory, native editor, profile API and authenticated web session and owner password, HTTP framing and established TLS connection and station-bound HTTPS admission and station ownership, authenticated read-only monitor, embedded browser dashboard, native profile editor, authenticated Gen3 community preview, local enrollment, native temperature targets, controller-owned brew settings, maintenance-only profile/settings persistence, local sensor calibration evidence, delivery/weight calibration preview, pump wizard evidence and frozen holdout preview and shadow maintenance sequence, resource efficiency, bounded response workspace, wizard service handoff and standalone verification, captured-run orchestration, calibration observation registry and pattern preview, native v3 adaptive observation profiles, guided adaptive editor and observation evidence integrity, runtime shot provenance and pump polynomial reuse, shadow adaptive observation integration, wizard verification preparation barrier and startup health, legacy HMI page/trigger framing and shared local/web profile selection, shadow calibration service/API coordination and qualified advisory evidence publication, and candidate partition budget, interface report consistency and separate standalone USB passive and synthetic runtime benches including WP60 open AP-only HTTP/TLS and read-only dashboard protocol' if target else 'host only','hardware_qualification':'NOT PERFORMED','deployable_firmware':False,'steps':self.steps}
         (self.out/'results.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
         cache_report=self.cache.finish(self.steps,ok)
         lines = ['# Gaggia automated diagnostics',f'Fresh stages: {cache_report["fresh_count"]}; reused verified stages: {len(cache_report["reused"])}',f'Overall: **{overall}**',f'Scope: {report["scope"]}', '', 'No physical machine testing, actual firmware execution, release or deployment was performed.', 'Legacy defect reproduction messages are expected within a passing host suite; candidate repairs are tested in disposable copies.', '', '| Stage | Status | Details |','|---|---|---|']
@@ -90,6 +90,7 @@ def main():
     p.add_argument('--out',required=True,type=Path,help='New empty output directory outside source tree')
     p.add_argument('--target',action='store_true',help='Install pinned candidate PlatformIO and compile SDK probe (network needed)')
     p.add_argument('--release-bundle',type=Path,help='Optional new output directory for exact inspected runtime bench images; CI target mode only')
+    p.add_argument("--web-candidate",type=Path,help="Separate RC8.4.1 synthetic web candidate output, CI target only")
     p.add_argument("--regression-cache",type=Path)
     p.add_argument("--full-regression",action="store_true")
     a=p.parse_args(); source=a.source.resolve(); out=a.out.resolve()
@@ -99,6 +100,10 @@ def main():
             p.error('--release-bundle requires target mode and a new separate directory outside source and diagnostics')
         if not all(os.environ.get(k) for k in ('GITHUB_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT')):
             p.error('--release-bundle requires GitHub run identity')
+    if a.web_candidate is not None:
+        a.web_candidate=a.web_candidate.resolve()
+        if not a.target or a.release_bundle is None or a.web_candidate.exists() or any(a.web_candidate==x or x in a.web_candidate.parents or a.web_candidate in x.parents for x in (source,out,a.release_bundle)):
+            p.error('--web-candidate requires a new independent directory and the full release bundle gate')
     archive=out.with_suffix('.zip') if not out.suffix else Path(str(out)+'.zip')
     if out==source or source in out.parents or out.exists() or archive.exists():
         p.error('--out and its corresponding ZIP must not exist and must be outside the source tree')
@@ -221,7 +226,10 @@ def main():
             built=d.run('scenario_compile',['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',HERE/'test_scenarios.cpp','-o',exe],HERE,120)
             if built: d.run('scenario_run',[exe],HERE,120)
             else: d.skip('scenario_run','Scenario compile failed')
-            if a.target:
+            if a.target and all(step['status']=='PASS' for step in d.steps):
+                # Fail closed before spending runner minutes on SDK downloads
+                # and builds if any mandatory host/preflight evidence failed.
+                # The successful 71-stage path is unchanged.
                 # Separate isolated environment. No serial device, upload target,
                 # release credentials or production platformio.ini involved.
                 env=os.environ.copy(); env['PLATFORMIO_CORE_DIR']=str(tmp/'pio-core'); env['PLATFORMIO_SETTING_ENABLE_TELEMETRY']='no'; env['PIP_DISABLE_PIP_VERSION_CHECK']='1'
@@ -284,14 +292,21 @@ def main():
                         else:
                             d.skip('sdk_runtime_envdump','Earlier mandatory diagnostic failed')
                             d.skip('sdk_runtime_package','Earlier mandatory diagnostic failed')
+                    if a.web_candidate is not None and all(step['status']=='PASS' for step in d.steps):
+                        from build_isolated_web import build as build_web
+                        build_web(staged/'tools/esp32_port',pio,tmp/'pio-core',nm,a.web_candidate,out,env)
                 else:
                     for n in ('sdk_version','sdk_python_packages','sdk_compile','sdk_packages','sdk_outputs','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory','sdk_partition_budget','sdk_passive_compile','sdk_passive_symbols','sdk_runtime_compile','sdk_runtime_symbols'): d.skip(n,'PlatformIO setup failed')
             else:
-                d.skip('sdk_compile','Host-only mode requested; no SDK installed')
-                d.skip('sdk_passive_compile','Host-only mode requested; no SDK installed')
-                d.skip('sdk_passive_symbols','Host-only mode requested; no SDK installed')
-                d.skip('sdk_runtime_compile','Host-only mode requested; no SDK installed')
-                d.skip('sdk_runtime_symbols','Host-only mode requested; no SDK installed')
+                reason='Earlier host/preflight diagnostic failed; SDK intentionally not installed' if a.target else 'Host-only mode requested; no SDK installed'
+                for name in ('sdk_compile','sdk_passive_compile','sdk_passive_symbols','sdk_runtime_compile','sdk_runtime_symbols'):
+                    d.skip(name,reason)
+                if a.target:
+                    for name in ('sdk_venv','sdk_install','sdk_version','sdk_python_packages','sdk_packages','sdk_outputs','sdk_link_symbols','sdk_link_anchor','sdk_isr_inventory','sdk_partition_budget'):
+                        d.skip(name,reason)
+                    if a.release_bundle is not None:
+                        d.skip('sdk_runtime_envdump',reason)
+                        d.skip('sdk_runtime_package',reason)
     except Exception:
         (out/'runner-error.txt').write_text(traceback.format_exc())
         d.record('runner_error',False,'See runner-error.txt')

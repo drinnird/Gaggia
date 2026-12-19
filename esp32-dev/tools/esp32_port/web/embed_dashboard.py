@@ -10,6 +10,14 @@ csp="default-src 'none'; script-src 'sha256-"+digest(js)+"'; style-src 'sha256-"
 assert ')GAGGIAHTML"' not in html
 header='#pragma once\n#include <string_view>\nnamespace gaggia::target {\ninline constexpr char DashboardHtml[]=R"GAGGIAHTML('+html+')GAGGIAHTML";\ninline constexpr char DashboardCsp[]="'+csp+'";\n}\n'
 path=here.parent/'target/DashboardAsset.h'
-if '--check' in sys.argv:assert path.read_text()==header
-else:path.write_text(header)
+# A separate compile-time asset retains the identical JS/CSS and CSP. The
+# isolated image must never visually present synthetic data as real readings.
+banner='<aside><h2>USB-ONLY SYNTHETIC WEB TEST</h2><p>Machine disconnected. All telemetry is simulated. Profile and settings changes are volatile on the ESP32 test image; no physical output authority. Use the temporary owner password from the USB console.</p></aside>'
+assert html.count('<main>')==1
+isolated=header.replace('<main>','<main>'+banner,1)
+iso_path=here.parent/'target/IsolatedDashboardAsset.h'
+if '--check' in sys.argv:
+    assert path.read_text()==header and iso_path.read_text()==isolated
+else:
+    path.write_text(header);iso_path.write_text(isolated)
 print(f'Embedded dashboard {len(html.encode())} bytes; CSP hashes verified.')

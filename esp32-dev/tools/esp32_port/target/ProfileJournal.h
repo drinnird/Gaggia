@@ -10,6 +10,7 @@ enum class JournalResult {Ok,Empty,Unchanged,Busy,Unavailable,Corrupt,Conflict,I
 class ProfileJournal {
 public:
     bool ready()const{return ready_;}
+    bool uncertain()const{return uncertain_;}
     uint32_t durableGeneration()const{return generation_;}
     int activeSlot()const{return active_;}
     // Boot-only, prior to publishing any profile selection. A missing file is
@@ -42,17 +43,19 @@ public:
     template<class Io> JournalResult commit(Io& io,const ProfileLibrary& bank,const MachineView& view,bool outputsOff){
         if(!ready_)return JournalResult::Unavailable;
         if(view.mode!=MachineMode::Storage||view.grant.allowed||!outputsOff)return JournalResult::Busy;
+        if(uncertain_)return JournalResult::Unavailable;
         if(bank.generation()<generation_)return JournalResult::Conflict;
         size_t n=0;if(!bank.encode(buffer_.data(),buffer_.size(),n))return JournalResult::Corrupt;
         if(active_>=0&&bank.generation()==generation_){
             const auto m=io.matches(active_,buffer_.data(),n);
+            if(m!=SlotMatch::Equal)uncertain_=true;
             if(m==SlotMatch::IoError)return JournalResult::IoError;
             return m==SlotMatch::Equal?JournalResult::Unchanged:JournalResult::Conflict;
         }
         const int dest=active_==0?1:0;
-        if(!io.write(dest,buffer_.data(),n))return JournalResult::IoError;
+        if(!io.write(dest,buffer_.data(),n)){uncertain_=true;return JournalResult::IoError;}
         const auto m=io.matches(dest,buffer_.data(),n);
-        if(m!=SlotMatch::Equal)return m==SlotMatch::IoError?JournalResult::IoError:JournalResult::VerifyFailed;
+        if(m!=SlotMatch::Equal){uncertain_=true;return m==SlotMatch::IoError?JournalResult::IoError:JournalResult::VerifyFailed;}
         active_=dest;generation_=bank.generation();return JournalResult::Ok;
     }
 private:
@@ -63,7 +66,7 @@ private:
         return c;
     }
     std::array<uint8_t,ProfileLibrary::MaxImage> buffer_{};
-    bool ready_=false;int active_=-1;uint32_t generation_=0;
+    bool ready_=false,uncertain_=false;int active_=-1;uint32_t generation_=0;
 };
 // Prevent accidental reintroduction of an always-resident duplicate bank.
 static_assert(sizeof(ProfileJournal)<=ProfileLibrary::MaxImage+64,"Profile journal workspace budget");

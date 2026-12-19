@@ -67,7 +67,7 @@ public:
         out[0]=0;
         if(req.path=="/api/v1/runtime"){
             OperationalStatus s{};if(!sources_.runtime||!sources_.runtime(s))return {503,0};
-            BoundedTextWriter w{out,cap};w.format("{\"schema\":1,\"launch\":%u,\"initialized\":%u,\"failed\":%u,\"exited\":%u,\"enrollment\":%u,\"enrollment_failure\":%u,\"network_allowed\":%s,\"listener_active\":%s,\"physical_authority\":false}",unsigned(s.launch),unsigned(s.tasks.initialized),unsigned(s.tasks.failed),unsigned(s.tasks.exited),unsigned(s.network.state),unsigned(s.network.failure),s.network.allowed?"true":"false",s.network.serving?"true":"false");
+            BoundedTextWriter w{out,cap};w.format("{\"schema\":1,\"launch\":%u,\"initialized\":%u,\"failed\":%u,\"exited\":%u,\"enrollment\":%u,\"enrollment_failure\":%u,\"network_allowed\":%s,\"listener_active\":%s,\"physical_authority\":false,\"profile_storage\":%u,\"settings_storage\":%u}",unsigned(s.launch),unsigned(s.tasks.initialized),unsigned(s.tasks.failed),unsigned(s.tasks.exited),unsigned(s.network.state),unsigned(s.network.failure),s.network.allowed?"true":"false",s.network.serving?"true":"false",unsigned(s.storage.profiles),unsigned(s.storage.settings));
             return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
         }
         if(req.path=="/api/v1/telemetry"){

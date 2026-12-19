@@ -1,4 +1,5 @@
 #include "LocalEnrollment.h"
+#include "StoredEnrollment.h"
 #include "WebTestFixtures.h"
 #include <cassert>
 #include <string>
@@ -31,6 +32,7 @@ struct Backend {
     bool beginKdf(std::string_view pw){assert(!service.active&&pw==password);const bool ok=provision.begin(pw,rounds,Entropy::read,&entropy);if(changeDuringBegin)++radio.current.epoch;return ok;}
     PasswordWork stepKdf(){assert(!service.active);const auto before=HostHmac::calls;auto r=provision.step(PasswordJob<HostHmac>::MaxSlice);assert(HostHmac::calls-before<=128);++slices;if(changeDuringSlice)++radio.current.epoch;return r;}
     bool installKdf(){assert(!service.active);if(installFail)return false;PasswordRecord r{};if(!provision.take(r))return false;salt=r.salt;digest=r.digest;const bool ok=login.installLocal(r);wipePasswordBytes(r.digest);if(changeDuringInstall)++radio.current.epoch;return ok;}
+    bool installStoredVerifier(const PasswordRecord& r){assert(!service.active);return !installFail&&login.installLocal(r)&&login.ready();}
     void release(){assert(acquired);if(started)network.stop();provision.cancel();login.clear();configured=acquired=started=false;++releases;}
 };
 constexpr uint8_t der[]={0x30,1,0};
@@ -95,4 +97,51 @@ void failures(){
     std::cout<<"Permission and input bounds, unavailable owner, certificate/radio/entropy/KDF/install failure, link changes, deadline and clock regression, 1000 partial enrollment cancellations and no premature service admission passed.\n";
 }
 }
-int main(){success();failures();assert(validEnrollmentInput(input));auto bad=input;bad.wifiPassword=std::string_view("password\0more",13);assert(!validEnrollmentInput(bad));EnrollmentPublication pub;for(unsigned i=0;i<5;++i)for(unsigned j=0;j<=unsigned(EnrollmentFailure::Install);++j)for(bool allowed:{false,true})for(bool serving:{false,true}){EnrollmentStatus s{EnrollmentState(i),EnrollmentFailure(j),allowed,serving};pub.publish(s);const auto got=pub.snapshot();assert(got.state==s.state&&got.failure==s.failure&&got.allowed==allowed&&got.serving==serving);}std::cout<<"Strict credential staging and 240 coherent secret-free enrollment status combinations passed.\n";}
+static void staging(){
+    PendingEnrollment stage;assert(!stage.ready()&&!validEnrollmentInput(stage.input()));
+    auto bad=input;bad.keyLen=1025;assert(!stage.stage(bad)&&!stage.ready());
+    std::string ssid(32,'s'),wifi(63,'w'),owner(128,'o');std::array<uint8_t,4096> cert{};std::array<uint8_t,1024> key{};cert.fill(0xa5);key.fill(0x5a);
+    EnrollmentInput maximum{ssid,wifi,owner,cert.data(),cert.size(),key.data(),key.size()};assert(stage.stage(maximum)&&stage.ready());assert(!stage.stage(input));auto view=stage.input();
+    ssid.assign(32,'x');wifi.assign(63,'x');owner.assign(128,'x');cert.fill(0);key.fill(0);
+    assert(view.ssid==std::string(32,'s')&&view.wifiPassword==std::string(63,'w')&&view.ownerPassword==std::string(128,'o')&&view.cert[4095]==0xa5&&view.key[1023]==0x5a);
+    stage.wipe();assert(!stage.ready()&&!validEnrollmentInput(stage.input()));
+    // Inspect previously obtained views while the owner object is still alive.
+    for(auto v:{view.ssid,view.wifiPassword,view.ownerPassword})for(char c:v)assert(c==0);
+    for(size_t i=0;i<view.certLen;++i)assert(view.cert[i]==0);
+    for(size_t i=0;i<view.keyLen;++i)assert(view.key[i]==0);
+    assert(stage.stage(input));Backend b;Enrollment e(b,policy);assert(e.start(0,true,true,stage.input()));stage.wipe();waitForDerivation(e,b);complete(e,b,1);e.stop();off(b);
+    std::cout<<"Maximum-bound credential handoff, duplicate rejection, caller-buffer independence, explicit wipe and enrollment after handoff passed.\n";
+}
+static void storedRestore(){
+    PasswordRecord verifier{PasswordRecord::Version,rounds,{},{}};verifier.salt.fill(0x42);verifier.digest=reference(password,verifier.salt,rounds);
+    StoredEnrollmentInput saved{input.ssid,input.wifiPassword,input.cert,input.certLen,input.key,input.keyLen,verifier};
+    StoredEnrollmentPayload encoded,decoded;StoredEnrollmentInput view{};
+    {std::string ssid(32,'s'),wifi(63,'w');std::array<uint8_t,4096> cert{};std::array<uint8_t,1024> key{};cert.fill(0xa5);key.fill(0x5a);
+     StoredEnrollmentInput max{ssid,wifi,cert.data(),cert.size(),key.data(),key.size(),verifier};assert(encoded.encode(max));assert(decoded.decodeAuthenticated(encoded.data(),encoded.Size,true,view));
+     assert(view.ssid==ssid&&view.wifiPassword==wifi&&view.certLen==cert.size()&&view.keyLen==key.size()&&view.cert[4095]==0xa5&&view.key[1023]==0x5a);
+     max.wifiPassword="short";assert(!encoded.encode(max));for(size_t j=0;j<encoded.Size;++j)assert(encoded.data()[j]==0);}
+    assert(encoded.encode(saved));assert(!decoded.decodeAuthenticated(encoded.data(),encoded.Size,false,view));
+    assert(!decoded.decodeAuthenticated(encoded.data(),encoded.Size-1,true,view));
+    assert(decoded.decodeAuthenticated(encoded.data(),encoded.Size,true,view));
+    assert(view.ssid==saved.ssid&&view.wifiPassword==saved.wifiPassword&&view.verifier.digest==verifier.digest&&view.certLen==saved.certLen&&view.keyLen==saved.keyLen);
+    std::array<uint8_t,StoredEnrollmentPayload::Size> changed{};
+    for(size_t i:{0u,3u,4u,5u,7u,9u,10u,43u,106u,4202u,5226u,5227u}){
+        std::copy_n(encoded.data(),changed.size(),changed.begin());changed[i]=0xff;
+        assert(!decoded.decodeAuthenticated(changed.data(),changed.size(),true,view));assert(!view.verifier.valid()&&view.ssid.empty());
+        for(size_t j=0;j<decoded.Size;++j)assert(decoded.data()[j]==0);
+    }
+    assert(decoded.decodeAuthenticated(encoded.data(),encoded.Size,true,view));
+    auto restore=[&](Enrollment& e,bool local,bool net,bool auth){return e.restore(0,local,net,auth,view.ssid,view.wifiPassword,view.cert,view.certLen,view.key,view.keyLen,view.verifier);};
+    for(unsigned i=0;i<7;++i){Backend b;Enrollment e(b,policy);b.certFail=i==3;b.installFail=i==4;b.radioFail=i==5;b.unavailable=i==6;
+        assert(!restore(e,i!=0,i!=1,i!=2));off(b);assert(!b.service.starts);assert(b.acquires==(i>=3&&i<=5?1u:0u));}
+    {Backend b;Enrollment e(b,policy);assert(restore(e,true,true,true));assert(!e.step(500,true,true,true));off(b);assert(e.failure()==EnrollmentFailure::LinkTimeout);}
+    {Backend b;Enrollment e(b,policy);assert(restore(e,true,true,true));assert(!e.step(1,false,true,true));off(b);}
+    Backend b;Enrollment e(b,policy);assert(restore(e,true,true,true));decoded.wipe();assert(e.state()==EnrollmentState::WaitingForLink&&!b.service.active);
+    assert(e.step(1,true,true,true)&&!b.service.active);link(b);assert(e.step(2,true,true,true)&&e.state()==EnrollmentState::Configured&&!b.service.active);
+    assert(e.step(3,false,true,true)&&b.service.active&&b.slices==0);
+    uint64_t now=3;auto login=b.login.start(true,loginPolicy.authority,loginPolicy.origin,password,now);assert(login.status==202);
+    WebCredentials creds{};unsigned status=202;while(status==202)status=b.login.poll(login.ticket,++now,128,Entropy::read,&b.entropy,creds);assert(status==201);
+    e.stop();off(b);wipePasswordBytes(view.verifier.digest);wipePasswordBytes(view.verifier.salt);wipePasswordBytes(verifier.digest);wipePasswordBytes(verifier.salt);encoded.wipe();for(size_t i=0;i<encoded.Size;++i)assert(encoded.data()[i]==0);
+    std::cout<<"Stored credential payload canonical validation, authenticated admission, failure cleanup, link-gated restore and real owner login passed. No protected store or target boot path exercised.\n";
+}
+int main(){storedRestore();staging();success();failures();assert(validEnrollmentInput(input));auto bad=input;bad.wifiPassword=std::string_view("password\0more",13);assert(!validEnrollmentInput(bad));EnrollmentPublication pub;for(unsigned i=0;i<5;++i)for(unsigned j=0;j<=unsigned(EnrollmentFailure::Install);++j)for(bool allowed:{false,true})for(bool serving:{false,true}){EnrollmentStatus s{EnrollmentState(i),EnrollmentFailure(j),allowed,serving};pub.publish(s);const auto got=pub.snapshot();assert(got.state==s.state&&got.failure==s.failure&&got.allowed==allowed&&got.serving==serving);}std::cout<<"Strict credential staging and 240 coherent secret-free enrollment status combinations passed.\n";}

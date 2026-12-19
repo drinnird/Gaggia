@@ -133,34 +133,46 @@ public:
         if(have&&trace){const auto report=observer_.report();trace->consume(now,view,&report);}
         if(!ready_)return 0;
         auto& selection=localHmiSelection();
-        HmiSelectionStatus receipt{};if(selection.take(receipt)){lastSelection_=receipt;noticeAt_=now;noticeReady_=true;
+        HmiSelectionStatus receipt{};if(selection.take(receipt)&&hmiCurrentContext(receipt,pageContext_,page_)){
+            lastSelection_=receipt;noticeAt_=now;noticeReady_=true;
             if(receipt.action==HmiAction::ReadMain||receipt.action==HmiAction::ReadTemperature||receipt.action==HmiAction::ReadPhase){
-                if(receipt.context!=pageContext_||(receipt.action==HmiAction::ReadMain?page_!=3:receipt.action==HmiAction::ReadPhase?page_!=receipt.page:page_!=7)){noticeReady_=false;}
-                else if(receipt.admission==ProfileResult::Ok){mainPending_=true;noticeReady_=false;}
+                if(receipt.admission==ProfileResult::Ok){
+                    if(receipt.generation==selection.generation())mainPending_=true;
+                    else lastSelection_.admission=ProfileResult::Conflict;
+                    noticeReady_=!mainPending_;
+                }
             }
             if(receipt.action==HmiAction::EditMain||receipt.action==HmiAction::EditPhase||receipt.action==HmiAction::ProfileTemperature)mainShown_=false;
         }
-        HmiFavoriteLabels incoming{};if(selection.takeLabels(incoming)){labels_=incoming;haveLabels_=true;labelsSent_=false;mainShown_=false;mainPending_=false;query_.invalidate();}
+        HmiFavoriteLabels incoming{};if(selection.takeLabels(incoming)){
+            labels_=incoming;haveLabels_=true;labelsSent_=false;
+            if(mainGeneration_!=incoming.generation)mainShown_=false;
+            if(mainPending_&&lastSelection_.generation!=incoming.generation)mainPending_=false;
+        }
+        query_.generationChanged(selection.generation());
         query_.tick(now);
         for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;const auto e=input_.byte(now,static_cast<uint8_t>(b));
-            if(e.kind==HmiKind::Page){query_.pageChanged(int(e.value));if(page_!=int(e.value)){++pageContext_;labelsSent_=false;mainShown_=false;mainPending_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;}page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
+            if(e.kind==HmiKind::Page){query_.pageChanged(int(e.value));if(page_!=int(e.value)){++pageContext_;labelsSent_=false;mainShown_=false;mainPending_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;noticeReady_=false;unsupported_=false;}page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
             else if(e.kind==HmiKind::Reset){++pageContext_;labelsSent_=false;mainShown_=false;mainPending_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;noticeReady_=false;unsupported_=false;page_=-1;for(uint8_t v:{uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);if(e.value==0x88)query_.reset();else query_.invalidate();}
             else if(e.kind==HmiKind::Trigger){
                 const auto route=hmiTriggerRoute(e.value,page_);
                 const bool idle=have&&view.committed&&displayFresh(now,view)&&view.view.mode==MachineMode::Idle&&!popupFrame(view.view).size;
                 if(idle&&!selection.pending()&&!mainPending_&&!aux_.size&&selection.generation()!=UINT32_MAX){
                     if(route==HmiTriggerRoute::Select&&labelsSent_&&labels_.generation==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_);
-                    else if(route==HmiTriggerRoute::Temperature){if(mainShown_&&mainGeneration_==selection.generation()&&!aux_.size)query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ProfileTemperature);else {unsupported_=true;noticeAt_=now;}}
+                    else if(route==HmiTriggerRoute::Temperature){if(mainShown_&&mainGeneration_==selection.generation()&&!aux_.size)query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ProfileTemperature);else {unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}}
                     else if(route==HmiTriggerRoute::ReadMain){mainShown_=false;query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ReadMain);}
                     else if(route==HmiTriggerRoute::ReadPhase){mainShown_=false;query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ReadPhase);}
-                    else if(route==HmiTriggerRoute::EditPhase){if(mainShown_&&mainGeneration_==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::EditPhase);else {unsupported_=true;noticeAt_=now;}}
-                    else if(route==HmiTriggerRoute::EditMain){if(mainShown_&&mainGeneration_==selection.generation()&&!aux_.size)query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::EditMain);else {unsupported_=true;noticeAt_=now;}}
-                    else if(route==HmiTriggerRoute::Unsupported){unsupported_=true;noticeAt_=now;}
+                    else if(route==HmiTriggerRoute::EditPhase){if(mainShown_&&mainGeneration_==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::EditPhase);else {unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}}
+                    else if(route==HmiTriggerRoute::EditMain){if(mainShown_&&mainGeneration_==selection.generation()&&!aux_.size)query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::EditMain);else {unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}}
+                    else if(route==HmiTriggerRoute::SaveStatus&&!query_.outstanding()&&now>=pageAt_&&now-pageAt_<=HmiFavoriteQuery::MaxPageAge){
+                        FavoriteIntent intent{selection.generation(),0,now,HmiAction::SaveStatus};intent.page=page_;intent.context=pageContext_;selection.submit(intent);
+                    }
+                    else if(route==HmiTriggerRoute::Unsupported){unsupported_=true;unsupportedTrigger_=e.value;noticeAt_=now;}
                 }
             }
             else if(e.kind==HmiKind::Number){FavoriteIntent intent{};if(!have||!view.committed||!displayFresh(now,view)||view.view.mode!=MachineMode::Idle)query_.invalidate();else if(query_.number(now,e.value,intent)){
                 intent.context=pageContext_;
-                if((intent.action==HmiAction::EditMain||intent.action==HmiAction::EditPhase||intent.action==HmiAction::ProfileTemperature)&&(!mainShown_||intent.generation!=mainGeneration_||intent.slot!=mainSlot_)){unsupported_=true;noticeAt_=now;}
+                if((intent.action==HmiAction::EditMain||intent.action==HmiAction::EditPhase||intent.action==HmiAction::ProfileTemperature)&&(!mainShown_||intent.generation!=mainGeneration_||intent.slot!=mainSlot_)){unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}
                 else selection.submit(intent);
             }}
             else if(e.kind==HmiKind::Error){query_.invalidate();mainShown_=false;mainPending_=false;auxInvalid_=true;if(e.value==0x00||e.value==0x24){++pageContext_;labelsSent_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;page_=-1;for(uint8_t v:{uint8_t(0x00),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}}
@@ -190,8 +202,8 @@ public:
                 auxMain_=aux_.size>0;auxLabels_=false;auxInvalid_=false;mainGeneration_=lastSelection_.generation;mainSlot_=lastSelection_.slot;mainPending_=false;
             }
             else if(page_==0&&haveLabels_&&!labelsSent_&&labels_.generation==selection.generation()){aux_=hmiFavoriteBatch(labels_);auxLabels_=true;auxGeneration_=labels_.generation;auxInvalid_=false;}
-            else if(noticeReady_){aux_=hmiSelectionNotice(lastSelection_);auxLabels_=false;noticeReady_=false;}
-            else if(unsupported_){aux_.append("popupMSG.t0.txt=\"Not available yet\"");aux_.append("page popupMSG");auxLabels_=false;unsupported_=false;}
+            else if(noticeReady_&&hmiCurrentContext(lastSelection_,pageContext_,page_)){if(lastSelection_.action==HmiAction::SaveStatus&&lastSelection_.generation!=selection.generation())lastSelection_.admission=ProfileResult::Conflict;aux_=hmiSelectionNotice(lastSelection_);auxLabels_=false;noticeReady_=false;}
+            else if(unsupported_){aux_.append(unsupportedTrigger_==9?"popupMSG.t0.txt=\"Factory reset unavailable\"":unsupportedTrigger_==10?"popupMSG.t0.txt=\"Default restore unavailable\"":(unsupportedTrigger_>=2&&unsupportedTrigger_<=4)?"popupMSG.t0.txt=\"Scale not available\"":"popupMSG.t0.txt=\"Not available yet\"");aux_.append("page popupMSG");auxLabels_=false;unsupported_=false;}
         }
         if(aux_.size){const auto count=aux_.size-auxOffset_;const auto sent=write(aux_.bytes.data()+auxOffset_,count);auxOffset_+=sent;
             if(auxOffset_==aux_.size){if(auxMain_&&!auxInvalid_&&(page_==3||page_==7||hmiPhaseFieldCount(page_))&&mainGeneration_==selection.generation())mainShown_=true;if(auxLabels_&&!auxInvalid_&&page_==0&&auxGeneration_==labels_.generation&&auxGeneration_==selection.generation())labelsSent_=true;aux_={};auxOffset_=0;}
@@ -203,7 +215,7 @@ public:
     }
 private: EspDisplayRx rx_;LiveDisplay output_;AdaptiveRuntimeObserver observer_{250000};
     LegacyHmiInput input_;HmiFavoriteQuery query_;HmiSelectionStatus lastSelection_{};
-    HmiFavoriteLabels labels_{};DisplayBatch aux_{};size_t auxOffset_=0;uint32_t auxGeneration_=0;uint64_t noticeAt_=0;
+    HmiFavoriteLabels labels_{};DisplayBatch aux_{};size_t auxOffset_=0;uint32_t auxGeneration_=0;uint64_t noticeAt_=0;uint32_t unsupportedTrigger_=0;
     bool haveLabels_=false,labelsSent_=false,auxLabels_=false,auxInvalid_=false,noticeReady_=false,unsupported_=false;
     bool mainShown_=false,mainPending_=false,mainRequested_=false,auxMain_=false;uint32_t mainGeneration_=UINT32_MAX,mainSlot_=UINT32_MAX,pageContext_=0;uint64_t mainRequestPage_=0;
     uint64_t pageAt_=0;int page_=-1;bool ready_=false,displayPartial_=false;

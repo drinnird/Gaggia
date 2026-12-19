@@ -29,13 +29,15 @@ private:
     void clear(){active_=false;discard_=false;pos_=ff_=count_=0;}
     std::array<uint8_t,5> payload_{};uint64_t last_=0;uint8_t head_=0,pos_=0,ff_=0,count_=0;bool active_=false,discard_=false;
 };
-enum class HmiAction:uint8_t {SelectFavorite,ProfileTemperature,ReadMain,EditMain,ReadTemperature,ReadPhase,EditPhase};
+enum class HmiAction:uint8_t {SelectFavorite,ProfileTemperature,ReadMain,EditMain,ReadTemperature,ReadPhase,EditPhase,SaveStatus};
 struct FavoriteIntent {uint32_t generation=0,slot=0;uint64_t created=0;HmiAction action=HmiAction::SelectFavorite;uint16_t deciC=0;HmiMainFields main{};uint32_t context=0;HmiPhaseFields phase{};int page=-1;};
 // All preserved trigger IDs receive an explicit disposition. Exact legacy
-// phase projections are supported; scale, reset and persistence remain unsupported.
+// phase projections and read-only save status are supported; no flash writes,
+// scale or reset authority is granted.
 // Never interpret a missing backend as a successful save or actuation.
-enum class HmiTriggerRoute:uint8_t {Ignore,Select,Temperature,ReadMain,EditMain,ReadPhase,EditPhase,Unsupported};
+enum class HmiTriggerRoute:uint8_t {Ignore,Select,Temperature,ReadMain,EditMain,ReadPhase,EditPhase,SaveStatus,Unsupported};
 inline HmiTriggerRoute hmiTriggerRoute(uint32_t trigger,int page){
+    if(trigger==8&&page>=0&&page<=15)return HmiTriggerRoute::SaveStatus;
     if(trigger==7&&page==0)return HmiTriggerRoute::Select;
     if(trigger==1&&page==7)return HmiTriggerRoute::Temperature;
     if(trigger==1&&page==3)return HmiTriggerRoute::EditMain;
@@ -43,6 +45,18 @@ inline HmiTriggerRoute hmiTriggerRoute(uint32_t trigger,int page){
     if(trigger==1&&hmiPhaseFieldCount(page))return HmiTriggerRoute::EditPhase;
     if(trigger==6&&(page==1||page==12))return HmiTriggerRoute::ReadPhase;
     switch(trigger){case 1:case 2:case 3:case 4:case 6:case 7:case 8:case 9:case 10:return HmiTriggerRoute::Unsupported;default:return HmiTriggerRoute::Ignore;}
+}
+// Defense in depth: the query itself enforces the action/page contract,
+// even when a caller bypasses the legacy trigger router. Unknown enum values
+// are not permitted to start a numeric exchange.
+inline bool hmiQueryPage(HmiAction action,int page){
+    switch(action){
+    case HmiAction::SelectFavorite:return page==0;
+    case HmiAction::ReadMain:case HmiAction::EditMain:return page==3;
+    case HmiAction::ProfileTemperature:case HmiAction::ReadTemperature:return page==7;
+    case HmiAction::ReadPhase:case HmiAction::EditPhase:return hmiPhaseFieldCount(page)!=0;
+    default:return false;
+    }
 }
 // One outstanding numeric query. Never infer a slot from trigger alone.
 // A timeout or malformed reply disarms numeric requests until a fresh
@@ -52,7 +66,7 @@ class HmiFavoriteQuery {
 public:
     static constexpr uint64_t Timeout=250000,MaxPageAge=1500000;
     bool trigger(uint64_t now,uint32_t generation,int page,uint64_t pageAt,HmiAction action=HmiAction::SelectFavorite){
-        if(state_!=State::Idle||page<0||page>15||now<pageAt||now-pageAt>MaxPageAge||((action==HmiAction::ReadPhase||action==HmiAction::EditPhase)&&!hmiPhaseFieldCount(page)))return false;
+        if(state_!=State::Idle||!hmiQueryPage(action,page)||generation==UINT32_MAX||now<pageAt||now-pageAt>MaxPageAge)return false;
         generation_=generation;page_=page;start_=now;offset_=0;action_=action;temperature_=false;slot_=0;mainIndex_=-1;main_={};phase_={};state_=State::Sending;return true;
     }
     template<class Write> bool send(uint64_t now,Write&& write){
@@ -79,7 +93,7 @@ public:
         }
         if(temperature_){
             if(number<85||number>98){state_=State::Disarmed;return false;}
-            intent={generation_,slot_,now,action_,uint16_t(number*10)};state_=State::Idle;return true;
+            intent={generation_,slot_,now,action_,uint16_t(number*10)};intent.page=page_;state_=State::Idle;return true;
         }
         if(number<1||number>5){state_=State::Disarmed;return false;}
         if(action_==HmiAction::ProfileTemperature){slot_=number-1;temperature_=true;offset_=0;start_=now;state_=State::Sending;return false;}
@@ -88,6 +102,7 @@ public:
     }
     bool sending()const{return state_==State::Sending;}
     bool outstanding()const{return state_==State::Sending||state_==State::Waiting;}
+    void generationChanged(uint32_t generation){if(outstanding()&&generation!=generation_)invalidate();}
     void pageChanged(int page){if(outstanding()&&page!=page_)invalidate();}
 private:
     enum class State:uint8_t{Idle,Sending,Waiting,Disarmed};State state_=State::Idle;

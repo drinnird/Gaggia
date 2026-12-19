@@ -20,3 +20,11 @@ No controller, acquisition, actuator, profile-write, or storage path was changed
 ## Remaining work
 
 Local physical access authentication and commissioning UI/transport, certificate generation/trust and renewal, authenticated and protected credential persistence, secret lifecycle and boot policy, actual target RF/entropy behavior, error recovery and stack/heap/timing qualification. Existing fixture inputs are trusted internal parameters only, not evidence that a physical-presence mechanism is installed. No real credentials or keys included. No production or probe firmware may be flashed from this package.
+
+## RC8 handoff update
+
+The bounded prelaunch `PendingEnrollment` buffer now shares host-tested validation and explicit wiping with the target staging wrapper. Invalid enrollment input is rejected before the boot storage restore. The trusted caller still supplies authorization and serializes startup. This does not add local provisioning transport, stored credentials, certificate generation, or actual target network qualification.
+
+## RC8.3 host-only stored credential foundation
+
+`StoredEnrollmentPayload` is a fixed 5299-byte canonical **plaintext in-memory** representation of SSID, Wi-Fi passphrase, TLS certificate and private key, and PBKDF2 verifier. It excludes the owner plaintext passphrase. It must never be written directly to flash or logs. A future independent protected-store adapter must authenticate and decrypt records, bind to the device, reject rollback, and enforce local maintenance permission; the boolean admission flags are trusted internal inputs, not authentication mechanisms. The host-only `LocalEnrollment::restore` template path installs a verified record, waits for a link and only then permits normal listener admission. Caller wipes the decoded verifier copy and payload. The target adapter does not instantiate this restoration path. No target storage, commissioning transport, key management, credential replacement or certificate renewal implemented.

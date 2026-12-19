@@ -15,3 +15,7 @@ Profile and settings saves are independent, not one atomic cross-file transactio
 ## Acceptance and limits
 
 Host suite covers all denied permission masks, nine non-idle machine modes, interrupted records, bit corruption, invalid temperature/policy, duplicate/conflict, sequence exhaustion, no-op writes, independent failures and real POSIX round trips. Browser activity must never enter Storage or block sensor or control tasks. Actual ESP32 LittleFS calls remain unexecuted, shared cache stalls and real switch response are unqualified. Before connecting this to normal operations, establish actual boot/maintenance ownership, verify filesystem provisioning/migration, power-cut behavior, timer and ISR cache-off paths, storage latency and a safe recovery path. No flash writes while brewing, heating or steaming are authorized by the new path. Do not flash the SDK probe.
+
+## RC8 recovery policy update
+
+Both journals latch uncertainty after a write/readback error or failed no-op verification. Further commits to that journal return Unavailable without I/O until a fresh boot inspects both slots; the other journal remains independent. Authenticated runtime diagnostics compare RAM with the last verified record, not with live disk contents. No web or HMI command gains permission to save, reset, format or enter Storage.

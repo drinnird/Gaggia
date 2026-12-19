@@ -5,6 +5,7 @@
 #include "StationOwner.h"
 #include "WebPassword.h"
 #include "OperationalStatus.h"
+#include <cstring>
 namespace gaggia::target {
 struct EnrollmentPolicy {uint64_t linkTimeoutUs=0,kdfTimeoutUs=0;};
 struct EnrollmentInput {
@@ -13,12 +14,37 @@ struct EnrollmentInput {
     const uint8_t* key=nullptr;size_t keyLen=0;
 };
 // One validation contract for staging and the service-owner enrollment.
-inline bool validEnrollmentInput(const EnrollmentInput& in){
-    return !in.ssid.empty()&&in.ssid.size()<=32&&in.ssid.find('\0')==std::string_view::npos&&
-        in.wifiPassword.size()>=8&&in.wifiPassword.size()<=63&&in.wifiPassword.find('\0')==std::string_view::npos&&
-        in.ownerPassword.size()>=15&&in.ownerPassword.size()<=128&&in.ownerPassword.find('\0')==std::string_view::npos&&
-        in.cert&&in.certLen&&in.certLen<=4096&&in.key&&in.keyLen&&in.keyLen<=1024;
+inline bool validEnrollmentNetwork(std::string_view ssid,std::string_view wifiPassword,const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen){
+    return !ssid.empty()&&ssid.size()<=32&&ssid.find('\0')==std::string_view::npos&&
+        wifiPassword.size()>=8&&wifiPassword.size()<=63&&wifiPassword.find('\0')==std::string_view::npos&&
+        cert&&certLen&&certLen<=4096&&key&&keyLen&&keyLen<=1024;
 }
+inline bool validEnrollmentInput(const EnrollmentInput& in){
+    return validEnrollmentNetwork(in.ssid,in.wifiPassword,in.cert,in.certLen,in.key,in.keyLen)&&
+        in.ownerPassword.size()>=15&&in.ownerPassword.size()<=128&&in.ownerPassword.find('\0')==std::string_view::npos;
+}
+// Boot-to-service handoff only. The trusted caller serializes staging before
+// launch; only the service owner may read/clear after successful task release.
+// No disk or remote provisioning. Never retain the returned view after clear.
+class PendingEnrollment {
+public:
+    PendingEnrollment()=default;
+    PendingEnrollment(const PendingEnrollment&)=delete;
+    PendingEnrollment& operator=(const PendingEnrollment&)=delete;
+    ~PendingEnrollment(){wipe();}
+    bool ready()const{return ready_;}
+    bool stage(const EnrollmentInput& in){
+        if(ready_||!validEnrollmentInput(in))return false;
+        ns_=in.ssid.size();nw_=in.wifiPassword.size();no_=in.ownerPassword.size();nc_=in.certLen;nk_=in.keyLen;
+        std::memcpy(ssid_.data(),in.ssid.data(),ns_);std::memcpy(wifi_.data(),in.wifiPassword.data(),nw_);std::memcpy(owner_.data(),in.ownerPassword.data(),no_);std::memcpy(cert_.data(),in.cert,nc_);std::memcpy(key_.data(),in.key,nk_);ready_=true;return true;
+    }
+    EnrollmentInput input()const{return ready_?EnrollmentInput{{ssid_.data(),ns_},{wifi_.data(),nw_},{owner_.data(),no_},cert_.data(),nc_,key_.data(),nk_}:EnrollmentInput{};}
+    void wipe(){auto clear=[](auto& a){volatile uint8_t* ptr=reinterpret_cast<volatile uint8_t*>(a.data());for(size_t i=0;i<a.size();++i)ptr[i]=0;};clear(ssid_);clear(wifi_);clear(owner_);clear(cert_);clear(key_);ns_=nw_=no_=nc_=nk_=0;ready_=false;}
+private:
+    std::array<char,32> ssid_{};std::array<char,63> wifi_{};std::array<char,128> owner_{};
+    std::array<uint8_t,4096> cert_{};std::array<uint8_t,1024> key_{};
+    size_t ns_=0,nw_=0,no_=0,nc_=0,nk_=0;bool ready_=false;
+};
 // Backend owns station, TLS fixture and existing owner-login authority. It
 // must copy/parse caller-owned credentials synchronously and roll back only
 // resources it acquired. No retained view of the caller's buffers.
@@ -43,6 +69,23 @@ public:
         std::copy(in.ownerPassword.begin(),in.ownerPassword.end(),pending_.begin());length_=in.ownerPassword.size();
         state_=EnrollmentState::WaitingForLink;return true;
     }
+    // Restore a verifier only after an independent protected-storage owner has
+    // authenticated the complete record and local startup permission is granted.
+    // No plaintext owner password, disk access or automatic boot admission.
+    bool restore(uint64_t now,bool trustedLocal,bool allowNetwork,bool authenticated,
+                 std::string_view ssid,std::string_view wifi,const uint8_t* cert,size_t certLen,
+                 const uint8_t* key,size_t keyLen,const PasswordRecord& verifier){
+        if(state_!=EnrollmentState::Off)return false;
+        if(!trustedLocal||!allowNetwork||!authenticated){failure_=EnrollmentFailure::Permission;return false;}
+        if(seen_&&now<last_){failure_=EnrollmentFailure::Clock;return false;}
+        if(!validEnrollmentNetwork(ssid,wifi,cert,certLen,key,keyLen)||!verifier.valid()||!policy_.linkTimeoutUs){failure_=EnrollmentFailure::InvalidInput;return false;}
+        if(!backend_.acquire()){failure_=EnrollmentFailure::Unavailable;return false;}
+        owned_=true;seen_=true;last_=since_=now;failure_=EnrollmentFailure::None;
+        if(!backend_.configureTls(cert,certLen,key,keyLen))return fail(EnrollmentFailure::Certificate);
+        if(!backend_.installStoredVerifier(verifier))return fail(EnrollmentFailure::Install);
+        if(!backend_.startRadio(now,ssid,wifi))return fail(EnrollmentFailure::Radio);
+        restored_=true;state_=EnrollmentState::WaitingForLink;return true;
+    }
     bool step(uint64_t now,bool trustedLocal,bool allowNetwork,bool allowService){
         if(state_==EnrollmentState::Off||state_==EnrollmentState::Failed)return false;
         if(now<last_)return fail(EnrollmentFailure::Clock);
@@ -57,6 +100,7 @@ public:
         const auto link=backend_.link();
         if(state_==EnrollmentState::WaitingForLink){
             if(!link.ready())return true;
+            if(restored_){state_=EnrollmentState::Configured;return true;}
             const bool ok=backend_.beginKdf(std::string_view(pending_.data(),length_));wipe();
             if(!ok)return fail(EnrollmentFailure::EntropyOrKdf);
             if(!same(link,backend_.link()))return fail(EnrollmentFailure::LinkChanged);
@@ -79,10 +123,10 @@ public:
 private:
     static bool same(StationLink a,StationLink b){return a.ready()&&b.ready()&&a.ipv4==b.ipv4&&a.epoch==b.epoch;}
     void wipe(){volatile char* p=pending_.data();for(size_t i=0;i<pending_.size();++i)p[i]=0;length_=0;}
-    void cleanup(){wipe();link_={};if(owned_){backend_.release();owned_=false;}}
+    void cleanup(){wipe();restored_=false;link_={};if(owned_){backend_.release();owned_=false;}}
     bool fail(EnrollmentFailure why){cleanup();state_=EnrollmentState::Failed;failure_=why;return false;}
     Backend& backend_;const EnrollmentPolicy policy_;std::array<char,128> pending_{};size_t length_=0;
     EnrollmentState state_=EnrollmentState::Off;EnrollmentFailure failure_=EnrollmentFailure::None;StationLink link_{};
-    uint64_t last_=0,since_=0;bool owned_=false,seen_=false;
+    uint64_t last_=0,since_=0;bool owned_=false,seen_=false,restored_=false;
 };
 }

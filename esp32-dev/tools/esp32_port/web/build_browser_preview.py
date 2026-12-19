@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Build standalone browser-only preview from exact embedded UI and DOM fixture.
+No device network, no firmware, no persistent data. Standard library only.
+"""
+import argparse
+import ast
+import base64
+import hashlib
+import pathlib
+import re
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+def build():
+    asset = (HERE.parent / 'target/DashboardAsset.h').read_text()
+    html = asset.split('R"GAGGIAHTML(', 1)[1].split(')GAGGIAHTML"', 1)[0]
+    csp = re.search(r'inline constexpr char DashboardCsp\[\]="([^"]+)";', asset)[1]
+    tree = ast.parse((HERE / 'test_profile_dom.py').read_text())
+    mock = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'MOCK' for t in n.targets))
+    # Keep the existing automated fixture unchanged; remove its test-only timer and confirm overrides.
+    mock = mock.replace('window.setTimeout=(fn,ms,...args)=>timer(fn,ms===1000?30:ms,...args);', '').replace('window.confirm=()=>true;', '')
+    script = '(' + mock + ')();\n' + (HERE / 'browser_preview.js').read_text()
+    assert '</script' not in script.lower()
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    csp = csp.replace("; frame-ancestors 'none'", '').replace("connect-src 'self'", "connect-src 'none'").replace("; style-src", " 'sha256-" + digest + "'; style-src", 1)
+    html = html.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="'+csp+'">', 1)
+    banner = '''<aside aria-label="Offline simulator"><h2>OFFLINE WEB INTERFACE TEST</h2><p><strong>Simulation only</strong> No ESP32 or machine connection. All readings, authentication, storage and controller replies are synthetic. Use demo as the password; never enter real credentials. Refresh the file to reset all test data.</p><fieldset><legend>Test scenarios (not machine controls)</legend><div class="actions"><button id="simFresh" type="button">Toggle telemetry</button><button id="simBusy" type="button">Toggle busy / idle</button><button id="simOffline" type="button">Toggle connection failure</button><button id="simConflict" type="button">Simulate catalog change</button><button id="simLost" type="button">Lose next create reply</button><button id="simCal" type="button">Load calibration fixture</button><button id="simRevoke" type="button">Revoke demo session</button></div><p id="simStatus" role="status"></p></fieldset></aside>'''
+    html = html.replace('<main>', '<main>'+banner, 1).replace('<title>Gaggia | Local control panel</title>', '<title>Gaggia | OFFLINE web interface test</title>', 1)
+    # Run fixture before the unmodified production script captures fetch.
+    html = html.replace('<script>', '<script>'+script+'</script><script>', 1)
+    return html
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--out', type=pathlib.Path, required=True)
+    a = p.parse_args()
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.write_text(build(), encoding='utf-8')
+    print('Standalone offline preview:', a.out)

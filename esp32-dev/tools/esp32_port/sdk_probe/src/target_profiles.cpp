@@ -118,7 +118,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_profile_api_link_check(cons
 namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummary(TraceSummary&);TraceRead readShotPage(uint64_t,uint64_t,TracePage&);bool readAdaptiveRuntimeReport(AdaptiveRuntimeReport&);TaskHealthSnapshot shadowTaskHealth();LaunchState shadowLaunchState();EnrollmentStatus readOperationalEnrollmentStatus();}
 namespace {
 gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
-bool readRuntimeStatus(gaggia::target::OperationalStatus& out){out={gaggia::target::shadowLaunchState(),gaggia::target::shadowTaskHealth(),gaggia::target::readOperationalEnrollmentStatus()};return true;}
+bool readRuntimeStatus(gaggia::target::OperationalStatus& out){out={gaggia::target::shadowLaunchState(),gaggia::target::shadowTaskHealth(),gaggia::target::readOperationalEnrollmentStatus(),persistence.status(bank,settingsMailbox.snapshot())};return true;}
 gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage,gaggia::target::readAdaptiveRuntimeReport,readRuntimeStatus});
 // Screening envelope from WP26 fixture, not hardware safety limits.
 gaggia::target::CommunityPreviewApi communityApi({80000,100000,12000,8000,180000,200000,100000,30000,5000});
@@ -136,4 +136,4 @@ extern "C" __attribute__((noinline)) unsigned gaggia_web_session_link_check(unsi
 }
 
 // Trusted local-auth adapter only; not an HTTP-accessible issuance route.
-namespace gaggia::target { HmiSelectionBridge& localHmiSelection(){return hmiSelection;} wizard::WizardUiApi& localCalibrationApiForService(){return calibrationApi;} void bindCalibrationUiForLocalService(wizard::WizardUiBridge* bridge){calibrationApi.bind(bridge);} void pollProfileService(){profileApi.pollSelection();hmiSelection.poll(static_cast<uint64_t>(esp_timer_get_time()),profileApi,bank.generation());settingsApi.poll();calibrationApi.poll();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }
+namespace gaggia::target { HmiSelectionBridge& localHmiSelection(){return hmiSelection;} wizard::WizardUiApi& localCalibrationApiForService(){return calibrationApi;} void bindCalibrationUiForLocalService(wizard::WizardUiBridge* bridge){calibrationApi.bind(bridge);} void pollProfileService(){profileApi.pollSelection();hmiSelection.poll(static_cast<uint64_t>(esp_timer_get_time()),profileApi,bank.generation(),persistence.status(bank,settingsMailbox.snapshot()));settingsApi.poll();calibrationApi.poll();} WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }
