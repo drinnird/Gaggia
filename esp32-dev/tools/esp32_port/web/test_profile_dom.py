@@ -90,6 +90,10 @@ with sync_playwright() as p:
     click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0');expect(page.locator('#runtimeStatus')).to_contain_text('Physical output authority: disabled');expect(page.locator('#runtimeStatus')).to_contain_text('Profile storage: RAM differs');page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#settingsStatus')).to_contain_text('rejected: busy');assert page.evaluate('fixture.settingDeci')==930
     page.evaluate('fixture.settingBusy=false');page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#settingsStatus')).to_contain_text('RAM-only');expect(page.locator('#currentDefault')).to_contain_text('94.5');assert page.evaluate('fixture.settingRev')==2
     click('Live extraction');click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('94.5');
+    expect(page.locator('#legacySettings [data-legacy]')).to_have_count(7)
+    for removed in ('powerLineFrequency','pumpFlowAtZero','scalesF1','scalesF2','mainDivider','brewDivider','ledState','ledDisco','ledR','ledG','ledB','hpwr'):
+        expect(page.locator('#legacy-'+removed)).to_have_count(0)
+    expect(page.locator('#legacy-steamSetPoint')).to_be_disabled();expect(page.locator('#legacy-warmupState')).to_be_disabled();expect(page.locator('#legacyPreviewActions')).to_be_hidden();expect(page.locator('#legacyMode')).to_contain_text('Reference only')
     # Actual calibration browser path with a synthetic controller-owned ticket.
     click('Calibration');expect(page.locator('#wizardStatus')).to_contain_text('No locally authorized');expect(page.locator('#wizardEntry')).to_be_hidden()
     page.evaluate("fixture.calibration={schema:1,available:true,session:'1',ticket:'3',state:6,kind:2,index:2,total:3,revision:1,can_measure:true,review_accepted:false,verification:[{ticket:'3',legacy_ml:123.5,candidate_ml:112.4,legacy_g:123.28,candidate_g:112.2,actual_ml:null,actual_g:null,legacy_error_percent:null,candidate_error_percent:null,uncertainty_ml:null,accepted:false}]}")

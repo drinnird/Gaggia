@@ -1,4 +1,4 @@
-// GAGGIA WP60 RC8.4.1 WEB USB CANDIDATE - MACHINE DISCONNECTED
+// GAGGIA WP60 RC8.4.2 WEB USB CANDIDATE - MACHINE DISCONNECTED
 // Standalone original ESP32 powered only by USB; no physical machine I/O.
 // All data and settings are volatile synthetic fixtures, not machine recipes.
 #include <Arduino.h>
@@ -23,7 +23,7 @@ static_assert(ESP_IDF_VERSION==ESP_IDF_VERSION_VAL(4,4,7),"Pinned IDF");
 namespace {
 using namespace gaggia::target;
 using namespace gaggia::webbench;
-constexpr char identity[]="GAGGIA WP60 RC8.4.1 WEB USB CANDIDATE - MACHINE DISCONNECTED";
+constexpr char identity[]="GAGGIA WP60 RC8.4.2 WEB USB CANDIDATE - MACHINE DISCONNECTED";
 constexpr char authority[]="192.168.4.1",origin[]="https://192.168.4.1";
 std::atomic<uint32_t> linkEpoch{0};
 uint64_t clockUs(){return uint64_t(esp_timer_get_time())+10000000;}
@@ -69,12 +69,12 @@ void fail(const char* reason){https.stop();endpoint.clear();sessions.revokeAll()
 void webWorker(void*){
     char apPassword[33]{},ownerPassword[33]{},fingerprint[65]{};
     WiFi.persistent(false);WiFi.setAutoReconnect(false);
-    bool ok=enterIdle(machine)&&WiFi.mode(WIFI_AP)&&esp_wifi_set_storage(WIFI_STORAGE_RAM)==ESP_OK&&randomPassword(apPassword)&&randomPassword(ownerPassword)&&WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0))&&WiFi.softAP("Gaggia-RC841-Web-USB",apPassword,6,false,1)&&esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STACONNECTED,linkChanged,nullptr,&connected)==ESP_OK&&esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STADISCONNECTED,linkChanged,nullptr,&disconnected)==ESP_OK&&esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STOP,linkChanged,nullptr,&stopped)==ESP_OK&&certificate(fingerprint);
+    bool ok=enterIdle(machine)&&WiFi.mode(WIFI_AP)&&esp_wifi_set_storage(WIFI_STORAGE_RAM)==ESP_OK&&randomPassword(apPassword)&&randomPassword(ownerPassword)&&WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0))&&WiFi.softAP("Gaggia-RC842-Web-USB",apPassword,6,false,1)&&esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STACONNECTED,linkChanged,nullptr,&connected)==ESP_OK&&esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STADISCONNECTED,linkChanged,nullptr,&disconnected)==ESP_OK&&esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STOP,linkChanged,nullptr,&stopped)==ESP_OK&&certificate(fingerprint);
     LocalPasswordProvision<EspHmac> provision;PasswordRecord record{};
     if(ok){ok=provision.begin(ownerPassword,PasswordRecord::MinRounds,entropy,nullptr);const auto start=clockUs();while(ok){auto work=provision.step(PasswordJob<EspHmac>::MaxSlice);if(work==PasswordWork::Done)break;if(work!=PasswordWork::Pending||clockUs()-start>=60000000){ok=false;break;}vTaskDelay(1);}ok=ok&&provision.take(record)&&login.installLocal(record)&&login.ready();}
     wipePasswordBytes(record.digest);wipePasswordBytes(record.salt);provision.cancel();
     mailbox.consume(machine,{});ok=ok&&seedTrace(clockUs()-6000000,trace,latest)&&https.start(clockUs(),endpoint.linkReady());
-    if(ok){Serial.printf("%s\r\nSSID=Gaggia-RC841-Web-USB\r\nAP_PASSWORD=%s\r\nOWNER_PASSWORD=%s\r\nURL=%s\r\nCERT_SHA256=%s\r\nRAM ONLY - NEVER CONNECT MACHINE\r\n",identity,apPassword,ownerPassword,origin,fingerprint);runtime.launch=LaunchState::Running;runtime.network={EnrollmentState::Configured,EnrollmentFailure::None,true,true};}
+    if(ok){Serial.printf("%s\r\nSSID=Gaggia-RC842-Web-USB\r\nAP_PASSWORD=%s\r\nOWNER_PASSWORD=%s\r\nURL=%s\r\nCERT_SHA256=%s\r\nRAM ONLY - NEVER CONNECT MACHINE\r\n",identity,apPassword,ownerPassword,origin,fingerprint);runtime.launch=LaunchState::Running;runtime.network={EnrollmentState::Configured,EnrollmentFailure::None,true,true};}
     eraseWebMemory(apPassword,sizeof apPassword);eraseWebMemory(ownerPassword,sizeof ownerPassword);
     if(!ok){fail("startup");vTaskDelete(nullptr);return;}
     uint32_t epoch=linkEpoch.load(std::memory_order_acquire);uint64_t lastReport=clockUs();

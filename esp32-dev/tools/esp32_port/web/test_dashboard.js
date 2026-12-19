@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {TraceCache,SerialRequests,graphSegments,graphBounds}=require('./dashboard.js');
+const {TraceCache,SerialRequests,graphSegments,graphBounds,overlayData,observedPhases}=require('./dashboard.js');
 const t=new TraceCache();const summary=(id,first,count)=>({shot_id:id,first_ordinal:first,count});
 const point=i=>({elapsed_us:i*200000,pressure_bar:i===5?null:9,temperature_c:93,estimated_flow_ml_s:2,estimated_weight_g:i/5,gap_before:i===8});
 t.summary(summary('1','0',150));for(let i=0;i<150;i+=16){const n=Math.min(16,150-i);t.page({shot_id:'1',first_ordinal:String(i),next_ordinal:String(i+n),available_end:'150',points:Array.from({length:n},(_,j)=>point(i+j))})}
@@ -11,3 +11,8 @@ t.summary(summary('18446744073709551615','9007199254740993',1));t.page({shot_id:
 
 for(let n=0;n<=768;n++){const p=Array.from({length:n},(_,i)=>({elapsed_us:i*200000,pressure_bar:i%7===0?null:(i%19)-3,gap_before:i%31===0}));const parts=graphSegments(p,"pressure_bar"),v=parts.flat();assert.deepEqual(graphBounds(parts,12),{maxX:Math.max(30,...v.map(x=>x[0])),maxY:Math.max(12,...v.map(x=>x[1])),minY:Math.min(0,...v.map(x=>x[1]))})}
 console.log("769 exact graph bounds comparisons, including full history and missing values.");
+
+// All series share time; their ranges are independent and never clip an observed value.
+const sample=[{...point(0),temperature_c:24,phase_index:0,logical_pump_pct:30,estimated_water_ml:0},{...point(1),pressure_bar:15,temperature_c:101,estimated_flow_ml_s:12,estimated_weight_g:-1,logical_pump_pct:70,estimated_water_ml:75,phase_index:1},{...point(2),gap_before:true,phase_index:2,logical_pump_pct:null},{...point(3),phase_index:2,logical_pump_pct:10},{...point(4),phase_index:3,logical_pump_pct:20,elapsed_us:45000000}];
+const over=overlayData(sample);assert.equal(over.maxX,45);assert.equal(over.series.length,6);assert.deepEqual(over.series.map(s=>[s.min,s.max]),[[0,15],[24,101],[0,12],[-1,40],[0,100],[0,75]]);assert.equal(over.series[4].parts.length,2);assert.deepEqual(observedPhases(sample),[{time:.2,index:1},{time:45,index:3}]);assert.equal(overlayData([]).series.every(s=>s.parts.length===0),true);
+const checked=new TraceCache();checked.summary(summary('8','0',1));const page=v=>({shot_id:'8',first_ordinal:'0',next_ordinal:'1',available_end:'1',points:[{...point(0),...v}]});for(const v of [{logical_pump_pct:101},{logical_pump_pct:'25'},{estimated_water_ml:-1},{phase_index:255},{phase_index:1.5}])assert.throws(()=>checked.page(page(v)));assert.equal(checked.points.length,0);checked.page(page({}));assert.equal(checked.points[0].logical_pump_pct,null);assert.equal(checked.points[0].phase_index,null);console.log('PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.');

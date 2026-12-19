@@ -19,8 +19,8 @@ from inspect_partition_budget import binary_layout, check_layout, csv_layout, im
 
 PORT=Path(__file__).resolve().parent.parent
 ENV='esp32-wroom-web-usb'
-NAME='Gaggia-WP60-RC8.4.1-Web-USB-Candidate.zip'
-MARKER=b'GAGGIA WP60 RC8.4.1 WEB USB CANDIDATE - MACHINE DISCONNECTED'
+NAME='Gaggia-WP60-RC8.4.2-Web-USB-Candidate.zip'
+MARKER=b'GAGGIA WP60 RC8.4.2 WEB USB CANDIDATE - MACHINE DISCONNECTED'
 BANNER=b'USB-ONLY SYNTHETIC WEB TEST'
 WARNING='USB-ISOLATED SYNTHETIC WEB CANDIDATE ONLY. Original 4 MiB ESP32 module, powered solely by USB, physically disconnected from the machine, adapter, mains, sensors and actuators. No operational firmware or physical qualification. This is a distinct partition layout; overwrites bootloader, partition table, OTA selection and application. Do not erase or flash automatically. Existing WP54-protocol flasher compatibility is not established.'
 # Frozen reviewed dependency closure. Never copy arbitrary checkout sources.
@@ -124,7 +124,7 @@ def inspect_source(root, exact=False):
     main=(candidate/'src/main.cpp').read_text(); tls=(candidate/'src/IsolatedApEndpoint.h').read_text()
     require(MARKER.decode() in main and BANNER.decode() in (root/'target/IsolatedDashboardAsset.h').read_text(),'Missing isolated identity')
     require(main.count('xTaskCreatePinnedToCore(')==1 and 'webWorker,"web_usb",32768' in main,'Unexpected project task composition')
-    require('WiFi.persistent(false)' in main and 'WIFI_STORAGE_RAM' in main and 'WiFi.softAP("Gaggia-RC841-Web-USB",apPassword' in main and 'sessions.revokeAll()' in main and 'local.sin_port=htons(443)' in tls,'Unexpected AP/lifecycle policy')
+    require('WiFi.persistent(false)' in main and 'WIFI_STORAGE_RAM' in main and 'WiFi.softAP("Gaggia-RC842-Web-USB",apPassword' in main and 'sessions.revokeAll()' in main and 'local.sin_port=htons(443)' in tls,'Unexpected AP/lifecycle policy')
     return manifest
 
 def check_symbols(text):
@@ -176,7 +176,7 @@ def build(source,pio,core,nm,out,logs,env):
         commit=os.environ['GITHUB_SHA'];run=os.environ['GITHUB_RUN_ID'];attempt=os.environ['GITHUB_RUN_ATTEMPT']
         require(re.fullmatch('[0-9a-f]{40}',commit) and run.isdecimal() and attempt.isdecimal(),'Missing run provenance')
         evidence=dict(schema_version=1,source_sha256=manifest,elf_sha256=digest(elf.read_bytes()),firmware_sha256=digest(data[0x10000]),partition_budget=budget,project_translation_units=['isolated_web/src/main.cpp'],physical_authority=False,hardware_qualified=False,source_commit=commit,run_id=run,run_attempt=attempt)
-        meta=dict(schema_version=1,kind='isolated-web-usb-candidate',firmware_version='WP60 RC8.4.1',release_protocol='wp60-web-usb-candidate-v1',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,machine_firmware=False,synthetic_only=True,hardware_qualified=False,requires_isolated_usb_module=True,automatic_erase=False,warning=WARNING,source_commit=commit,github_run_id=run,github_run_attempt=attempt,parts=parts,partitions=[dict(name=n,type=t,subtype=s,offset=o,size=z,flags=f) for n,t,s,o,z,f in layout])
+        meta=dict(schema_version=1,kind='isolated-web-usb-candidate',firmware_version='WP60 RC8.4.2',release_protocol='wp60-web-usb-candidate-v1',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,machine_firmware=False,synthetic_only=True,hardware_qualified=False,requires_isolated_usb_module=True,automatic_erase=False,warning=WARNING,source_commit=commit,github_run_id=run,github_run_attempt=attempt,parts=parts,partitions=[dict(name=n,type=t,subtype=s,offset=o,size=z,flags=f) for n,t,s,o,z,f in layout])
         out.mkdir(); package=out/NAME
         with zipfile.ZipFile(package,'x',zipfile.ZIP_DEFLATED) as z:
             for off,blob in data.items():z.writestr(paths[off].name,blob)
@@ -185,7 +185,7 @@ def build(source,pio,core,nm,out,logs,env):
         (out/(NAME+'.sha256')).write_text(digest(package.read_bytes())+'  '+NAME+'\n')
         verify(out,source,commit,run,attempt)
         (logs/'sdk_web_candidate_evidence.json').write_text(json.dumps(evidence,indent=2)+'\n')
-        print('Separate RC8.4.1 USB web candidate compiled and inspected; no hardware testing.')
+        print('Separate RC8.4.2 USB web candidate compiled and inspected; no hardware testing.')
 
 
 def verify(out,source,commit,run,attempt,diagnostics=None):
@@ -196,7 +196,7 @@ def verify(out,source,commit,run,attempt,diagnostics=None):
         names={'bootloader.bin','partitions.bin','boot_app0.bin','firmware.bin','manifest.json','composition-evidence.json','README.txt'}
         require(len(z.namelist())==7 and set(z.namelist())==names and z.testzip() is None,'Invalid candidate ZIP')
         m=json.loads(z.read('manifest.json'));e=json.loads(z.read('composition-evidence.json'))
-        for key,value in dict(schema_version=1,firmware_version='WP60 RC8.4.1',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=WARNING).items(): require(m.get(key)==value,'Candidate metadata mismatch '+key)
+        for key,value in dict(schema_version=1,firmware_version='WP60 RC8.4.2',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=WARNING).items(): require(m.get(key)==value,'Candidate metadata mismatch '+key)
         for key,value in dict(machine_firmware=False,hardware_qualified=False,synthetic_only=True,requires_isolated_usb_module=True,automatic_erase=False).items():require(m.get(key) is value,'Candidate authority mismatch '+key)
         require(e.get('source_sha256')==inspect_source(source) and e.get('source_commit')==commit and e.get('run_id')==run and e.get('run_attempt')==attempt,'Candidate provenance mismatch')
         require(e.get('physical_authority') is False and e.get('hardware_qualified') is False and e.get('project_translation_units')==['isolated_web/src/main.cpp'] and re.fullmatch('[0-9a-f]{64}',e.get('elf_sha256','')),'Invalid inspection evidence')
@@ -220,6 +220,6 @@ def verify(out,source,commit,run,attempt,diagnostics=None):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=PORT);p.add_argument('--verify',type=Path);p.add_argument('--diagnostics',type=Path);a=p.parse_args()
-    if a.verify:verify(a.verify,a.source,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],os.environ['GITHUB_RUN_ATTEMPT'],a.diagnostics);print('RC8.4.1 independent web candidate package verified.')
-    else:print(f'RC8.4.1 web source inspected: {len(inspect_source(a.source))} allowlisted files; no target compile.')
+    if a.verify:verify(a.verify,a.source,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],os.environ['GITHUB_RUN_ATTEMPT'],a.diagnostics);print('RC8.4.2 independent web candidate package verified.')
+    else:print(f'RC8.4.2 web source inspected: {len(inspect_source(a.source))} allowlisted files; no target compile.')
 if __name__=='__main__':main()

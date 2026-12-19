@@ -1,0 +1,146 @@
+WP60 RC8.4.2 focused local verification (host only; not firmware or physical qualification)
+
+=== Dashboard, JavaScript, CSP and HTTP streaming ===
+Embedded dashboard 82094 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+
+=== Production dashboard DOM fixture ===
+Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. Guided adaptive draft validation and explicit save/reopen also passed. Calibration frozen/actual units, both errors, uncertainty, one measurement and malformed-report clearing also passed. No actual target network.
+
+=== Offline preview browser regression ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, zero HTTP(S) requests.
+
+=== Native C++ and browser integration ===
+PASS: real Chromium + loopback HTTPS + native C++ authentication, telemetry and trace, profile creation/edit/deletion, v2 phase reorder and JSON round-trip, v3 adaptive export, unsaved draft logout guard, community inspection, selection/favorite, settings, calibration unavailable, local POSIX persistence/reboot, revocation, CSRF and remote-start rejection. Host-only; no ESP32 or physical authority.
+
+=== Legacy bench package rejection fixtures ===
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.016s
+
+OK
+Checkout bench files: [".gitignore", "extra-link.cpp", "include/BenchHttp.h", "include/BenchNetwork.h", "include/BenchScenario.h", "include/control/ControlPrimitives.h", "include/control/ServicePrimitives.h", "include/psm/PsmCore.h", "include/psm/PumpTimingModel.h", "include/psm/TimingInline.h", "include/target/AdaptiveProfilePreview.h", "include/target/AdaptiveRelief.h", "include/target/AdaptiveRuntimeObserver.h", "include/target/BrewControl.h", "include/target/DisplayOutput.h", "include/target/IdleRelief.h", "include/target/LegacyProgram.h", "include/target/LinePhase.h", "include/target/LiveDisplay.h", "include/target/LiveTelemetry.h", "include/target/LocalInputs.h", "include/target/MachineShadow.h", "include/target/PumpRegulation.h", "include/target/SessionCoordinator.h", "include/target/ShadowPump.h", "include/target/ShadowTransaction.h", "include/target/ShotEstimator.h", "include/target/ShotTrace.h", "include/target/TelemetryJson.h", "include/target/ThermalPlan.h", "platformio.ini", "src/extra.cpp", "src/main.cpp"]
+Not copied to isolated build: [".gitignore", "extra-link.cpp", "src/extra.cpp"]
+Verified exact WP60 isolated build: /tmp/tmpn61gbl06/staged
+Checkout bench files: [".gitignore", "extra-link.cpp", "include/BenchHttp.h", "include/BenchNetwork.h", "include/BenchScenario.h", "include/control/ControlPrimitives.h", "include/control/ServicePrimitives.h", "include/psm/PsmCore.h", "include/psm/PumpTimingModel.h", "include/psm/TimingInline.h", "include/target/AdaptiveProfilePreview.h", "include/target/AdaptiveRelief.h", "include/target/AdaptiveRuntimeObserver.h", "include/target/BrewControl.h", "include/target/DisplayOutput.h", "include/target/IdleRelief.h", "include/target/LegacyProgram.h", "include/target/LinePhase.h", "include/target/LiveDisplay.h", "include/target/LiveTelemetry.h", "include/target/LocalInputs.h", "include/target/MachineShadow.h", "include/target/PumpRegulation.h", "include/target/SessionCoordinator.h", "include/target/ShadowPump.h", "include/target/ShadowTransaction.h", "include/target/ShotEstimator.h", "include/target/ShotTrace.h", "include/target/TelemetryJson.h", "include/target/ThermalPlan.h", "platformio.ini", "src/extra.cpp", "src/main.cpp"]
+Not copied to isolated build: [".gitignore", "extra-link.cpp", "src/extra.cpp"]
+Checkout bench files: [".gitignore", "extra-link.cpp", "include/BenchHttp.h", "include/BenchNetwork.h", "include/BenchScenario.h", "include/control/ControlPrimitives.h", "include/control/ServicePrimitives.h", "include/psm/PsmCore.h", "include/psm/PumpTimingModel.h", "include/psm/TimingInline.h", "include/target/AdaptiveProfilePreview.h", "include/target/AdaptiveRelief.h", "include/target/AdaptiveRuntimeObserver.h", "include/target/BrewControl.h", "include/target/DisplayOutput.h", "include/target/IdleRelief.h", "include/target/LegacyProgram.h", "include/target/LinePhase.h", "include/target/LiveDisplay.h", "include/target/LiveTelemetry.h", "include/target/LocalInputs.h", "include/target/MachineShadow.h", "include/target/PumpRegulation.h", "include/target/SessionCoordinator.h", "include/target/ShadowPump.h", "include/target/ShadowTransaction.h", "include/target/ShotEstimator.h", "include/target/ShotTrace.h", "include/target/TelemetryJson.h", "include/target/ThermalPlan.h", "platformio.ini", "src/extra.cpp", "src/main.cpp"]
+Not copied to isolated build: [".gitignore", "extra-link.cpp", "src/extra.cpp"]
+{
+  "schema_version": 1,
+  "firmware_version": "WP60 RC8.3",
+  "build_completed_utc": "2026-12-18T20:00:00+00:00",
+  "name": "Gaggia WP60 RC8.3 Network Runtime USB Bench",
+  "development_revision": 60,
+  "release_protocol": "wp54-runtime-v1",
+  "kind": "runtime-usb-bench",
+  "chip": "esp32",
+  "flash_size_bytes": 4194304,
+  "flash_mode": "dio",
+  "flash_frequency_hz": 40000000,
+  "monitor_baud": 115200,
+  "machine_firmware": false,
+  "hardware_qualified": false,
+  "requires_isolated_usb_module": true,
+  "automatic_erase": false,
+  "warning": "SYNTHETIC RUNTIME USB BENCH ONLY. Original ESP32 module, powered solely by USB, physically disconnected from the espresso machine, adapter, mains, sensors and actuators. Not operational machine firmware. Flashing overwrites the existing bootloader, partition table, OTA selection and application. Do not automatically erase or flash.",
+  "source_commit": "1111111111111111111111111111111111111111",
+  "github_run_id": "12345",
+  "github_run_attempt": "1",
+  "verified_source_checkpoint": "50238071348-1",
+  "synthetic_only": true,
+  "platformio": "6.1.18",
+  "platform": "espressif32@6.12.0",
+  "partitions": [
+    {
+      "name": "nvs",
+      "type": 1,
+      "subtype": 2,
+      "offset": 36864,
+      "size": 20480,
+      "flags": 0
+    },
+    {
+      "name": "otadata",
+      "type": 1,
+      "subtype": 0,
+      "offset": 57344,
+      "size": 8192,
+      "flags": 0
+    },
+    {
+      "name": "app0",
+      "type": 0,
+      "subtype": 16,
+      "offset": 65536,
+      "size": 1310720,
+      "flags": 0
+    },
+    {
+      "name": "app1",
+      "type": 0,
+      "subtype": 17,
+      "offset": 1376256,
+      "size": 1310720,
+      "flags": 0
+    },
+    {
+      "name": "spiffs",
+      "type": 1,
+      "subtype": 130,
+      "offset": 2686976,
+      "size": 1441792,
+      "flags": 0
+    },
+    {
+      "name": "coredump",
+      "type": 1,
+      "subtype": 3,
+      "offset": 4128768,
+      "size": 65536,
+      "flags": 0
+    }
+  ],
+  "parts": [
+    {
+      "path": "bootloader.bin",
+      "offset": 4096,
+      "bytes": 42,
+      "sha256": "ab94ec4b2551b46542f66a9dedee14131a422d3cd837c5c509c98d1ff1ce3aff"
+    },
+    {
+      "path": "partitions.bin",
+      "offset": 32768,
+      "bytes": 3072,
+      "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+    },
+    {
+      "path": "boot_app0.bin",
+      "offset": 57344,
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "path": "firmware.bin",
+      "offset": 65536,
+      "bytes": 198,
+      "sha256": "9c7addc13dbae28cd2efec4c329d7e9df87c8e1104e9d9e435bd2a12dfb11183"
+    }
+  ]
+}
+PASS: synthetic packaging, exact offsets, SHA-256, source lock, 16 original rejection checks and six isolated staging rejection checks. No SDK compile or physical testing.
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+=== Additional verified checks ===
+413 locked development files and audited legacy source verified; no extra files.
+61 allowlisted isolated web source inputs inspected. Independent isolated candidate packaging and rejection fixtures passed.
+Cost guard: three injected host failures block SDK execution and release output.
+Release gate: synthetic 71-stage fixture and 21 rejection cases passed.
+Settings JavaScript: 131 exact decimal values, invalid inputs, receipt identity, busy/applied/unknown outcomes passed.
+GitHub Actions YAML parsed; verify_build and publish jobs retained.
+Browser overlay regression asserts six series, sample inspection, toggles, separate view, missing sample discontinuity, narrow screen containment, and no external requests.
+Native browser regression uses test-only relay to CA-verified loopback HTTPS in this environment; direct browser-to-HTTPS and file navigation retained in GitHub Actions.
+Full host preflight, ESP32 target compilation, GitHub Actions execution, protected storage, physical testing not performed. No firmware binary produced.

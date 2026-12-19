@@ -90,7 +90,7 @@ def main():
     p.add_argument('--out',required=True,type=Path,help='New empty output directory outside source tree')
     p.add_argument('--target',action='store_true',help='Install pinned candidate PlatformIO and compile SDK probe (network needed)')
     p.add_argument('--release-bundle',type=Path,help='Optional new output directory for exact inspected runtime bench images; CI target mode only')
-    p.add_argument("--web-candidate",type=Path,help="Separate RC8.4.1 synthetic web candidate output, CI target only")
+    p.add_argument("--web-candidate",type=Path,help="Separate RC8.4.2 synthetic web candidate output, CI target only")
     p.add_argument("--regression-cache",type=Path)
     p.add_argument("--full-regression",action="store_true")
     a=p.parse_args(); source=a.source.resolve(); out=a.out.resolve()

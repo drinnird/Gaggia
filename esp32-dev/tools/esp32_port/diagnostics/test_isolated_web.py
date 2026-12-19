@@ -35,7 +35,7 @@ def main():
         header=bytes([0xe9,1,2,0x20])+bytes(20);fw=header+b.MARKER+b.BANNER+b'SYNTHETIC TEST FIXTURE ONLY'
         files={'bootloader.bin':header+b'fixture','partitions.bin':table,'boot_app0.bin':fixed('boot_app0.bin'),'firmware.bin':fw}
         commit='1'*40;run='123';attempt='1';out=tmp/'package';out.mkdir()
-        meta=dict(schema_version=1,firmware_version='WP60 RC8.4.1',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=b.WARNING,machine_firmware=False,hardware_qualified=False,synthetic_only=True,requires_isolated_usb_module=True,automatic_erase=False)
+        meta=dict(schema_version=1,firmware_version='WP60 RC8.4.2',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=b.WARNING,machine_firmware=False,hardware_qualified=False,synthetic_only=True,requires_isolated_usb_module=True,automatic_erase=False)
         meta['parts']=[dict(path=n,offset=o,bytes=len(files[n]),sha256=b.digest(files[n])) for n,o in zip(files,(0x1000,0x8000,0xe000,0x10000))]
         meta['partitions']=[dict(name=n,type=t,subtype=s,offset=o,size=z,flags=f) for n,t,s,o,z,f in EXPECTED]
         size_log='RAM: [=] (used 10000 bytes from 327680 bytes)\nFlash: [=] (used 10000 bytes from 1835008 bytes)\n'
