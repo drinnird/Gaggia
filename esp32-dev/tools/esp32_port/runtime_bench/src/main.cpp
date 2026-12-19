@@ -118,7 +118,7 @@ CycleEvidence cycleEvidence{};
 void setup(){
     Serial.begin(115200);Serial.println("GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED");
     Serial.println("WP60 NETWORK RUNTIME - WP54-compatible release protocol v1");
-    Serial.println("WP60 RC4 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
+    Serial.println("WP60 RC6 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
     Serial.printf("reset_reason=%u flash_bytes=%lu period_us=5000 synthetic_only=1 wifi_ap_only=1 hardware_outputs=0 tick_hz=%u\r\n",unsigned(esp_reset_reason()),static_cast<unsigned long>(ESP.getFlashChipSize()),unsigned(configTICK_RATE_HZ));
     sampleQueue=xQueueCreateStatic(1,sizeof(Publication),sampleBytes,&sampleQ);controlQueue=xQueueCreateStatic(1,sizeof(ControlReport),controlBytes,&controlQ);serviceQueue=xQueueCreateStatic(1,sizeof(ServiceReport),serviceBytes,&serviceQ);completedQueue=xQueueCreateStatic(4,sizeof(ControlReport),completedBytes,&completedQ);networkCompletedQueue=xQueueCreateStatic(4,sizeof(net::NetworkStats),networkCompletedBytes,&networkCompletedQ);
     telemetryQueue=xQueueCreateStatic(1,sizeof(TelemetrySnapshot),telemetryBytes,&telemetryQ);networkQueue=xQueueCreateStatic(1,sizeof(NetworkReport),networkBytes,&networkQ);

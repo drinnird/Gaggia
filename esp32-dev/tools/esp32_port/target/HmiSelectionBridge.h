@@ -15,7 +15,7 @@ private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free,"HMI requires lock-free mailbox");
     std::atomic<uint32_t> full_{0};T value_{};
 };
-struct HmiSelectionStatus {ProfileResult admission=ProfileResult::Invalid;SelectionReceipt receipt{};HmiAction action=HmiAction::SelectFavorite;};
+struct HmiSelectionStatus {ProfileResult admission=ProfileResult::Invalid;SelectionReceipt receipt{};HmiAction action=HmiAction::SelectFavorite;uint32_t generation=UINT32_MAX,slot=UINT32_MAX;HmiMainFields main{};uint16_t deciC=0;uint32_t context=0;HmiPhaseFields phase{};int page=-1;};
 // Only sanitized ASCII is allowed on the Nextion command channel. Even a
 // malformed local snapshot must not inject commands or 0xff terminators.
 inline DisplayBatch hmiFavoriteBatch(const HmiFavoriteLabels& labels){
@@ -27,9 +27,13 @@ inline DisplayBatch hmiFavoriteBatch(const HmiFavoriteLabels& labels){
         if(len<=0||size_t(len)>=sizeof cmd||!batch.append(cmd))return {};
     }return batch;
 }
+inline DisplayBatch hmiMainBatch(const HmiMainFields& f){DisplayBatch b;for(size_t i=0;i<f.value.size();++i){if(f.value[i]>10000||!b.number(HmiMainNames[i],int(f.value[i])))return {};}return b;}
+inline DisplayBatch hmiPhaseBatch(int page,const HmiPhaseFields& f){DisplayBatch b;for(size_t i=0;i<hmiPhaseFieldCount(page);++i){if(f.value[i]>10000||!b.number(hmiPhaseField(page,i),int(f.value[i])))return {};}return b;}
 inline DisplayBatch hmiSelectionNotice(const HmiSelectionStatus& s){
     DisplayBatch b;const char* text="Profile unavailable";
     if(s.action==HmiAction::ProfileTemperature&&s.admission==ProfileResult::Ok)text="Temp in RAM; reselect";
+    else if((s.action==HmiAction::EditMain||s.action==HmiAction::EditPhase)&&s.admission==ProfileResult::Ok)text="Profile in RAM; reselect";
+    else if((s.action==HmiAction::ReadMain||s.action==HmiAction::EditMain||s.action==HmiAction::ReadTemperature||s.action==HmiAction::ReadPhase||s.action==HmiAction::EditPhase)&&s.admission==ProfileResult::Invalid)text="Use web profile editor";
     else if(s.admission==ProfileResult::Ok&&s.receipt.ticket&&s.receipt.result==SelectionResult::Applied)text="Profile selected";
     else if(s.admission==ProfileResult::Busy||(s.admission==ProfileResult::Ok&&s.receipt.result==SelectionResult::Busy))text="Machine busy";
     else if(s.admission==ProfileResult::Conflict)text="Profile changed; retry";
@@ -55,8 +59,13 @@ public:
             serviceTicket_=0;publish(s);return;}
         if(replyPending_){publish(reply_);return;}
         FavoriteIntent v{};if(!intents_.take(v))return;
-        if(now<v.created||now-v.created>500000){publish({ProfileResult::Conflict,{}});return;}
+        if(now<v.created||now-v.created>500000){publish({ProfileResult::Conflict,{},v.action});return;}
         if(v.action==HmiAction::ProfileTemperature){publish({api.editLocalFavoriteTemperature(v.generation,v.slot,v.deciC),{},v.action});return;}
+        if(v.action==HmiAction::ReadMain||v.action==HmiAction::ReadTemperature){HmiSelectionStatus s{};s.action=v.action;s.generation=v.generation;s.slot=v.slot;s.context=v.context;
+            s.admission=v.action==HmiAction::ReadMain?api.readLocalMain(v.generation,v.slot,s.main):api.readLocalFavoriteTemperature(v.generation,v.slot,s.deciC);publish(s);return;}
+        if(v.action==HmiAction::ReadPhase){HmiSelectionStatus s{};s.action=v.action;s.generation=v.generation;s.slot=v.slot;s.context=v.context;s.page=v.page;s.admission=api.readLocalPhase(v.generation,v.slot,v.page,s.phase);publish(s);return;}
+        if(v.action==HmiAction::EditPhase){publish({api.editLocalPhase(v.generation,v.slot,v.page,v.phase),{},v.action});return;}
+        if(v.action==HmiAction::EditMain){publish({api.editLocalMain(v.generation,v.slot,v.main),{},v.action});return;}
         const auto r=api.submitLocalFavorite(v.generation,v.slot,serviceTicket_);
         if(r!=ProfileResult::Ok)publish({r,{}});
     }

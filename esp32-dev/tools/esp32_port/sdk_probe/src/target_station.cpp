@@ -128,7 +128,7 @@ struct EspEnrollmentBackend {
 EspEnrollmentBackend enrollmentBackend;
 LocalEnrollment<EspEnrollmentBackend> enrollment{enrollmentBackend,{60000000,180000000}};
 }
-namespace gaggia::target {bool stageOperationalEnrollment(const EnrollmentInput&,bool);}
+namespace gaggia::target {bool stageOperationalEnrollment(const EnrollmentInput&,bool);EnrollmentStatus readOperationalEnrollmentStatus();}
 // Compile-only local enrollment entry point. Existing raw fixture anchors
 // are alternatives for compile inspection, not concurrent runtime owners.
 extern "C" __attribute__((noinline)) unsigned gaggia_local_enrollment_link_check(unsigned op,uint64_t now,bool trustedLocal,bool allowNetwork,bool allowService,const gaggia::target::EnrollmentInput& input){
@@ -139,6 +139,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_local_enrollment_link_check
     case 3:return unsigned(enrollment.state());
     case 4:return unsigned(enrollment.failure());
     case 5:return allowNetwork&&gaggia::target::stageOperationalEnrollment(input,trustedLocal);
+    case 6:{const auto s=gaggia::target::readOperationalEnrollmentStatus();return unsigned(s.state)|(unsigned(s.failure)<<8)|(unsigned(s.allowed)<<16)|(unsigned(s.serving)<<17);}
     default:return 0;
     }
 }
@@ -159,23 +160,26 @@ struct PendingEnrollment {
 PendingEnrollment pendingEnrollment;
 std::atomic<bool> operationalNetworkAllowed{false};
 bool serviceBooted=false;
+EnrollmentPublication operationalEnrollmentStatus;
 }
 // Only before launch; the trusted caller must serialize staging and launch.
 LaunchState shadowLaunchState();
 bool stageOperationalEnrollment(const EnrollmentInput& in,bool trustedLocal){
-    if(!trustedLocal||shadowLaunchState()!=LaunchState::Dormant||pendingEnrollment.ready||serviceBooted||in.ssid.empty()||in.ssid.size()>32||in.wifiPassword.size()<8||in.wifiPassword.size()>63||in.ownerPassword.size()<15||in.ownerPassword.size()>128||!in.cert||!in.certLen||in.certLen>4096||!in.key||!in.keyLen||in.keyLen>1024)return false;
+    if(!trustedLocal||shadowLaunchState()!=LaunchState::Dormant||pendingEnrollment.ready||serviceBooted||!validEnrollmentInput(in))return false;
     auto& p=pendingEnrollment;p.ns=in.ssid.size();p.nw=in.wifiPassword.size();p.no=in.ownerPassword.size();p.nc=in.certLen;p.nk=in.keyLen;
     std::memcpy(p.ssid.data(),in.ssid.data(),p.ns);std::memcpy(p.wifi.data(),in.wifiPassword.data(),p.nw);std::memcpy(p.owner.data(),in.ownerPassword.data(),p.no);std::memcpy(p.cert.data(),in.cert,p.nc);std::memcpy(p.key.data(),in.key,p.nk);p.ready=true;operationalNetworkAllowed.store(true,std::memory_order_release);return true;
 }
 void cancelOperationalEnrollmentBeforeService(){pendingEnrollment.wipe();operationalNetworkAllowed.store(false,std::memory_order_release);}
 void revokeOperationalNetwork(){operationalNetworkAllowed.store(false,std::memory_order_release);}
 void pollProfileService();
+EnrollmentStatus readOperationalEnrollmentStatus(){return operationalEnrollmentStatus.snapshot();}
 void pollOperationalServices(uint64_t now){
     // Same task owns profile/calibration API and TLS callbacks. UART and
     // controller remain independent. No duplicate service task or connection.
     pollProfileService();const bool allowed=operationalNetworkAllowed.load(std::memory_order_acquire);
     if(!serviceBooted){serviceBooted=true;if(pendingEnrollment.ready&&allowed)(void)enrollment.start(now,true,true,pendingEnrollment.input());pendingEnrollment.wipe();}
-    if(!allowed){if(enrollment.state()!=EnrollmentState::Off)enrollment.stop();return;}
-    if(enrollment.state()!=EnrollmentState::Off&&enrollment.state()!=EnrollmentState::Failed)(void)enrollment.step(now,true,true,true);
+    if(!allowed){if(enrollment.state()!=EnrollmentState::Off)enrollment.stop();}
+    else if(enrollment.state()!=EnrollmentState::Off&&enrollment.state()!=EnrollmentState::Failed)(void)enrollment.step(now,true,true,true);
+    operationalEnrollmentStatus.publish({enrollment.state(),enrollment.failure(),allowed,allowed&&enrollment.state()==EnrollmentState::Configured&&owner.serving()});
 }
 }

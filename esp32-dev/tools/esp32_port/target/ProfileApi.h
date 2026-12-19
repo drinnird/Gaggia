@@ -4,6 +4,7 @@
 // trusted transport authenticator, never from request headers/body fields.
 #include "ProfileEditor.h"
 #include "ProfileSelection.h"
+#include "HmiMainProfile.h"
 #include <string_view>
 namespace gaggia::target {
 enum class ApiMethod:uint8_t {Get,Post,Put,Delete};
@@ -55,6 +56,41 @@ public:
         if(slot>=ProfileLibrary::FavoriteCount||deciC<850||deciC>980)return ProfileResult::Invalid;
         const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
         Program proposed=r->program;proposed.temperatureC=float(deciC)/10;
+        return bank_.replace(generation,r->id,r->revision,r->name,proposed);
+    }
+    ProfileResult readLocalFavoriteTemperature(uint32_t generation,size_t slot,uint16_t& deciC)const{
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
+        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
+        const float t=r->program.temperatureC;if(t<85||t>98||!std::isfinite(t)||std::floor(t)!=t)return ProfileResult::Invalid;
+        deciC=uint16_t(t*10);return ProfileResult::Ok;
+    }
+    ProfileResult readLocalMain(uint32_t generation,size_t slot,HmiMainFields& out)const{
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
+        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
+        return projectHmiMain(r->program,out)?ProfileResult::Ok:ProfileResult::Invalid;
+    }
+    ProfileResult editLocalMain(uint32_t generation,size_t slot,const HmiMainFields& values){
+        pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
+        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
+        Program proposed=r->program;if(!editHmiMain(proposed,values))return ProfileResult::Invalid;
+        return bank_.replace(generation,r->id,r->revision,r->name,proposed);
+    }
+    ProfileResult readLocalPhase(uint32_t generation,size_t slot,int page,HmiPhaseFields& out)const{
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
+        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
+        return projectHmiPhase(r->program,page,out)?ProfileResult::Ok:ProfileResult::Invalid;
+    }
+    ProfileResult editLocalPhase(uint32_t generation,size_t slot,int page,const HmiPhaseFields& values){
+        pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
+        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
+        Program proposed=r->program;if(!editHmiPhase(proposed,page,values))return ProfileResult::Invalid;
         return bank_.replace(generation,r->id,r->revision,r->name,proposed);
     }
     bool takeLocalReceipt(SelectionReceipt& out){pollSelection();if(!localReceipt_.ticket)return false;out=localReceipt_;localReceipt_={};return true;}

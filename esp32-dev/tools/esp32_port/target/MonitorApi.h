@@ -7,6 +7,7 @@
 #include "TelemetryJson.h"
 #include <atomic>
 #include "BoundedTextWriter.h"
+#include "OperationalStatus.h"
 #include <cstdio>
 #include <cstring>
 namespace gaggia::target {
@@ -46,6 +47,7 @@ struct MonitorSources {
     bool (*summary)(TraceSummary&)=nullptr;
     TraceRead (*page)(uint64_t,uint64_t,TracePage&)=nullptr;
     bool (*adaptive)(AdaptiveRuntimeReport&)=nullptr;
+    bool (*runtime)(OperationalStatus&)=nullptr;
 };
 class MonitorApi {
 public:
@@ -53,7 +55,7 @@ public:
     // phase, flag and keys. Includes terminator and spare margin.
     static constexpr size_t MaxReplyBytes=512+TracePageCapacity*(192+6*24);
     explicit MonitorApi(MonitorSources sources):sources_(sources){}
-    static bool handles(std::string_view path){return path=="/api/v1/telemetry"||path=="/api/v1/shot"||path.substr(0,13)=="/api/v1/shot/";}
+    static bool handles(std::string_view path){return path=="/api/v1/runtime"||path=="/api/v1/telemetry"||path=="/api/v1/shot"||path.substr(0,13)=="/api/v1/shot/";}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* out,size_t cap)const{
         if(!access.authenticated)return {401,0};
         if(!access.read)return {403,0};
@@ -63,6 +65,11 @@ public:
         if(!req.body.empty())return {400,0};
         if(!out||!cap)return {507,0};
         out[0]=0;
+        if(req.path=="/api/v1/runtime"){
+            OperationalStatus s{};if(!sources_.runtime||!sources_.runtime(s))return {503,0};
+            BoundedTextWriter w{out,cap};w.format("{\"schema\":1,\"launch\":%u,\"initialized\":%u,\"failed\":%u,\"exited\":%u,\"enrollment\":%u,\"enrollment_failure\":%u,\"network_allowed\":%s,\"listener_active\":%s,\"physical_authority\":false}",unsigned(s.launch),unsigned(s.tasks.initialized),unsigned(s.tasks.failed),unsigned(s.tasks.exited),unsigned(s.network.state),unsigned(s.network.failure),s.network.allowed?"true":"false",s.network.serving?"true":"false");
+            return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
+        }
         if(req.path=="/api/v1/telemetry"){
             LiveTelemetry v{};const bool have=sources_.live&&sources_.live(v);
             AdaptiveRuntimeReport observation{};const bool observed=have&&v.source.adaptive&&sources_.adaptive&&sources_.adaptive(observation);

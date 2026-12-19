@@ -58,9 +58,9 @@ def inspect(bundle, diagnostics, commit, run, attempt, repo):
             blob=z.read(p['path']); require(p['offset']==NAMES[p['path']] and p['bytes']==len(blob)>0 and p['sha256']==digest(blob),'Image metadata mismatch'); require(fixed_compatible(p['path'],blob),'Existing flasher fixed image mismatch')
         app=z.read('firmware.bin'); boot=z.read('bootloader.bin'); table, capacity=partition_table(z.read('partitions.bin'))
         image(boot,'bootloader'); image(app,'application')
-        require(len(table)==6 and table==m['partitions'] and MARKER in app and REVISION_MARKER in app and b"WP60 RC4 DEVICE REGRESSION SUMMARY" in app and len(boot)<=0x7000 and len(z.read('boot_app0.bin'))==0x2000 and len(app)<=capacity,'Image region mismatch')
+        require(len(table)==6 and table==m['partitions'] and MARKER in app and REVISION_MARKER in app and b"WP60 RC6 DEVICE REGRESSION SUMMARY" in app and len(boot)<=0x7000 and len(z.read('boot_app0.bin'))==0x2000 and len(app)<=capacity,'Image region mismatch')
         require(e['binary_sha256']==digest(app) and e['binary_bytes']==len(app),'Inspected application mismatch')
-    require(m['firmware_version']=='WP60 RC4' and m['build_completed_utc']==e['build_completed_utc'] and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00',m['build_completed_utc']) is not None,'Invalid build identity')
+    require(m['firmware_version']=='WP60 RC6' and m['build_completed_utc']==e['build_completed_utc'] and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00',m['build_completed_utc']) is not None,'Invalid build identity')
     return {'schema_version':1,'firmware_version':m['firmware_version'],'build_completed_utc':m['build_completed_utc'],'development_revision':60,'release_protocol':'wp54-runtime-v1','kind':'gaggia-wp54-validated-runtime','repository':repo,'branch':'esp32-firmware','commit':commit,'run_id':run,'run_attempt':attempt,'tag':f'gaggia-wp54-validated-{run}-{attempt}','overall':'PASS','mandatory_stages':len(steps),'fresh_stages':cache['fresh_count'],'reused_verified_stages':len(reused),'firmware_asset':ASSET,'firmware_sha256':sha,'firmware_bytes':len(data),'diagnostics_asset':diagnostics.name,'diagnostics_sha256':digest(diagnostics.read_bytes()),'machine_firmware':False,'hardware_qualified':False,'requires_isolated_usb_module':True}
 
 if __name__=='__main__':

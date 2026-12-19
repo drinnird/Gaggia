@@ -95,4 +95,4 @@ void failures(){
     std::cout<<"Permission and input bounds, unavailable owner, certificate/radio/entropy/KDF/install failure, link changes, deadline and clock regression, 1000 partial enrollment cancellations and no premature service admission passed.\n";
 }
 }
-int main(){success();failures();}
+int main(){success();failures();assert(validEnrollmentInput(input));auto bad=input;bad.wifiPassword=std::string_view("password\0more",13);assert(!validEnrollmentInput(bad));EnrollmentPublication pub;for(unsigned i=0;i<5;++i)for(unsigned j=0;j<=unsigned(EnrollmentFailure::Install);++j)for(bool allowed:{false,true})for(bool serving:{false,true}){EnrollmentStatus s{EnrollmentState(i),EnrollmentFailure(j),allowed,serving};pub.publish(s);const auto got=pub.snapshot();assert(got.state==s.state&&got.failure==s.failure&&got.allowed==allowed&&got.serving==serving);}std::cout<<"Strict credential staging and 240 coherent secret-free enrollment status combinations passed.\n";}

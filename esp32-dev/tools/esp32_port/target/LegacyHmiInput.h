@@ -5,6 +5,8 @@
 #include <array>
 #include <cstdint>
 #include <cstddef>
+#include <cstdio>
+#include "HmiMainProfile.h"
 namespace gaggia::target {
 enum class HmiKind:uint8_t {None,Page,Trigger,Number,Reset,Error};
 struct HmiEvent {HmiKind kind=HmiKind::None;uint32_t value=0;};
@@ -27,15 +29,19 @@ private:
     void clear(){active_=false;discard_=false;pos_=ff_=count_=0;}
     std::array<uint8_t,5> payload_{};uint64_t last_=0;uint8_t head_=0,pos_=0,ff_=0,count_=0;bool active_=false,discard_=false;
 };
-enum class HmiAction:uint8_t {SelectFavorite,ProfileTemperature};
-struct FavoriteIntent {uint32_t generation=0,slot=0;uint64_t created=0;HmiAction action=HmiAction::SelectFavorite;uint16_t deciC=0;};
-// All preserved trigger IDs receive an explicit disposition. Scale, reset,
-// legacy profile conversion and other machine settings remain unsupported.
+enum class HmiAction:uint8_t {SelectFavorite,ProfileTemperature,ReadMain,EditMain,ReadTemperature,ReadPhase,EditPhase};
+struct FavoriteIntent {uint32_t generation=0,slot=0;uint64_t created=0;HmiAction action=HmiAction::SelectFavorite;uint16_t deciC=0;HmiMainFields main{};uint32_t context=0;HmiPhaseFields phase{};int page=-1;};
+// All preserved trigger IDs receive an explicit disposition. Exact legacy
+// phase projections are supported; scale, reset and persistence remain unsupported.
 // Never interpret a missing backend as a successful save or actuation.
-enum class HmiTriggerRoute:uint8_t {Ignore,Select,Temperature,Unsupported};
+enum class HmiTriggerRoute:uint8_t {Ignore,Select,Temperature,ReadMain,EditMain,ReadPhase,EditPhase,Unsupported};
 inline HmiTriggerRoute hmiTriggerRoute(uint32_t trigger,int page){
     if(trigger==7&&page==0)return HmiTriggerRoute::Select;
     if(trigger==1&&page==7)return HmiTriggerRoute::Temperature;
+    if(trigger==1&&page==3)return HmiTriggerRoute::EditMain;
+    if(trigger==6&&page==3)return HmiTriggerRoute::ReadMain;
+    if(trigger==1&&hmiPhaseFieldCount(page))return HmiTriggerRoute::EditPhase;
+    if(trigger==6&&(page==1||page==12))return HmiTriggerRoute::ReadPhase;
     switch(trigger){case 1:case 2:case 3:case 4:case 6:case 7:case 8:case 9:case 10:return HmiTriggerRoute::Unsupported;default:return HmiTriggerRoute::Ignore;}
 }
 // One outstanding numeric query. Never infer a slot from trigger alone.
@@ -46,8 +52,8 @@ class HmiFavoriteQuery {
 public:
     static constexpr uint64_t Timeout=250000,MaxPageAge=1500000;
     bool trigger(uint64_t now,uint32_t generation,int page,uint64_t pageAt,HmiAction action=HmiAction::SelectFavorite){
-        if(state_!=State::Idle||page<0||page>15||now<pageAt||now-pageAt>MaxPageAge)return false;
-        generation_=generation;page_=page;start_=now;offset_=0;action_=action;temperature_=false;slot_=0;state_=State::Sending;return true;
+        if(state_!=State::Idle||page<0||page>15||now<pageAt||now-pageAt>MaxPageAge||((action==HmiAction::ReadPhase||action==HmiAction::EditPhase)&&!hmiPhaseFieldCount(page)))return false;
+        generation_=generation;page_=page;start_=now;offset_=0;action_=action;temperature_=false;slot_=0;mainIndex_=-1;main_={};phase_={};state_=State::Sending;return true;
     }
     template<class Write> bool send(uint64_t now,Write&& write){
         if(state_!=State::Sending)return false;
@@ -55,7 +61,9 @@ public:
         if(invalid_&&!offset_){state_=State::Disarmed;return false;}
         static constexpr uint8_t favorite[]={'g','e','t',' ','p','I','d',255,255,255};
         static constexpr uint8_t temp[]={'g','e','t',' ','s','T','.','s','e','t','P','o','i','n','t','.','v','a','l',255,255,255};
-        const uint8_t* bytes=temperature_?temp:favorite;const size_t size=temperature_?sizeof temp:sizeof favorite;
+        const uint8_t* bytes=temperature_?temp:favorite;size_t size=temperature_?sizeof temp:sizeof favorite;
+        std::array<uint8_t,48> command{};
+        if(mainIndex_>=0){const int len=std::snprintf(reinterpret_cast<char*>(command.data()),command.size(),"get %s",action_==HmiAction::EditPhase?hmiPhaseField(page_,size_t(mainIndex_)):HmiMainNames[mainIndex_]);if(len<=0||size_t(len)+3>command.size()){invalidate();return false;}size=size_t(len)+3;command[size-3]=command[size-2]=command[size-1]=255;bytes=command.data();}
         const size_t n=size-offset_,sent=write(bytes+offset_,n);if(sent>n){invalid_=true;return false;}
         offset_+=sent;if(offset_==size){state_=invalid_?State::Disarmed:State::Waiting;start_=now;}return true;
     }
@@ -64,19 +72,25 @@ public:
     void invalidate(){if(state_==State::Sending)invalid_=true;else if(state_==State::Waiting)state_=State::Disarmed;}
     bool number(uint64_t now,uint32_t number,FavoriteIntent& intent){
         tick(now);if(state_!=State::Waiting)return false;
+        if(mainIndex_>=0){
+            if(action_==HmiAction::EditPhase)phase_.value[size_t(mainIndex_)]=number;else main_.value[size_t(mainIndex_)]=number;
+            if(++mainIndex_==int(action_==HmiAction::EditPhase?hmiPhaseFieldCount(page_):7)){intent={generation_,slot_,now,action_,0,main_};intent.phase=phase_;intent.page=page_;state_=State::Idle;return true;}
+            offset_=0;start_=now;state_=State::Sending;return false;
+        }
         if(temperature_){
             if(number<85||number>98){state_=State::Disarmed;return false;}
             intent={generation_,slot_,now,action_,uint16_t(number*10)};state_=State::Idle;return true;
         }
         if(number<1||number>5){state_=State::Disarmed;return false;}
         if(action_==HmiAction::ProfileTemperature){slot_=number-1;temperature_=true;offset_=0;start_=now;state_=State::Sending;return false;}
-        intent={generation_,number-1,now};state_=State::Idle;return true;
+        if(action_==HmiAction::EditMain||action_==HmiAction::EditPhase){slot_=number-1;mainIndex_=0;offset_=0;start_=now;state_=State::Sending;return false;}
+        intent={generation_,number-1,now,action_};intent.page=page_;state_=State::Idle;return true;
     }
     bool sending()const{return state_==State::Sending;}
     bool outstanding()const{return state_==State::Sending||state_==State::Waiting;}
     void pageChanged(int page){if(outstanding()&&page!=page_)invalidate();}
 private:
     enum class State:uint8_t{Idle,Sending,Waiting,Disarmed};State state_=State::Idle;
-    uint64_t start_=0;uint32_t generation_=0;size_t offset_=0;int page_=-1;bool invalid_=false,temperature_=false;HmiAction action_=HmiAction::SelectFavorite;uint32_t slot_=0;
+    uint64_t start_=0;uint32_t generation_=0;size_t offset_=0;int page_=-1;bool invalid_=false,temperature_=false;HmiAction action_=HmiAction::SelectFavorite;uint32_t slot_=0;int mainIndex_=-1;HmiMainFields main_{};HmiPhaseFields phase_{};
 };
 }

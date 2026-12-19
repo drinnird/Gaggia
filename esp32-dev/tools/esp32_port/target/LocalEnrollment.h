@@ -4,15 +4,21 @@
 // caller independently authenticates local enrollment and grants networking.
 #include "StationOwner.h"
 #include "WebPassword.h"
+#include "OperationalStatus.h"
 namespace gaggia::target {
-enum class EnrollmentState:uint8_t {Off,WaitingForLink,Deriving,Configured,Failed};
-enum class EnrollmentFailure:uint8_t {None,InvalidInput,Unavailable,Certificate,Radio,Permission,Clock,LinkTimeout,LinkChanged,EntropyOrKdf,KdfTimeout,Install};
 struct EnrollmentPolicy {uint64_t linkTimeoutUs=0,kdfTimeoutUs=0;};
 struct EnrollmentInput {
     std::string_view ssid{},wifiPassword{},ownerPassword{};
     const uint8_t* cert=nullptr;size_t certLen=0;
     const uint8_t* key=nullptr;size_t keyLen=0;
 };
+// One validation contract for staging and the service-owner enrollment.
+inline bool validEnrollmentInput(const EnrollmentInput& in){
+    return !in.ssid.empty()&&in.ssid.size()<=32&&in.ssid.find('\0')==std::string_view::npos&&
+        in.wifiPassword.size()>=8&&in.wifiPassword.size()<=63&&in.wifiPassword.find('\0')==std::string_view::npos&&
+        in.ownerPassword.size()>=15&&in.ownerPassword.size()<=128&&in.ownerPassword.find('\0')==std::string_view::npos&&
+        in.cert&&in.certLen&&in.certLen<=4096&&in.key&&in.keyLen&&in.keyLen<=1024;
+}
 // Backend owns station, TLS fixture and existing owner-login authority. It
 // must copy/parse caller-owned credentials synchronously and roll back only
 // resources it acquired. No retained view of the caller's buffers.
@@ -27,7 +33,7 @@ public:
         if(state_!=EnrollmentState::Off)return false;
         if(!trustedLocal||!allowNetwork){failure_=EnrollmentFailure::Permission;return false;}
         if(seen_&&now<last_){failure_=EnrollmentFailure::Clock;return false;}
-        if(!valid(in)||!policy_.linkTimeoutUs||!policy_.kdfTimeoutUs){failure_=EnrollmentFailure::InvalidInput;return false;}
+        if(!validEnrollmentInput(in)||!policy_.linkTimeoutUs||!policy_.kdfTimeoutUs){failure_=EnrollmentFailure::InvalidInput;return false;}
         if(!backend_.acquire()){failure_=EnrollmentFailure::Unavailable;return false;}
         owned_=true;seen_=true;last_=since_=now;failure_=EnrollmentFailure::None;
         // Certificate/key parsing completes before association or service
@@ -72,12 +78,6 @@ public:
     void stop(){cleanup();state_=EnrollmentState::Off;failure_=EnrollmentFailure::None;}
 private:
     static bool same(StationLink a,StationLink b){return a.ready()&&b.ready()&&a.ipv4==b.ipv4&&a.epoch==b.epoch;}
-    static bool valid(const EnrollmentInput& in){
-        return !in.ssid.empty()&&in.ssid.size()<=32&&in.ssid.find('\0')==std::string_view::npos&&
-            in.wifiPassword.size()>=8&&in.wifiPassword.size()<=63&&in.wifiPassword.find('\0')==std::string_view::npos&&
-            in.ownerPassword.size()>=15&&in.ownerPassword.size()<=128&&in.ownerPassword.find('\0')==std::string_view::npos&&
-            in.cert&&in.certLen&&in.certLen<=4096&&in.key&&in.keyLen&&in.keyLen<=1024;
-    }
     void wipe(){volatile char* p=pending_.data();for(size_t i=0;i<pending_.size();++i)p[i]=0;length_=0;}
     void cleanup(){wipe();link_={};if(owned_){backend_.release();owned_=false;}}
     bool fail(EnrollmentFailure why){cleanup();state_=EnrollmentState::Failed;failure_=why;return false;}

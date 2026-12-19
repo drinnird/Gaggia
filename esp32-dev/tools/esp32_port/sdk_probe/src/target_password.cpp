@@ -109,7 +109,6 @@ extern "C" __attribute__((noinline)) unsigned gaggia_https_listener_link_check(u
     static EspHttpsFixture* fixture=nullptr;
     if(op==5)return fixture==nullptr; // exclusive local enrollment admission
     if(op==0){if(fixture||!permitted)return 0;auto* f=new(std::nothrow) EspHttpsFixture;if(!f)return 0;if(!f->endpoint.configure(cert,certLen,key,keyLen)){delete f;return 0;}fixture=f;return 1;}
-    if(op==2)pollProfileService(); // same owner, also service local HMI when TLS is absent
     if(!fixture)return 0;
     if(op==1)return fixture->service.start(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());
     if(op==2){const bool active=fixture->service.step(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}

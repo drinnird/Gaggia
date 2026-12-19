@@ -175,8 +175,61 @@ static void hmiTemperature(){
     HmiFavoriteQuery query;FavoriteIntent intent{};uint64_t now=1000000;assert(hmiTriggerRoute(1,7)==HmiTriggerRoute::Temperature&&hmiTriggerRoute(1,8)==HmiTriggerRoute::Unsupported&&hmiTriggerRoute(9,7)==HmiTriggerRoute::Unsupported);
     auto send=[&](const uint8_t*,size_t n){return n;};assert(query.trigger(now,2,7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));assert(query.sending()&&query.send(++now,send));assert(query.number(++now,95,intent)&&intent.action==HmiAction::ProfileTemperature&&intent.deciC==950);
     HmiSelectionBridge bridge;assert(bridge.submit(intent));bridge.poll(now,api,bank.generation());HmiSelectionStatus result{};assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&bank.find(id)->program.temperatureC==95&&bank.find(id)->program.phases[0].end==2);
+    uint16_t current=0;assert(api.readLocalFavoriteTemperature(bank.generation(),0,current)==ProfileResult::Ok&&current==950);
+    FavoriteIntent read{bank.generation(),0,now,HmiAction::ReadTemperature};read.context=17;assert(bridge.submit(read));bridge.poll(now,api,bank.generation());assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&result.context==17&&result.deciC==950);
     assert(api.editLocalFavoriteTemperature(2,0,930)==ProfileResult::Conflict);assert(api.editLocalFavoriteTemperature(bank.generation(),0,990)==ProfileResult::Invalid);
     query.reset();assert(query.trigger(now,bank.generation(),7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));query.pageChanged(0);assert(!query.send(++now,send));assert(!query.number(++now,95,intent));
     std::cout<<"Nextion profile temperature: two numeric reads, shared bank edit, stale generation, range and page-change rejection passed.\n";
 }
-int main(){hmiTemperature();apiTests();budgets();selection();hmiIntegration();integrated();isolation();}
+static void hmiMain(){
+    Fixture f;NativeRecipe r{};assert(r.name.assign("Main",4));r.program.count=1;auto& x=r.program.phases[0];x.start=2;x.end=3;x.restriction=9;x.curve=Curve::Linear;x.transitionMs=5000;x.stop.timeMs=30000;r.program.stop.weight=36;
+    std::array<char,16384> body{};size_t n=0;assert(NativeProfileJson::encode(r,limits,body.data(),body.size(),n)==NativeJsonResult::Ok);
+    assert(f.call(M::Post,"/api/v1/profiles/0",{body.data(),n})==201);assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);
+    uint64_t now=1000000;HmiFavoriteQuery q;HmiSelectionBridge bridge;FavoriteIntent intent{};HmiSelectionStatus reply{};
+    assert(hmiTriggerRoute(1,3)==HmiTriggerRoute::EditMain&&hmiTriggerRoute(6,3)==HmiTriggerRoute::ReadMain);
+    auto send=[](const uint8_t*,size_t count){return count;};
+    assert(q.trigger(now,2,3,now,HmiAction::ReadMain)&&q.send(++now,send)&&q.number(++now,1,intent));
+    assert(bridge.submit(intent));bridge.poll(now,f.api,2);assert(bridge.take(reply)&&reply.admission==ProfileResult::Ok&&reply.generation==2&&reply.slot==0);
+    auto projection=reply.main;assert((projection.value==std::array<uint32_t,7>{1,1,20,30,5,3,90}));auto batch=hmiMainBatch(projection);assert(batch.size>0);
+    std::string text(reinterpret_cast<const char*>(batch.bytes.data()),batch.size);assert(text.find("pf.pStart.val=20")!=std::string::npos&&text.find("pf.pLim.val=90")!=std::string::npos);
+    projection.value[3]=35;projection.value[4]=7;
+    assert(q.trigger(now,2,3,now,HmiAction::EditMain)&&q.send(++now,send)&&!q.number(++now,1,intent));
+    for(size_t i=0;i<7;++i){std::string wire;while(q.sending()){assert(q.send(++now,[&](const uint8_t* p,size_t size){auto k=std::min<size_t>(3,size);wire.append(reinterpret_cast<const char*>(p),k);return k;}));}assert(wire==std::string("get ")+HmiMainNames[i]+std::string(3,char(255)));assert(q.number(++now,projection.value[i],intent)==(i==6));}
+    assert(bridge.submit(intent));bridge.poll(now,f.api,2);assert(bridge.take(reply)&&reply.admission==ProfileResult::Ok);const auto* record=f.bank.find(1);assert(record&&record->revision==2&&record->program.phases[0].end==3.5f&&record->program.phases[0].transitionMs==7000&&record->program.phases[0].stop.timeMs==30000&&record->program.stop.weight==36);
+    assert(f.call(M::Get,"/api/v1/profiles/3/1/2")==200);NativeRecipe fromWeb{};assert(NativeProfileJson::decode(f.result.data(),f.result.size(),limits,fromWeb)==NativeJsonResult::Ok&&fromWeb.program.phases[0].end==3.5f);
+    assert(f.api.editLocalMain(2,0,projection)==ProfileResult::Conflict);auto bad=projection;bad.value[1]=0;assert(f.api.editLocalMain(3,0,bad)==ProfileResult::Invalid);bad=projection;bad.value[3]=999;assert(f.api.editLocalMain(3,0,bad)==ProfileResult::Invalid);assert(f.bank.generation()==3);
+    Program incompatible=record->program;incompatible.phases[0].start=-1;assert(!projectHmiMain(incompatible,bad));incompatible=record->program;incompatible.count=2;assert(!projectHmiMain(incompatible,bad));incompatible=record->program;incompatible.adaptive.learning=0;assert(!projectHmiMain(incompatible,bad));
+    assert(q.trigger(now,3,3,now,HmiAction::EditMain)&&q.send(++now,send)&&!q.number(++now,1,intent));q.pageChanged(7);assert(!q.send(++now,send)&&!q.number(++now,1,intent));
+    std::cout<<"Nextion main profile: exact projection, eight fragmented reads, native roundtrip, web readback, revision/units/page rejection and untouched stop rules passed.\n";
+}
+static void hmiPhases(){
+    // PI, soak, transition hold + ramp, main extraction, each with explicit roles.
+    for(bool pressure:{false,true}){
+        Fixture f;NativeRecipe r{};assert(r.name.assign("Legacy sequence",15));auto& p=r.program;p.count=5;p.stop.weight=36;
+        auto& pi=p.phases[0];pi.meta.pressureMode=pressure;pi.end=pressure?3:2;pi.restriction=pressure?2:3;pi.stop.timeMs=5000;pi.stop.pressureAbove=3;pi.stop.water=12;pi.stop.weight=1;
+        auto& sk=p.phases[1];sk.meta.soakEnabled=true;sk.meta.pressureMode=true;sk.end=2;sk.restriction=2.5f;sk.stop.timeMs=3000;sk.stop.pressureBelow=1;
+        auto& hold=p.phases[2];hold.meta.preinfusionFinished=true;hold.meta.pressureMode=pressure;hold.end=3;hold.restriction=-1;hold.stop.timeMs=2000;
+        auto& ramp=p.phases[3];ramp.meta.preinfusionFinished=true;ramp.meta.pressureMode=pressure;ramp.start=3;ramp.end=4;ramp.restriction=5;ramp.transitionMs=4000;ramp.stop.timeMs=4000;ramp.curve=Curve::Linear;
+        auto& main=p.phases[4];main.meta.preinfusionFinished=true;main.meta.pressureMode=pressure;main.start=4;main.end=3;main.restriction=5;main.stop.timeMs=30000;main.transitionMs=5000;main.curve=Curve::Linear;
+        assert(LegacyProgram::validate(p,limits));uint32_t id=0;assert(f.bank.create(0,r.name,p,id)==ProfileResult::Ok&&f.bank.setFavorite(1,0,id)==ProfileResult::Ok);
+        HmiFavoriteQuery q;HmiSelectionBridge bridge;uint64_t now=1000000;auto send=[](const uint8_t*,size_t n){return n;};
+        for(int page:{1,2,12}){
+            const auto gen=f.bank.generation();FavoriteIntent intent{};HmiSelectionStatus receipt{};assert(hmiTriggerRoute(1,page)==HmiTriggerRoute::EditPhase);
+            assert(q.trigger(now,gen,page,now,HmiAction::ReadPhase)&&q.send(++now,send)&&q.number(++now,1,intent));intent.context=42;
+            assert(bridge.submit(intent));bridge.poll(now,f.api,gen);assert(bridge.take(receipt)&&receipt.admission==ProfileResult::Ok&&receipt.context==42&&receipt.page==page);
+            auto values=receipt.phase;assert(hmiPhaseBatch(page,values).size>0);auto bad=values;bad.value[0]=0;assert(f.api.editLocalPhase(gen,0,page,bad)==ProfileResult::Invalid);
+            if(page==1){values.value[2]=6;values.value[4]=35;}else if(page==2){values.value[1]=4;values.value[2]=25;}else {values.value[2]=35;values.value[6]=5;}
+            assert(q.trigger(now,gen,page,now,HmiAction::EditPhase)&&q.send(++now,send)&&!q.number(++now,1,intent));
+            for(size_t i=0;i<hmiPhaseFieldCount(page);++i){std::string wire;while(q.sending())assert(q.send(++now,[&](const uint8_t* b,size_t n){auto k=std::min<size_t>(n,2);wire.append(reinterpret_cast<const char*>(b),k);return k;}));assert(wire==std::string("get ")+hmiPhaseField(page,i)+std::string(3,char(255)));assert(q.number(++now,values.value[i],intent)==(i+1==hmiPhaseFieldCount(page)));}
+            assert(bridge.submit(intent));bridge.poll(now,f.api,gen);assert(bridge.take(receipt)&&receipt.admission==ProfileResult::Ok);assert(f.api.editLocalPhase(gen,0,page,values)==ProfileResult::Conflict);
+            HmiPhaseFields projected{};assert(f.api.readLocalPhase(gen+1,0,page,projected)==ProfileResult::Ok&&projected.value==values.value);
+        }
+        const auto gen=f.bank.generation();const auto* saved=f.bank.find(id);assert(saved->program.phases[0].stop.timeMs==6000&&saved->program.phases[0].stop.pressureAbove==3.5f&&saved->program.phases[1].end==2.5f&&saved->program.phases[2].end==3.5f&&saved->program.phases[3].stop.timeMs==5000&&saved->program.phases[4].stop.timeMs==30000&&saved->program.stop.weight==36);
+        HmiMainFields m{};assert(f.api.readLocalMain(gen,0,m)==ProfileResult::Ok);m.value[3]=40;assert(f.api.editLocalMain(gen,0,m)==ProfileResult::Ok);
+        assert(f.call(M::Get,"/api/v1/profiles/6/1/5")==200);NativeRecipe web{};assert(NativeProfileJson::decode(f.result.data(),f.result.size(),limits,web)==NativeJsonResult::Ok&&web.program.phases[4].end==4&&web.program.phases[2].end==3.5f&&web.program.stop.weight==36);
+        HmiPhaseFields no{};auto unsafe=web.program;unsafe.phases[0].meta.preinfusionTarget=3;assert(!projectHmiPhase(unsafe,1,no));unsafe=web.program;unsafe.phases[3].stop.weight=1;assert(!projectHmiPhase(unsafe,12,no));unsafe=web.program;unsafe.phases[1].stop.pressureAbove=.123f;assert(!projectHmiPhase(unsafe,2,no));
+        FavoriteIntent intent{};assert(q.trigger(now,6,12,now,HmiAction::EditPhase)&&q.send(++now,send)&&!q.number(++now,1,intent));q.pageChanged(3);assert(!q.send(++now,send)&&!q.number(++now,1,intent));
+    }
+    std::cout<<"Nextion PI, soak, transition and final extraction: pressure/flow roles, fragmented fields, exact roundtrip, preserved stops, shared web revision and invalid edit rejection passed.\n";
+}
+int main(){hmiTemperature();hmiMain();hmiPhases();apiTests();budgets();selection();hmiIntegration();integrated();isolation();}
