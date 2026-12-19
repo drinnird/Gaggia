@@ -12,7 +12,7 @@ import zipfile
 ENV = 'esp32-wroom-runtime-bench'
 MARKER = b'GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED'
 REVISION_MARKER = b'WP60 NETWORK RUNTIME - WP54-compatible release protocol v1'
-RC_MARKER = b'WP60 RC2 DEVICE REGRESSION SUMMARY'
+RC_MARKER = b'WP60 RC4 DEVICE REGRESSION SUMMARY'
 FLASH_BYTES = 4 * 1024 * 1024
 FIXED_IMAGES = {
     'partitions.bin': (3072, '148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1'),
@@ -35,12 +35,12 @@ LOCK = {
     'include/target/BrewControl.h': 'ff47af51b92a8a5f45943de882baad154c566c40a5607d8a171954a0187756da',
     'include/target/DisplayOutput.h': 'c4d0eed846b825239adf0ad254e31616a7cb9b850810f34352ffeb056b26c081',
     'include/target/IdleRelief.h': 'bc4eabd6608281e83e15ca0cb0d9e5b3aee33326625170f1f4f3787a71915f82',
-    'include/target/LegacyProgram.h': 'f6e9d4d8fef2b59d088efb21fc5c5b5a6feb00c02c78f11db2026ce4cc4f0c4f',
+    'include/target/LegacyProgram.h': 'e887061d3718049eae43a1b0dc50083eb44f026a5852c547dc3db8b22dcb4b16',
     'include/target/LinePhase.h': '8b70c67bc1e55a6b9a2a89017f774e3973db7a274cba68296eb5cf8356a37bd7',
     'include/target/LiveDisplay.h': '4087ca9ee217b9f5ede80c316a515d8be5b029b49212fba7f39ca95f28e69afc',
     'include/target/LiveTelemetry.h': '7cc1e75efe411f9b0fe222e0f978343487b6f240ceed3c5b310c164614dc1901',
     'include/target/LocalInputs.h': '5a603d8598f034ee0b3f880037304f48ceb543623e5759917cdb73409050b031',
-    'include/target/MachineShadow.h': '0dbe28ccac8a38046f444bad1ac4ced8cf77a7936908da644bb2a74c05528c2d',
+    'include/target/MachineShadow.h': '1be534752493416292098351e549d8b3c152e66857eddd3d3552585af357ca06',
     'include/target/PumpRegulation.h': 'a097a146f5374109fea755268610ae36a8ccd8b1232e0f96bdb7a78aa4f29be0',
     'include/target/SessionCoordinator.h': '78e23d9440a1d7e270c7412f8942c6e2e44a5d5e954e8d4b07e3ea000cdc9246',
     'include/target/ShadowPump.h': '545f8fb2f2cafa2ef8ee414a20e71ab664c3cc284419706ac0c21bc0d15413f5',
@@ -50,9 +50,9 @@ LOCK = {
     'include/target/TelemetryJson.h': '1b547eb9f443c8a3e046a0c40774b5e6ee4e5985ad5ac05c366b9d228cf86b5f',
     'include/target/ThermalPlan.h': '8ca221a07cd92c881bc63bc5b20b110fbb73d3dce3bb27fd36229ea84ff2720b',
     'platformio.ini': '7c4dd125201f508f20e1422d9e727d244adf81af4b9fcd3e17856b8fe57629aa',
-    'src/main.cpp': '79ad6119bbb246b6cd7962f2afb526c2049e09867561e3c730eed6d555044b13',
+    'src/main.cpp': '30fc3fd74b7062aa9c7eb251a39e50ab0fa6abbe53a93aacc8db4345ffd7631b',
 }
-INSPECTOR_SHA = 'a36f71c9030737dabf6c76cc8ea90e0bc108cb4ab8276ecac9aa039903a4fc3c'
+INSPECTOR_SHA = '9b3d38b6f15265bde10cdaf137a5424735c05c79c9024708b59dee033c910a6f'
 WARNING = ('SYNTHETIC RUNTIME USB BENCH ONLY. Original ESP32 module, powered solely by USB, '
            'physically disconnected from the espresso machine, adapter, mains, sensors and actuators. '
            'Not operational machine firmware. Flashing overwrites the existing bootloader, '
@@ -204,13 +204,13 @@ def package(root, inspector, envdump, core, report, out, commit, run, attempt):
     require(evidence.get('development_revision') == 60 and evidence.get('network_bench') is True and evidence.get('network_transport') == 'http-and-tls12-open-ap-only', 'Wrong WP60 network composition')
     require(evidence.get('binary_sha256') == digest(data[0x10000]) and evidence.get('binary_bytes') == len(data[0x10000]), 'Application does not match inspected ELF evidence')
     parts = [{'path': paths[o].name, 'offset': o, 'bytes': len(data[o]), 'sha256': digest(data[o])} for o in sorted(paths)]
-    manifest = {'schema_version': 1, 'firmware_version': 'WP60 RC2', 'build_completed_utc': evidence['build_completed_utc'], 'name': 'Gaggia WP60 RC2 Network Runtime USB Bench', 'development_revision': 60, 'release_protocol': 'wp54-runtime-v1', 'kind': 'runtime-usb-bench',
+    manifest = {'schema_version': 1, 'firmware_version': 'WP60 RC4', 'build_completed_utc': evidence['build_completed_utc'], 'name': 'Gaggia WP60 RC4 Network Runtime USB Bench', 'development_revision': 60, 'release_protocol': 'wp54-runtime-v1', 'kind': 'runtime-usb-bench',
                 'chip': 'esp32', 'flash_size_bytes': FLASH_BYTES, 'flash_mode': 'dio', 'flash_frequency_hz': 40000000, 'monitor_baud': 115200,
                 'machine_firmware': False, 'hardware_qualified': False, 'requires_isolated_usb_module': True,
                 'automatic_erase': False, 'warning': WARNING, 'source_commit': commit,
                 'github_run_id': run, 'github_run_attempt': attempt, 'verified_source_checkpoint': '50238071348-1', 'synthetic_only': True,
                 'platformio': '6.1.18', 'platform': 'espressif32@6.12.0', 'partitions': partitions, 'parts': parts}
-    readme = 'WP60 RC2 network runtime bench with device regression summary. WP54 file/tag names are the frozen asset naming protocol; WP60 requires flasher v1.3, not a revision claim. Open AP-only HTTP/TLS, no machine authority.\n' + WARNING + '\n\nVerify manifest SHA-256 and chip/flash size before explicit user-confirmed flashing.\nOffsets are decimal in JSON; do not infer offsets from filenames.\nSerial monitor: 115200 baud.\n'
+    readme = 'WP60 RC4 network runtime bench with device regression summary. WP54 file/tag names are the frozen asset naming protocol; WP60 requires flasher v1.3, not a revision claim. Open AP-only HTTP/TLS, no machine authority.\n' + WARNING + '\n\nVerify manifest SHA-256 and chip/flash size before explicit user-confirmed flashing.\nOffsets are decimal in JSON; do not infer offsets from filenames.\nSerial monitor: 115200 baud.\n'
     out.mkdir(parents=True, exist_ok=False)
     zip_path = out / 'Gaggia-WP54-Runtime-USB-Bench.zip'
     with zipfile.ZipFile(zip_path, 'x', zipfile.ZIP_DEFLATED) as z:

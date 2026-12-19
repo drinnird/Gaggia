@@ -118,14 +118,14 @@ CycleEvidence cycleEvidence{};
 void setup(){
     Serial.begin(115200);Serial.println("GAGGIA WP54 RUNTIME USB BENCH - MACHINE DISCONNECTED");
     Serial.println("WP60 NETWORK RUNTIME - WP54-compatible release protocol v1");
-    Serial.println("WP60 RC2 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
+    Serial.println("WP60 RC4 DEVICE REGRESSION SUMMARY - WP54 ESP32 reference traces");
     Serial.printf("reset_reason=%u flash_bytes=%lu period_us=5000 synthetic_only=1 wifi_ap_only=1 hardware_outputs=0 tick_hz=%u\r\n",unsigned(esp_reset_reason()),static_cast<unsigned long>(ESP.getFlashChipSize()),unsigned(configTICK_RATE_HZ));
     sampleQueue=xQueueCreateStatic(1,sizeof(Publication),sampleBytes,&sampleQ);controlQueue=xQueueCreateStatic(1,sizeof(ControlReport),controlBytes,&controlQ);serviceQueue=xQueueCreateStatic(1,sizeof(ServiceReport),serviceBytes,&serviceQ);completedQueue=xQueueCreateStatic(4,sizeof(ControlReport),completedBytes,&completedQ);networkCompletedQueue=xQueueCreateStatic(4,sizeof(net::NetworkStats),networkCompletedBytes,&networkCompletedQ);
     telemetryQueue=xQueueCreateStatic(1,sizeof(TelemetrySnapshot),telemetryBytes,&telemetryQ);networkQueue=xQueueCreateStatic(1,sizeof(NetworkReport),networkBytes,&networkQ);
     if(!sampleQueue||!controlQueue||!serviceQueue||!completedQueue||!networkCompletedQueue||!telemetryQueue||!networkQueue){failures.store(1);return;}
-    if(xTaskCreatePinnedToCore(services,"bench_service",12288,nullptr,3,&serviceHandle,0)!=pdPASS){failures.store(1);return;}
+    if(xTaskCreatePinnedToCore(services,"bench_service",11264,nullptr,3,&serviceHandle,0)!=pdPASS){failures.store(1);return;}
     if(xTaskCreatePinnedToCore(controller,"bench_control",8192,nullptr,4,&controlHandle,1)!=pdPASS){vTaskDelete(serviceHandle);failures.store(1);return;}
-    if(xTaskCreatePinnedToCore(networkWorker,"bench_network",16384,nullptr,2,&networkHandle,0)!=pdPASS){vTaskDelete(serviceHandle);vTaskDelete(controlHandle);failures.store(1);return;}
+    if(xTaskCreatePinnedToCore(networkWorker,"bench_network",14336,nullptr,2,&networkHandle,0)!=pdPASS){vTaskDelete(serviceHandle);vTaskDelete(controlHandle);failures.store(1);return;}
     xTaskNotifyGive(networkHandle);
 }
 void loop(){

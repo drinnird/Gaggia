@@ -94,8 +94,19 @@ static void hmiIntegration(){
     assert(q.number(now+1,5,intent)&&intent.generation==3&&intent.slot==4);assert(!q.number(now+2,1,intent));
     assert(q.trigger(now,3,0,now));while(q.sending())q.send(++now,write);q.tick(now+HmiFavoriteQuery::Timeout+1);assert(!q.number(now+HmiFavoriteQuery::Timeout+2,1,intent));assert(!q.trigger(now+HmiFavoriteQuery::Timeout+3,3,0,now));q.reset();
     assert(q.trigger(now,3,0,now));while(q.sending())q.send(++now,write);assert(!q.number(now,6,intent));assert(!q.trigger(now,3,0,now));q.reset();
+    assert(q.trigger(now,3,0,now));while(q.sending())q.send(++now,write);q.pageChanged(1);assert(!q.number(now,1,intent));q.reset();
+    assert(q.trigger(now,3,0,now));q.pageChanged(1);assert(!q.send(now,write));assert(!q.number(now,1,intent));q.reset();
     Fixture f;assert(f.call(M::Post,"/api/v1/profiles/0",recipe())==201);assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);HmiSelectionBridge bridge;HmiSelectionStatus out{};
     bridge.poll(10,f.api,f.bank.generation());assert(bridge.generation()==2);
+    HmiFavoriteLabels labels{};assert(bridge.takeLabels(labels)&&labels.generation==2);assert(!bridge.takeLabels(labels));
+    auto labelBatch=hmiFavoriteBatch(labels);assert(labelBatch.size>0&&labelBatch.size<=256);
+    std::string labelWire(reinterpret_cast<const char*>(labelBatch.bytes.data()),labelBatch.size);
+    assert(labelWire.find("home.qPf1.txt=\"Profile 1\"")!=std::string::npos&&labelWire.find("home.qPf5.txt=\"Empty\"")!=std::string::npos);
+    labels.names[0][0]='"';assert(!hmiFavoriteBatch(labels).size);
+    for(auto admission:{ProfileResult::Ok,ProfileResult::Busy,ProfileResult::Conflict,ProfileResult::Missing}){
+        auto batch=hmiSelectionNotice({admission,{1,{1,1},SelectionResult::Applied,false}});
+        std::string text(reinterpret_cast<const char*>(batch.bytes.data()),batch.size);assert(text.find("page popupMSG")!=std::string::npos);assert((text.find("Profile selected")!=std::string::npos)==(admission==ProfileResult::Ok));
+    }
     assert(bridge.submit({1,0,10}));assert(!bridge.submit({2,0,10}));bridge.poll(11,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict&&!out.receipt.ticket);
     assert(bridge.submit({2,4,11}));bridge.poll(12,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Missing);
     assert(bridge.submit({2,0,12}));bridge.poll(500013,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Conflict);
@@ -104,7 +115,7 @@ static void hmiIntegration(){
     assert(f.selection.consume(machine,{}));assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("busy")!=std::string::npos);
     assert(bridge.submit({2,0,500016}));bridge.poll(500017,f.api,2);assert(f.call(M::Post,"/api/v1/select/2/1/1")==409);assert(f.selection.consume(machine,{}));bridge.poll(500018,f.api,2);assert(bridge.take(out)&&out.admission==ProfileResult::Ok&&out.receipt.result==SelectionResult::Busy&&out.receipt.ticket==2);
     assert(f.call(M::Get,"/api/v1/selection/2")==404);assert(f.call(M::Get,"/api/v1/selection/1")==200);
-    std::cout<<"Legacy HMI 16 page reports, nine trigger IDs, fragmented numeric replies, stale and malformed replies, service ownership, web/local conflict and independent receipts passed.\n";
+    std::cout<<"Legacy HMI 16 page reports, nine trigger IDs, fragmented numeric replies, stale and malformed replies, safe favorite label projection and receipt framing, page-change invalidation, service ownership, web/local conflict and independent receipts passed.\n";
 }
 static void integrated(){
     using namespace gaggia::control;
@@ -159,4 +170,13 @@ static std::vector<WorkObservation> workload(unsigned rate,bool busy){
 }
 static void isolation(){size_t compared=0;for(unsigned rate:{50u,60u,100u,120u}){const auto clean=workload(rate,false),loaded=workload(rate,true);assert(clean==loaded);compared+=clean.size();}std::cout<<compared<<" identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs including at least 116 maximum-size community previews; not physical scheduling evidence.\n";}
 
-int main(){apiTests();budgets();selection();hmiIntegration();integrated();isolation();}
+static void hmiTemperature(){
+    constexpr PhaseLimits l{12,12,100,200,180000,85,98};ProfileLibrary bank(l);ProfileSelection selection;ProfileApi api(bank,selection,l,{20,1000000});ProfileName name{};assert(name.assign("Fixture",7));Program p{};p.count=1;p.phases[0].end=2;p.phases[0].stop.timeMs=1000;uint32_t id=0;assert(bank.create(0,name,p,id)==ProfileResult::Ok&&bank.setFavorite(1,0,id)==ProfileResult::Ok);
+    HmiFavoriteQuery query;FavoriteIntent intent{};uint64_t now=1000000;assert(hmiTriggerRoute(1,7)==HmiTriggerRoute::Temperature&&hmiTriggerRoute(1,8)==HmiTriggerRoute::Unsupported&&hmiTriggerRoute(9,7)==HmiTriggerRoute::Unsupported);
+    auto send=[&](const uint8_t*,size_t n){return n;};assert(query.trigger(now,2,7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));assert(query.sending()&&query.send(++now,send));assert(query.number(++now,95,intent)&&intent.action==HmiAction::ProfileTemperature&&intent.deciC==950);
+    HmiSelectionBridge bridge;assert(bridge.submit(intent));bridge.poll(now,api,bank.generation());HmiSelectionStatus result{};assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&bank.find(id)->program.temperatureC==95&&bank.find(id)->program.phases[0].end==2);
+    assert(api.editLocalFavoriteTemperature(2,0,930)==ProfileResult::Conflict);assert(api.editLocalFavoriteTemperature(bank.generation(),0,990)==ProfileResult::Invalid);
+    query.reset();assert(query.trigger(now,bank.generation(),7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));query.pageChanged(0);assert(!query.send(++now,send));assert(!query.number(++now,95,intent));
+    std::cout<<"Nextion profile temperature: two numeric reads, shared bank edit, stale generation, range and page-change rejection passed.\n";
+}
+int main(){hmiTemperature();apiTests();budgets();selection();hmiIntegration();integrated();isolation();}

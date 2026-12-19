@@ -26,7 +26,7 @@ def inspect_source(root):
     assert 'WiFi.persistent(false)' in network and 'WiFi.mode(WIFI_AP)' in network and 'mbedtls_ssl_handshake_step' in network
     assert 'WiFi.softAP("Gaggia-WP60-USB",nullptr,6,false,1)' in network and 'local.sin_port=htons(80)' in network and 'local.sin_port=htons(443)' in network
     assert main.count('xTaskCreatePinnedToCore(')==3
-    assert 'services,"bench_service",12288,nullptr,3,&serviceHandle,0' in main and 'networkWorker,"bench_network",16384,nullptr,2,&networkHandle,0' in main
+    assert 'services,"bench_service",11264,nullptr,3,&serviceHandle,0' in main and 'networkWorker,"bench_network",14336,nullptr,2,&networkHandle,0' in main
     assert 'network.step(' not in main[main.index('void services('):main.index('void networkWorker(')]
     assert 'WiFi' not in main[main.index('void controller('):main.index('void services(')]
     return {'translation_units':['src/main.cpp'],'project_machine_driver_sources':0,'synthetic_controller_headers':25,'forced_anchors':0,'hardware_qualification':False,'synthetic_only':True,'development_revision':60,'network_bench':True,'network_transport':'http-and-tls12-open-ap-only','project_task_count_excludes_sdk_tasks':True}

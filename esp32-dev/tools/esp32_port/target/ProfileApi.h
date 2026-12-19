@@ -11,6 +11,7 @@ struct VerifiedAccess {bool authenticated=false,read=false,write=false,sameOrigi
 struct ProfileApiRequest {ApiMethod method=ApiMethod::Get;std::string_view path{},contentType{},body{};};
 struct ProfileApiReply {unsigned status=500;size_t length=0;};
 struct ProfileApiBudget {uint32_t writes=0;uint64_t windowUs=0;};
+struct HmiFavoriteLabels {uint32_t generation=UINT32_MAX;std::array<std::array<char,17>,ProfileLibrary::FavoriteCount> names{};};
 class ProfileApi {
 public:
     static constexpr size_t MaxPath=128,MutationReplyCapacity=256;
@@ -25,6 +26,17 @@ public:
         if(r.ticket==pending_)last_=r;else last_={};
         pending_=0;
     }
+    // Local read-only projection. HMI accepts a deliberately small printable
+    // ASCII subset; unrepresentable names show a slot identifier, not raw input.
+    HmiFavoriteLabels localFavoriteLabels()const{
+        HmiFavoriteLabels out{};out.generation=bank_.generation();
+        for(size_t i=0;i<out.names.size();++i){auto& dest=out.names[i];const auto* r=bank_.find(bank_.favorite(i));
+            if(!r){std::memcpy(dest.data(),"Empty",5);continue;}
+            bool safe=r->name.size<=16;for(size_t j=0;j<r->name.size&&safe;++j){const auto c=static_cast<unsigned char>(r->name.bytes[j]);safe=c>=32&&c<=126&&c!='"'&&c!='\\';}
+            if(safe)std::memcpy(dest.data(),r->name.bytes.data(),r->name.size);
+            else {std::memcpy(dest.data(),"Profile ",8);dest[8]=char('1'+i);}
+        }return out;
+    }
     // Trusted local service owner only. Same revision-checked mailbox as
     // web selection; independent receipts, no fabricated HTTP credentials.
     ProfileResult submitLocalFavorite(uint32_t generation,size_t slot,uint32_t& ticket){
@@ -36,6 +48,14 @@ public:
         const auto r=selection_.submit(bank_,generation,record->id,record->revision,ticket);
         if(r==ProfileResult::Ok)localPending_=ticket;
         return r;
+    }
+    ProfileResult editLocalFavoriteTemperature(uint32_t generation,size_t slot,uint16_t deciC){
+        pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        if(generation!=bank_.generation())return ProfileResult::Conflict;
+        if(slot>=ProfileLibrary::FavoriteCount||deciC<850||deciC>980)return ProfileResult::Invalid;
+        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
+        Program proposed=r->program;proposed.temperatureC=float(deciC)/10;
+        return bank_.replace(generation,r->id,r->revision,r->name,proposed);
     }
     bool takeLocalReceipt(SelectionReceipt& out){pollSelection();if(!localReceipt_.ticket)return false;out=localReceipt_;localReceipt_={};return true;}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* output,size_t capacity){

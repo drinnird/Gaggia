@@ -59,6 +59,28 @@ struct AdaptiveRunPlan {
         return a.learning==c.learning&&a.minSamples==c.minSamples&&a.spacingMs==c.spacingMs&&a.windowMs==c.windowMs&&a.minFlow==c.minFlow&&a.maxFlow==c.maxFlow&&a.maxSpread==c.maxSpread&&a.slewPerSecond==c.slewPerSecond&&durationMs==b.durationMs&&fallback==b.fallback&&restriction==b.restriction&&learningPressure==b.learningPressure&&pressureLimit==b.pressureLimit&&flowLimit==b.flowLimit;
     }
 };
+// Internal shadow-only execution input. The controller-side adapter must bind
+// this to its own committed shot and an independent local evidence publication.
+// No HTTP, UART, storage or physical output code may construct this input.
+struct ShadowAdaptiveInput {uint64_t shot=0,observedAt=0;uint32_t recipe=0,revision=0,calibration=0;float target=0;bool qualified=false;};
+class ShadowAdaptiveTarget {
+public:
+    void reset(){*this=ShadowAdaptiveTarget{};}
+    bool apply(const AdaptiveRunPlan& plan,size_t phase,uint32_t phaseMs,uint32_t previousMs,uint64_t now,const ShadowAdaptiveInput* evidence,bool held,BrewCommand& command){
+        if(!plan.valid()||phase!=size_t(plan.spec.learning)+1||command.phase.pressureMode||command.restriction!=plan.restriction)return false;
+        if(disarmed_)return false;
+        const bool valid=!held&&evidence&&evidence->qualified&&evidence->shot&&evidence->recipe&&evidence->revision&&evidence->calibration&&evidence->observedAt<=now&&now-evidence->observedAt<=250000&&std::isfinite(evidence->target)&&evidence->target>=plan.spec.minFlow&&evidence->target<=plan.spec.maxFlow&&previousMs>=plan.durationMs&&previousMs-plan.durationMs<=250;
+        if(!valid){if(active_||phaseMs>250)disarmed_=true;return false;}
+        if(!active_){if(phaseMs>250||!std::isfinite(command.target)||command.target<0||command.target>plan.flowLimit){disarmed_=true;return false;}
+            binding_=*evidence;initial_=command.target;started_=now;active_=true;}
+        else if(now<started_||evidence->shot!=binding_.shot||evidence->recipe!=binding_.recipe||evidence->revision!=binding_.revision||evidence->calibration!=binding_.calibration||evidence->target!=binding_.target){disarmed_=true;return false;}
+        const float span=plan.spec.slewPerSecond*(float(now-started_)/1000000.f);
+        const float delta=binding_.target-initial_;
+        command.target=initial_+std::fmax(-span,std::fmin(span,delta));return true;
+    }
+private:
+    ShadowAdaptiveInput binding_{};uint64_t started_=0;float initial_=0;bool active_=false,disarmed_=false;
+};
 struct ProgramSample {float pressure=0,flow=0,weight=0,water=0;};
 enum class ProgramState {Idle, Running, Finished, Fault};
 class LegacyProgram {
@@ -145,15 +167,15 @@ private:
 struct FlowPhaseSource {uint32_t elapsedMs=0;float pressure=0;uint8_t phase=255;bool wholePhase=false,held=false;};
 class ProfileBrew {
 public:
-    ProfileBrew(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval,PhaseLimits limits):brew_(std::in_place,p,c,period,maxInterval),program_(limits){}
+    ProfileBrew(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval,PhaseLimits limits):brew_(std::in_place,p,c,period,maxInterval),program_(limits),limits_(limits){}
     bool load(const Program& p){return (brew_->state()==SessionState::WaitRelease||brew_->state()==SessionState::Ready)&&program_.load(p);}
-    void recover(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval){brew_.emplace(p,c,period,maxInterval);program_.resetRuntime();command_={};flowPhase_={};intervalHeld_=false;}
+    void recover(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval){brew_.emplace(p,c,period,maxInterval);program_.resetRuntime();command_={};flowPhase_={};intervalHeld_=false;adaptiveTarget_.reset();}
     const Program& selectedProgram()const{return program_.selectedProgram();}
     uint32_t previousPhaseElapsedMs()const{return program_.previousPhaseElapsedMs();}
     FlowPhaseSource flowPhase()const{return flowPhase_;}
-    template<class Pump> void tick(uint64_t now,SessionInput in,Pump& backend,bool machinePressureHeld=false){
+    template<class Pump> void tick(uint64_t now,SessionInput in,Pump& backend,bool machinePressureHeld=false,const ShadowAdaptiveInput* adaptiveInput=nullptr){
         if(brew_->state()==SessionState::Ready&&in.selection==Selection::Brew&&!in.rawReleased&&!in.stop&&!in.completed){
-            flowPhase_={};intervalHeld_=false;
+            flowPhase_={};intervalHeld_=false;adaptiveTarget_.reset();
             if(!program_.begin(now))in.inputFault=true;
             else {const auto s=program_.step(now,{},command_);if(s==ProgramState::Fault)in.inputFault=true;else if(s==ProgramState::Finished)in.completed=true;}
         }
@@ -171,7 +193,14 @@ public:
                 }
             }
             const auto s=program_.step(now,{e.pressure,e.flow,e.weight,e.water},next);
-            completed=s==ProgramState::Finished;return s==ProgramState::Running||completed;
+            completed=s==ProgramState::Finished;
+            if(s==ProgramState::Running&&program_.selectedProgram().adaptive.enabled()){
+                // Only the learned flow phase changes; all normal pressure
+                // limiting, stop conditions, leases and session guards remain.
+                const auto plan=AdaptiveRunPlan::fromSelected(program_.selectedProgram(),limits_);
+                adaptiveTarget_.apply(plan,program_.index(),program_.elapsedMs(),program_.previousPhaseElapsedMs(),now,adaptiveInput,machinePressureHeld||brew_->pressureHeld(),next);
+            }
+            return s==ProgramState::Running||completed;
         });
         if(brew_->state()!=SessionState::Running)program_.end();
     }
@@ -182,7 +211,9 @@ public:
     uint64_t maxPlanningUs()const{return brew_->maxPlanningUs();}
     uint32_t phaseElapsedMs()const{return program_.elapsedMs();}
     uint64_t flowStamp()const{return brew_->flowStamp();}
+    float shadowTarget()const{return command_.target;} // controller-owner diagnostic only
+    float shadowRestriction()const{return command_.restriction;}
     SessionState state()const{return brew_->state();}size_t phase()const{return program_.index();}ShotEstimate estimate()const{return brew_->estimate();}control::Demand demand(uint64_t now)const{return brew_->demand(now);}
-private:std::optional<BrewControl> brew_;LegacyProgram program_;BrewCommand command_{};FlowPhaseSource flowPhase_{};bool intervalHeld_=false;
+private:std::optional<BrewControl> brew_;LegacyProgram program_;BrewCommand command_{};FlowPhaseSource flowPhase_{};bool intervalHeld_=false;PhaseLimits limits_;ShadowAdaptiveTarget adaptiveTarget_{};
 };
 }

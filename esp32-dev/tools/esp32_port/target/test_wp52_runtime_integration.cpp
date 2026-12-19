@@ -44,6 +44,18 @@ int main(){
         else if(variant==3)p.qualification.calibrationRevision=0;
         else p.qualification.qualified=false;
         consumeAdaptivePublication(observer,s.captured,&s,&p,250000);assert(observer.report().state==AdaptiveRuntimeState::Unqualified);}
+    // New shadow-only execution: same qualified report must bind to the
+    // last committed shot, slew toward the learned target, then fail closed.
+    {auto s=frame(1000000,1,1000);AdaptiveObservationPublication p{{1,2,3,4,true},{},s.captured,false};AdaptiveRuntimeReport report{1,2,3,4,AdaptiveRuntimeState::LearnedPreview,{3,9,true},s.captured};
+        auto q=shadowAdaptiveInput(s.captured,s,&p,&report);assert(q.qualified&&q.target==3);
+        ShadowAdaptiveTarget target;BrewCommand cmd{};cmd.target=2;cmd.restriction=9;
+        assert(target.apply(s.adaptiveFrame.plan,1,0,1000,s.captured,&q,false,cmd)&&cmd.target==2);
+        for(unsigned i=1;i<=10;++i){auto now=s.captured+uint64_t(i)*100000;q.observedAt=now;cmd.target=2;assert(target.apply(s.adaptiveFrame.plan,1,i*100,1000,now,&q,false,cmd));assert(std::fabs(cmd.target-(2.f+i*.1f))<.001f&&cmd.restriction==9);}
+        cmd.target=2;assert(!target.apply(s.adaptiveFrame.plan,1,1100,1000,q.observedAt+1,&q,true,cmd)&&cmd.target==2);assert(!target.apply(s.adaptiveFrame.plan,1,1101,1000,q.observedAt+2,&q,false,cmd));
+        target.reset();assert(!target.apply(s.adaptiveFrame.plan,1,251,1000,q.observedAt,&q,false,cmd));
+        for(unsigned i=0;i<6;++i){auto a=p;auto b=report;auto t=s;if(i==0)a.qualification.shot++;if(i==1)b.recipeRevision++;if(i==2)b.calibrationRevision++;if(i==3)b.snapshotUs++;if(i==4)t.view.pressureHeld=true;if(i==5)a.publishedAt-=250001;assert(!shadowAdaptiveInput(s.captured,t,&a,&b).qualified);}
+        std::cout<<"Qualified shadow adaptive execution: slew, unchanged pressure restriction, stale/mismatched reports and latched fallback passed.\n";
+    }
     TaskHealth health;TaskLaunch launch;assert(launch.begin());health.initialized(RuntimeRole::Pressure,true);health.initialized(RuntimeRole::Temperature,false);health.initialized(RuntimeRole::Controller,true);health.exited(RuntimeRole::Temperature);assert(launch.finish(true));auto h=health.snapshot();assert(h.initialized==5&&h.failed==2&&h.exited==2);
     auto s=frame(1000000,1,0);s.view.mode=MachineMode::HotWater;auto b=liveBatch(s.captured,s,0);std::string wire(reinterpret_cast<const char*>(b.bytes.data()),b.size);assert(wire.find("targetState=1")!=std::string::npos);
     s.view.mode=MachineMode::Idle;b=liveBatch(s.captured,s,0);wire.assign(reinterpret_cast<const char*>(b.bytes.data()),b.size);assert(wire.find("targetState=0")!=std::string::npos);

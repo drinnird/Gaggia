@@ -41,12 +41,14 @@ static void integrated(bool coordinated=false){
             assert(api.handle({ApiMethod::Get,"/api/v1/calibration",{},{}},owner,now,out,sizeof out).status==200);assert(std::strstr(out,"\"can_measure\":true"));if(frozen)assert(std::strstr(out,"\"actual_ml\":null"));
             ProfileApiRequest req{ApiMethod::Post,"/api/v1/calibration/measurement","application/json",{body,size_t(n)}};assert(api.handle(req,{true,true,false,false,false},now,out,sizeof out).status==403);assert(api.handle(req,owner,now,out,sizeof out).status==202);assert(api.handle(req,owner,now,out,sizeof out).status==409);consume();};
         for(size_t i=0;i<p.stages();++i){auto s=sequence.snapshot();assert(s.state==SequenceState::AwaitReady&&s.index==i);Plan planned{};if(s.kind==StageKind::Verification){assert(sequence.plannedVerification(s.session,s.ticket,planned));assert(!join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));assert(join.offer(sequence));assert(!join.offer(sequence));assert(!join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));if(coordinated)publish();else assert(join.prepare(service,now,permitted));assert(!join.prepare(service,now,permitted));}
-            assert(!join.authorize(sequence,s.session,s.ticket,false,now,count(),guards));assert(join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));const auto initial=count();std::array<FlowEvidenceWindow,12> windows{};size_t n=0;double actual=0;
+            assert(!join.authorize(sequence,s.session,s.ticket,false,now,count(),guards));assert(join.authorize(sequence,s.session,s.ticket,true,now,count(),guards));const auto initial=count();std::array<FlowEvidenceWindow,12> windows{},recorded{};WizardStageRecorder recorder;size_t n=0;double actual=0;
+            if(s.kind!=StageKind::Prime)assert(recorder.begin(sequence.snapshot(),initial,policy,guards,permitted,true,recorded.data(),recorded.size()));
             if(s.kind==StageKind::Prime)tick(1000000,10);
             else if(s.kind==StageKind::Training){unsigned rate=unsigned(s.knot+1)*10;while(sequence.snapshot().state==SequenceState::Running){tick(1000000,rate);windows[n++]={count(),{.2f,now-1000,true}};actual+=rate*perClick(.2f,f.baseline.mainsHz)*trueFactor(rate,.82);}}
             else{const size_t k=i-1-p.trainingCount();VerifyFixture fixture(reference.model,unsigned(k),.82);uint64_t last=fixture.run.initial.total;for(size_t j=0;j<planned.count;++j){const auto next=fixture.windows[j].count.total;const unsigned rate=unsigned(next-last);last=next;tick(planned.segments[j].durationUs,rate);windows[n++]={count(),{.2f,now-1000,true}};actual+=rate*perClick(.2f,f.baseline.mainsHz)*(factory?1:trueFactor(rate,.82));}}
+            if(s.kind!=StageKind::Prime){for(size_t j=0;j<n;++j)assert(recorder.append(windows[j].count,windows[j].pressure,guards,permitted,true));assert(recorder.seal(sequence.snapshot(),guards,permitted,true));}
             tick(p.settleUs,0);s=sequence.snapshot();assert(!s.shadowDemand);if(s.kind==StageKind::Prime||i==0)continue;
-            Run r{s.ticket,s.record.planId,initial,windows.data(),n,s.kind==StageKind::Training?Pattern::Regular:Pattern::Variable,true,true,true,true};
+            const auto* captured=recorder.run(s.session,s.ticket);assert(captured&&captured->count==n&&stageMatchesRun(s.record,*captured));assert(!recorder.run(s.session,s.ticket+1));Run r=*captured;
             if(coordinated){if(i<=p.trainingCount()){measureUi(&r,actual,false);if(i==p.trainingCount()){publish();consume();}}
                 else{publish(&r);consume();measureUi(nullptr,actual,true);}}
             else if(i<=p.trainingCount()){assert(service.training(s,r,entry(s,measured(actual,false)),provenance,permitted,receipt));acknowledge();if(i==p.trainingCount()){assert(service.fitCandidate(sequence.snapshot(),permitted,receipt));acknowledge();}}
@@ -55,6 +57,7 @@ static void integrated(bool coordinated=false){
         if(coordinated){publish();consume();publish();assert(service.state()==WizardCaptureState::Complete);}
         else{assert(service.review(sequence.snapshot(),receipt)&&receipt.accepted);acknowledge();}assert(sequence.snapshot().state==SequenceState::PreviewDone);
     }
+    std::cout<<"Capture recorder: exact stage boundary, session and ticket joins passed.\n";
     std::cout<<(coordinated?"12 complete shadow sessions via coordinated measurement API, frozen predictions and controller receipts across all four event paths.\n":"12 complete actual shadow-controller sessions with service receipt mailbox, local authorization and schedule joins across all four event paths.\n");
 }
 #ifndef WP48_CAPTURE_MAIN

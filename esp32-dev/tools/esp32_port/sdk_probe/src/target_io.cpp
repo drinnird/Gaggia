@@ -133,15 +133,24 @@ public:
         if(have&&trace){const auto report=observer_.report();trace->consume(now,view,&report);}
         if(!ready_)return 0;
         auto& selection=localHmiSelection();
-        HmiSelectionStatus receipt{};if(selection.take(receipt))lastSelection_=receipt;
+        HmiSelectionStatus receipt{};if(selection.take(receipt)){lastSelection_=receipt;noticeAt_=now;noticeReady_=true;}
+        HmiFavoriteLabels incoming{};if(selection.takeLabels(incoming)){labels_=incoming;haveLabels_=true;labelsSent_=false;query_.invalidate();}
         query_.tick(now);
         for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;const auto e=input_.byte(now,static_cast<uint8_t>(b));
-            if(e.kind==HmiKind::Page){page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
-            else if(e.kind==HmiKind::Reset){page_=-1;for(uint8_t v:{uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);if(e.value==0x88)query_.reset();else query_.invalidate();}
-            else if(e.kind==HmiKind::Trigger&&e.value==7&&!selection.pending()&&selection.generation()!=UINT32_MAX){query_.trigger(now,selection.generation(),page_,pageAt_);}
-            else if(e.kind==HmiKind::Number){FavoriteIntent intent{};if(query_.number(now,e.value,intent))selection.submit(intent);}
-            else if(e.kind==HmiKind::Error){query_.invalidate();if(e.value==0x00||e.value==0x24){page_=-1;for(uint8_t v:{uint8_t(0x00),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}}
-            // All other legacy triggers remain non-authorizing until mapped.
+            if(e.kind==HmiKind::Page){query_.pageChanged(int(e.value));if(page_!=int(e.value)){labelsSent_=false;auxInvalid_=true;}page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
+            else if(e.kind==HmiKind::Reset){labelsSent_=false;auxInvalid_=true;noticeReady_=false;unsupported_=false;page_=-1;for(uint8_t v:{uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);if(e.value==0x88)query_.reset();else query_.invalidate();}
+            else if(e.kind==HmiKind::Trigger){
+                const auto route=hmiTriggerRoute(e.value,page_);
+                const bool idle=have&&view.committed&&displayFresh(now,view)&&view.view.mode==MachineMode::Idle&&!popupFrame(view.view).size;
+                if(idle&&!selection.pending()&&selection.generation()!=UINT32_MAX){
+                    if(route==HmiTriggerRoute::Select&&labelsSent_&&labels_.generation==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_);
+                    else if(route==HmiTriggerRoute::Temperature&&haveLabels_&&labels_.generation==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ProfileTemperature);
+                    else if(route==HmiTriggerRoute::Unsupported){unsupported_=true;noticeAt_=now;}
+                }
+            }
+            else if(e.kind==HmiKind::Number){FavoriteIntent intent{};if(!have||!view.committed||!displayFresh(now,view)||view.view.mode!=MachineMode::Idle)query_.invalidate();else if(query_.number(now,e.value,intent))selection.submit(intent);}
+            else if(e.kind==HmiKind::Error){query_.invalidate();if(e.value==0x00||e.value==0x24){labelsSent_=false;auxInvalid_=true;page_=-1;for(uint8_t v:{uint8_t(0x00),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}}
+            // Unsupported legacy actions are reported, never simulated as successful.
         }
         unsigned total=0;
         auto write=[&](const uint8_t* p,size_t n){
@@ -150,12 +159,25 @@ public:
             return sent>0?static_cast<size_t>(sent):size_t(0);
         };
         // Never interleave a query with a partially transmitted display frame.
-        if(query_.sending()&&!displayPartial_)query_.send(now,write);
+        if((noticeReady_||unsupported_)&&(now<noticeAt_||now-noticeAt_>500000)){noticeReady_=false;unsupported_=false;}
+        const bool idle=have&&view.committed&&displayFresh(now,view)&&view.view.mode==MachineMode::Idle&&!popupFrame(view.view).size;
+        if(!aux_.size&&!displayPartial_&&!query_.outstanding()&&idle&&page_>=0&&page_<=15&&now>=pageAt_&&now-pageAt_<=HmiFavoriteQuery::MaxPageAge){
+            if(page_==0&&haveLabels_&&!labelsSent_&&labels_.generation==selection.generation()){aux_=hmiFavoriteBatch(labels_);auxLabels_=true;auxGeneration_=labels_.generation;auxInvalid_=false;}
+            else if(noticeReady_){aux_=hmiSelectionNotice(lastSelection_);auxLabels_=false;noticeReady_=false;}
+            else if(unsupported_){aux_.append("popupMSG.t0.txt=\"Not available yet\"");aux_.append("page popupMSG");auxLabels_=false;unsupported_=false;}
+        }
+        if(aux_.size){const auto count=aux_.size-auxOffset_;const auto sent=write(aux_.bytes.data()+auxOffset_,count);auxOffset_+=sent;
+            if(auxOffset_==aux_.size){if(auxLabels_&&!auxInvalid_&&page_==0&&auxGeneration_==labels_.generation&&auxGeneration_==selection.generation())labelsSent_=true;aux_={};auxOffset_=0;}
+            else if(!auxOffset_)aux_={};
+        }
+        else if(query_.sending()&&!displayPartial_)query_.send(now,write);
         else output_.step(now,have?&view:nullptr,[&](const uint8_t* p,size_t n){const size_t sent=write(p,n);displayPartial_=sent<n&&(sent>0||displayPartial_);return sent;});
         return total;
     }
 private: EspDisplayRx rx_;LiveDisplay output_;AdaptiveRuntimeObserver observer_{250000};
     LegacyHmiInput input_;HmiFavoriteQuery query_;HmiSelectionStatus lastSelection_{};
+    HmiFavoriteLabels labels_{};DisplayBatch aux_{};size_t auxOffset_=0;uint32_t auxGeneration_=0;uint64_t noticeAt_=0;
+    bool haveLabels_=false,labelsSent_=false,auxLabels_=false,auxInvalid_=false,noticeReady_=false,unsupported_=false;
     uint64_t pageAt_=0;int page_=-1;bool ready_=false,displayPartial_=false;
 };
 }

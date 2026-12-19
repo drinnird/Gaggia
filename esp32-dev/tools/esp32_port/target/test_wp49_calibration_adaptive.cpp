@@ -15,9 +15,9 @@ constexpr ReviewPermit review{true,true,true,true,true};
 constexpr BootStoragePermit bootPermit{true,true,true};
 static MaintenanceStoragePermit storePermit(){MaintenanceStoragePermit p{true,true,true,{}};p.view.mode=MachineMode::Storage;return p;}
 struct Slots {
-    std::vector<uint8_t> bytes[2];bool present[2]{};size_t cut=SIZE_MAX;unsigned writes=0;
+    std::vector<uint8_t> bytes[2];bool present[2]{};size_t cut=SIZE_MAX;unsigned writes=0;bool failReadback=false;
     SlotRead read(int n,uint8_t* out,size_t cap,size_t& size){size=0;if(!present[n])return SlotRead::Missing;if(bytes[n].size()>cap)return SlotRead::Invalid;size=bytes[n].size();if(size)std::memcpy(out,bytes[n].data(),size);return SlotRead::Ok;}
-    SlotMatch matches(int n,const uint8_t* b,size_t size){return present[n]&&bytes[n].size()==size&&!std::memcmp(b,bytes[n].data(),size)?SlotMatch::Equal:SlotMatch::Different;}
+    SlotMatch matches(int n,const uint8_t* b,size_t size){if(failReadback)return SlotMatch::IoError;return present[n]&&bytes[n].size()==size&&!std::memcmp(b,bytes[n].data(),size)?SlotMatch::Equal:SlotMatch::Different;}
     bool write(int n,const uint8_t* b,size_t size){++writes;present[n]=true;bytes[n].assign(b,b+std::min(size,cut));return cut>=size;}
 };
 static void complete(WizardCaptureService& service,Fixture& f,bool bad=false){
@@ -49,8 +49,33 @@ static void registry(const char* dir){
         auto standalone=makePlan(service.fitReport().model,Mode::VerifyExisting);standalone.existingRevision=1;WizardCaptureService factory;assert(factory.begin(1,standalone,policy,f.baseline,0,nullptr,nullptr,0,permitted));verification(factory,service.fitReport().model,standalone,true);assert(!reload.stage(3,factory,review));
         if(edge==100){std::string a=std::string(dir)+"/gpc-a",b=std::string(dir)+"/gpc-b";ProfileSlotIo fs(a.c_str(),b.c_str());PumpCalibrationRegistry fresh(f.baseline,1,edge,policy);PumpCalibrationJournal journal;assert(journal.boot(fs,fresh,bootPermit)==R::Empty);assert(journal.commit(fs,r,storePermit())==R::Ok);PumpCalibrationRegistry disk(f.baseline,1,edge,policy);PumpCalibrationJournal read;assert(read.boot(fs,disk,bootPermit)==R::Ok&&disk.observationRevision()==2&&disk.generation()==3);}
         assert(first.size()==PumpCalibrationRegistry::ImageSize);
+        PumpCalibrationRegistry tx(f.baseline,1,edge,policy);PumpCalibrationJournal tj;Slots ts;
+        assert(tj.boot(ts,tx,bootPermit)==R::Empty&&tx.stage(0,service,review));
+        auto denied=storePermit();denied.outputsOff=false;
+        assert(tx.changeDurably(tj,ts,CalibrationChange::Approve,0,2,review,denied)==R::Busy&&!ts.writes&&tx.observationRevision()==1);
+        assert(tx.changeDurably(tj,ts,CalibrationChange::Approve,0,2,review,storePermit())==R::Ok&&tx.observationRevision()==2&&tx.generation()==1);
+        for(size_t cut=0;cut<PumpCalibrationRegistry::ImageSize;++cut){
+            auto interrupted=ts;interrupted.cut=cut;PumpCalibrationRegistry current(f.baseline,1,edge,policy);PumpCalibrationJournal journal;
+            assert(journal.boot(interrupted,current,bootPermit)==R::Ok&&current.observationRevision()==2);
+            assert(current.changeDurably(journal,interrupted,CalibrationChange::Factory,1,0,review,storePermit())==R::IoError);
+            assert(current.recoveryRequired()&&current.generation()==1&&current.observationRevision()==1&&!current.observationModel());
+            assert(current.changeDurably(journal,interrupted,CalibrationChange::Factory,1,0,review,storePermit())==R::Conflict);
+            PumpCalibrationRegistry restored(f.baseline,1,edge,policy);PumpCalibrationJournal reader;
+            assert(reader.boot(interrupted,restored,bootPermit)==R::Ok&&restored.observationRevision()==2&&restored.generation()==1);
+        }
+        // Full write may have reached storage even if readback fails. In
+        // that case do not claim a rollback; require boot reconciliation.
+        auto ambiguous=ts;PumpCalibrationRegistry blocked(f.baseline,1,edge,policy);PumpCalibrationJournal bj;
+        assert(bj.boot(ambiguous,blocked,bootPermit)==R::Ok);ambiguous.failReadback=true;
+        assert(blocked.changeDurably(bj,ambiguous,CalibrationChange::Factory,1,0,review,storePermit())==R::IoError&&blocked.recoveryRequired()&&!blocked.observationModel());
+        ambiguous.failReadback=false;PumpCalibrationRegistry reconciled(f.baseline,1,edge,policy);PumpCalibrationJournal rj;
+        assert(rj.boot(ambiguous,reconciled,bootPermit)==R::Ok&&reconciled.generation()==2&&reconciled.observationRevision()==1);
+        assert(tx.changeDurably(tj,ts,CalibrationChange::Factory,1,0,review,storePermit())==R::Ok&&tx.observationRevision()==1);
+        assert(tx.changeDurably(tj,ts,CalibrationChange::Rollback,2,0,review,storePermit())==R::Ok&&tx.observationRevision()==2);
+        PumpCalibrationRegistry txReload(f.baseline,1,edge,policy);PumpCalibrationJournal txReader;
+        assert(txReader.boot(ts,txReload,bootPermit)==R::Ok&&txReload.generation()==3&&txReload.observationRevision()==2);
     }
-    std::cout<<"Four electrical paths: reviewed-candidate approval/discard, factory rollback, standalone/failed review rejection, 372 denied permits, "<<4*PumpCalibrationRegistry::ImageSize<<" torn writes, "<<4*PumpCalibrationRegistry::ImageSize*8<<" bit corruptions, incompatible baseline and POSIX readback passed. Registry="<<sizeof(PumpCalibrationRegistry)<<" B, journal="<<sizeof(PumpCalibrationJournal)<<" B.\n";
+    std::cout<<"Four electrical paths: durable approve/factory/rollback and 1200 additional torn-write recovery cases; reviewed-candidate approval/discard, factory rollback, standalone/failed review rejection, 372 denied permits, "<<4*PumpCalibrationRegistry::ImageSize<<" torn writes, "<<4*PumpCalibrationRegistry::ImageSize*8<<" bit corruptions, incompatible baseline and POSIX readback passed. Registry="<<sizeof(PumpCalibrationRegistry)<<" B, journal="<<sizeof(PumpCalibrationJournal)<<" B.\n";
 }
 static constexpr PhaseLimits limits{12,12,100,200,180000,85,98};
 static NativeRecipe recipe(){NativeRecipe r{};assert(r.name.assign("Adaptive",8));auto& p=r.program;p.count=3;p.stop.timeMs=30000;p.phases[0].meta.pressureMode=true;p.phases[0].end=2;p.phases[0].stop.timeMs=1000;p.phases[1].meta.pressureMode=true;p.phases[1].meta.preinfusionFinished=true;p.phases[1].end=9;p.phases[1].transitionMs=5000;p.phases[1].stop.timeMs=7000;p.phases[2].end=2;p.phases[2].restriction=9;p.phases[2].stop.timeMs=22000;p.adaptive={1,5,200,2000,.8f,3.5f,.5f,1.f};return r;}

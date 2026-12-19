@@ -5,6 +5,7 @@
 // commands the pump, changes calibration, persists data or manufactures
 // capture provenance. A trusted capture owner supplies immutable spans.
 #include "WizardRuntimeHandoff.h"
+#include "WizardStageRecorder.h"
 #include "WizardUiApi.h"
 namespace gaggia::target::wizard {
 class WizardServiceCoordinator {
@@ -39,6 +40,12 @@ public:
         }
         if(r.session&&!box_.submit(r))pending_=r;
         return true;
+    }
+    // Service-side use after an explicit immutable capture ownership handoff.
+    // Training retains this span until measurement acceptance; the producer
+    // must not release it merely because pollCaptured returned true.
+    bool pollCaptured(const SequenceSnapshot& s,const WizardStageRecorder& recorder,const MeasurementProvenance& provenance,const DeliveryPermit& permit,uint64_t now){
+        return poll(s,recorder.run(s.session,s.ticket),provenance,permit,now);
     }
     void close(){if(bound_){api_.bind(nullptr);capture_.cancel();bound_=false;pending_={};}}
 private:

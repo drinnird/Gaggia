@@ -133,13 +133,13 @@ bool profileTransaction(ProfileBrew& brew,SessionInput input){
 }
 // Machine owner, Core 1 only. The same lock protects the pump transaction.
 // Heater/valve remain expiring logical grants; no physical sink is installed.
-bool machineTransaction(MachineShadow& machine,MachineInput input,bool storageWindow){
+bool machineTransaction(MachineShadow& machine,MachineInput input,bool storageWindow,const ShadowAdaptiveInput* adaptiveInput=nullptr){
     if(!ready||xPortGetCoreID()!=1)return false;
     portENTER_CRITICAL(&mux);
     const auto captured=clockUs();shadow.poll(captured);const auto observed=shadow.stats();
     portEXIT_CRITICAL(&mux);
     ShadowTransaction plan(captured,observed);
-    machine.tick(captured,input,plan,storageWindow);
+    machine.tick(captured,input,plan,storageWindow,adaptiveInput);
     portENTER_CRITICAL(&mux);
     const auto at=clockUs();const bool ok=plan.commit(at,machine.maxPlanningUs(),shadow);
     portEXIT_CRITICAL(&mux);
@@ -207,6 +207,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_machine_link_check(){
 
 #include "../../target/RuntimeSchedule.h"
 #include "../../target/LiveTelemetry.h"
+#include "../../target/AdaptiveObservationInput.h"
 #include "../../target/ProfileSelection.h"
 namespace gaggia::target {
 bool peekPressure(SamplePublication&);
@@ -215,6 +216,8 @@ bool initRuntimeMailboxes();
 bool initRuntimeInputs();
 MachineInput readRuntimeInputs(uint64_t);
 bool publishTelemetry(const LiveTelemetry&);
+bool peekAdaptiveObservation(AdaptiveObservationPublication&);
+bool readAdaptiveRuntimeReport(AdaptiveRuntimeReport&);
 RecipeIdentity consumeProfileSelection(MachineShadow&,const MachineInput&);
 
 // Candidate single-owner task step: actual mailbox intake and shadow commit.
@@ -231,15 +234,21 @@ public:
             input.temperature=haveT?temperature_.consume(now,t):control::Sample{};
             input.inputFault|=pressure_.fault()||temperature_.fault();
             const auto identity=consumeProfileSelection(machine,input); // rejection never aborts a shot
-            const bool committed=machineTransaction(machine,input,false);
-            publishTelemetry(telemetry_.captureMachine(clockUs(),machine,input,committed,identity.id,identity.revision)); // telemetry only
+            // Bounded try-read only. The actual target has no qualified hydraulic
+            // producer yet; a missing publication always retains conventional flow.
+            AdaptiveObservationPublication evidence{};AdaptiveRuntimeReport report{};
+            ShadowAdaptiveInput adaptive{};
+            if(last_.shotRunning&&identity.id==last_.source.recipeId&&identity.revision==last_.source.recipeRevision&&peekAdaptiveObservation(evidence)&&readAdaptiveRuntimeReport(report))adaptive=shadowAdaptiveInput(now,last_,&evidence,&report);
+            const bool committed=machineTransaction(machine,input,false,adaptive.qualified?&adaptive:nullptr);
+            last_=telemetry_.captureMachine(clockUs(),machine,input,committed,identity.id,identity.revision);
+            publishTelemetry(last_);
             return committed;
         },[&](){shadowCommand(0,0);machine.rejectCommit();publishFault(machine);},[&](){supervision=watchdogAfterCommit(true,feed,[&](){shadowCommand(0,0);machine.rejectCommit();publishFault(machine);});});
         return ok&&supervision;
     }
-    void publishFault(MachineShadow& machine){publishTelemetry(telemetry_.capture(clockUs(),machine.view(),{}, {},machine.telemetryPolicy(),false));}
+    void publishFault(MachineShadow& machine){last_={};publishTelemetry(telemetry_.capture(clockUs(),machine.view(),{}, {},machine.telemetryPolicy(),false));}
 private:
-    RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;TelemetryCapture telemetry_;
+    RuntimeSchedule schedule_;SampleReceiver pressure_,temperature_;TelemetryCapture telemetry_;LiveTelemetry last_{};
 };
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_runtime_link_check(){

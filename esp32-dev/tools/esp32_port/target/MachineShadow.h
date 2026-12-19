@@ -62,7 +62,7 @@ public:
         if(!committed)savePending_=true;
         view_.mode=MachineMode::WaitRelease;view_.savePending=savePending_;return true;
     }
-    template<class Pump> void tick(uint64_t now,MachineInput in,Pump& pump,bool storageWindow=false){
+    template<class Pump> void tick(uint64_t now,MachineInput in,Pump& pump,bool storageWindow=false,const ShadowAdaptiveInput* adaptiveInput=nullptr){
         pump.poll(now);view_.grant={};view_.relief={};view_.pressureHeld=false;view_.savePending=savePending_;view_.notice=ReleaseNotice::None;view_.steamTimedOut=steamLocked_;
         released_=!in.brew&&!in.steam&&in.selection==Selection::None;
         if(!released_||view_.mode!=MachineMode::Idle)relief_.reset(now);
@@ -152,7 +152,7 @@ public:
         if(desired==MachineMode::Brew){
             if(!loaded_&&!manual_){critical(MachineFault::Configuration);off(now,pump);return;}
             if(bs!=SessionState::Ready&&bs!=SessionState::Running){view_.mode=MachineMode::WaitRelease;view_.notice=ReleaseNotice::Brew;off(now,pump);return;}
-            brewTick(now,brewInput(in,true),pump);
+            brewTick(now,brewInput(in,true),pump,adaptiveInput);
             if(brew_.state()==SessionState::Faulted){critical(MachineFault::Planner);off(now,pump);return;}
             if(brew_.state()!=SessionState::Running){brewBlocked_=true;completedShot_=true;view_.mode=MachineMode::ShotComplete;view_.notice=ReleaseNotice::ShotComplete;off(now,pump);return;}
             auto d=brew_.demand(now);auto h=thermal_.step(now,ThermalMode::Brew,in.temperature.value,in.pressure.value,brew_.estimate().flow,brewTemperature());
@@ -234,8 +234,8 @@ private:
         if(!c.valid()||!std::isfinite(s_.phaseLimits.flow)||s_.phaseLimits.flow<=0||target>s_.phaseLimits.flow||restriction>s_.calibration.maxPressure)return false;
         manualCommand_=c;return true;
     }
-    template<class Pump> void brewTick(uint64_t now,SessionInput in,Pump& pump){
-        if(manual_)brew_.tickManual(now,in,manualCommand_,pump);else brew_.tick(now,in,pump,view_.pressureHeld);
+    template<class Pump> void brewTick(uint64_t now,SessionInput in,Pump& pump,const ShadowAdaptiveInput* adaptiveInput=nullptr){
+        if(manual_)brew_.tickManual(now,in,manualCommand_,pump);else brew_.tick(now,in,pump,view_.pressureHeld,adaptiveInput);
     }
     static SessionInput brewInput(const MachineInput& in,bool active){return {in.temperature,in.pressure,active?Selection::Brew:Selection::None,!in.brew,false,false,false};}
     template<class Pump> static bool quiescent(const Pump& p){const auto s=p.stats();return !s.pending&&!s.logicalGate;}

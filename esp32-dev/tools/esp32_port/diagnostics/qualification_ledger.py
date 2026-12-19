@@ -3,7 +3,7 @@
 import argparse,copy,json,pathlib
 REQUIRED={"P01":[],"P02":["P01"],"P03":["P01","P02"],"P04":["P01","P02"],"P05":["P01","P02"],"P06":["P03","P04","P05"],"P07":["P06"],"P08":["P07"]}
 def check(x):
-    if x.get("schema")!=1 or x.get("candidate")!="WP60 RC2" or x.get("machine_firmware") is not False or x.get("physical_authority") is not False or x.get("physical_qualification")!="NOT PERFORMED":raise ValueError("Invalid isolation classification")
+    if x.get("schema")!=1 or x.get("candidate")!="WP60 RC4" or x.get("machine_firmware") is not False or x.get("physical_authority") is not False or x.get("physical_qualification")!="NOT PERFORMED":raise ValueError("Invalid isolation classification")
     stages=x.get("stages",[])
     if len(stages)!=len(REQUIRED) or [s.get("id") for s in stages]!=list(REQUIRED):raise ValueError("Missing or duplicate qualification stage")
     for s in stages:

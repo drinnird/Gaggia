@@ -5,6 +5,7 @@
 #include "WizardCaptureService.h"
 #include "PersistenceOwner.h"
 namespace gaggia::target::wizard {
+enum class CalibrationChange:uint8_t {Approve,Rollback,Factory};
 struct ReviewPermit {
     bool localApproval=false,controllerIdle=false,switchesReleased=false,outputsInhibited=false,exclusiveOwner=false;
     bool allowed()const{return localApproval&&controllerIdle&&switchesReleased&&outputsInhibited&&exclusiveOwner;}
@@ -19,39 +20,53 @@ public:
     PumpCalibrationRegistry(PumpCalibration factory,uint32_t factoryRevision,unsigned edgeRate,const Policy& policy):factory_(factory),policy_(policy),factoryRevision_(factoryRevision),edgeRate_(edgeRate),high_(factoryRevision){}
     bool configured()const{return factoryRevision_&&policy_.valid(factory_)&&(edgeRate_==factory_.mainsHz||edgeRate_==2*factory_.mainsHz);}
     uint32_t generation()const{return generation_;}
-    uint32_t observationRevision()const{return active_.revision?active_.revision:factoryRevision_;}
+    uint32_t observationRevision()const{return !uncertain_&&active_.revision?active_.revision:factoryRevision_;}
+    bool recoveryRequired()const{return uncertain_;}
     uint32_t highestRevision()const{return high_;}
     uint32_t pendingRevision()const{return pending_.revision;}
-    const Model* observationModel()const{return active_.revision?&active_:nullptr;}
+    const Model* observationModel()const{return !uncertain_&&active_.revision?&active_:nullptr;}
+    // Exclusive local maintenance owner: publish only after journal readback.
+    // Ambiguous I/O latches factory observation fallback until boot recovery.
+    template<class Journal,class Io> JournalResult changeDurably(Journal& journal,Io& io,CalibrationChange change,uint32_t expected,uint32_t revision,const ReviewPermit& review,const MaintenanceStoragePermit& storage){
+        if(!review.allowed()||!storage.allowed())return JournalResult::Busy;
+        if(uncertain_)return JournalResult::Conflict;
+        PumpCalibrationRegistry next(*this);bool ok=false;
+        switch(change){case CalibrationChange::Approve:ok=next.approve(expected,revision,review);break;case CalibrationChange::Rollback:ok=!revision&&next.rollback(expected,review);break;case CalibrationChange::Factory:ok=!revision&&next.factory(expected,review);break;}
+        if(!ok)return JournalResult::Conflict;
+        const auto result=journal.commit(io,next,storage);
+        if(result==JournalResult::Ok||result==JournalResult::Unchanged){active_=next.active_;previous_=next.previous_;pending_=next.pending_;high_=next.high_;generation_=next.generation_;}
+        else if(result==JournalResult::IoError||result==JournalResult::VerifyFailed||result==JournalResult::Conflict)uncertain_=true;
+        return result;
+    }
     bool stage(uint32_t expected,const WizardCaptureService& service,const ReviewPermit& permit){
-        if(!configured()||!permit.allowed()||expected!=generation_||pending_.revision)return false;
+        if(uncertain_||!configured()||!permit.allowed()||expected!=generation_||pending_.revision)return false;
         const auto* candidate=service.reviewedCandidate(policy_);
         if(!candidate||!compatible(*candidate)||candidate->revision<=high_)return false;
         pending_=*candidate;return true;
     }
     bool approve(uint32_t expected,uint32_t revision,const ReviewPermit& permit){
-        if(!permit.allowed()||expected!=generation_||generation_==UINT32_MAX||!revision||pending_.revision!=revision||revision<=high_||!compatible(pending_))return false;
+        if(uncertain_||!permit.allowed()||expected!=generation_||generation_==UINT32_MAX||!revision||pending_.revision!=revision||revision<=high_||!compatible(pending_))return false;
         previous_=active_;active_=pending_;pending_={};high_=revision;++generation_;return true;
     }
-    bool discard(uint32_t expected,uint32_t revision,const ReviewPermit& permit){if(!permit.allowed()||expected!=generation_||!revision||revision!=pending_.revision)return false;pending_={};return true;}
+    bool discard(uint32_t expected,uint32_t revision,const ReviewPermit& permit){if(uncertain_||!permit.allowed()||expected!=generation_||!revision||revision!=pending_.revision)return false;pending_={};return true;}
     bool rollback(uint32_t expected,const ReviewPermit& permit){
-        if(!permit.allowed()||expected!=generation_||!generation_||generation_==UINT32_MAX||pending_.revision||(!active_.revision&&!previous_.revision))return false;
+        if(uncertain_||!permit.allowed()||expected!=generation_||!generation_||generation_==UINT32_MAX||pending_.revision||(!active_.revision&&!previous_.revision))return false;
         std::swap(active_,previous_);++generation_;return true;
     }
     bool factory(uint32_t expected,const ReviewPermit& permit){
-        if(!permit.allowed()||expected!=generation_||generation_==UINT32_MAX||pending_.revision||!active_.revision)return false;
+        if(uncertain_||!permit.allowed()||expected!=generation_||generation_==UINT32_MAX||pending_.revision||!active_.revision)return false;
         previous_=active_;active_={};++generation_;return true;
     }
     // Immutable observation only, exact legacy fallback outside learned
     // unloaded domain. A numeric result is not permission to use it for control.
     bool observe(const Run& run,Summary& out)const{out={};return configured()&&run.initial.edgeRate==edgeRate_&&replay(run,factory_,policy_,out,observationModel());}
     bool encode(Image& out)const{
-        if(!configured())return false;
+        if(uncertain_||!configured())return false;
         out.fill(0);Writer w{out.data()};w.u32(0x31435047u);w.u32(generation_);w.u32(high_);w.u32(factoryRevision_);write(w,active_);write(w,previous_);w.u32(ProfileLibrary::checksum(out.data(),ImageSize-4));return w.pos==ImageSize;
     }
     bool inspect(const uint8_t* in,size_t n,uint32_t& generation)const{Model a{},b{};uint32_t high=0;return decode(in,n,generation,high,a,b);}
     bool restore(const uint8_t* in,size_t n){
-        if(generation_||pending_.revision)return false; // boot only
+        if(uncertain_||generation_||pending_.revision)return false; // boot only
         Model a{},b{};uint32_t gen=0,high=0;if(!decode(in,n,gen,high,a,b))return false;
         active_=a;previous_=b;generation_=gen;high_=high;return true;
     }
@@ -85,7 +100,7 @@ private:
         if(!read(r,a)||!read(r,b)||a.revision>h||b.revision>h||(a.revision&&a.revision==b.revision)||(!g&&(a.revision||b.revision)))return false;
         gen=g;high=h;return true;
     }
-    const PumpCalibration factory_;const Policy policy_;const uint32_t factoryRevision_;const unsigned edgeRate_;uint32_t generation_=0,high_=0;Model active_{},previous_{},pending_{};
+    const PumpCalibration factory_;const Policy policy_;const uint32_t factoryRevision_;const unsigned edgeRate_;uint32_t generation_=0,high_=0;Model active_{},previous_{},pending_{};bool uncertain_=false;
 };
 // A/B journal reuses the existing slot IO contract. The caller must provide
 // a separate pair of slots, exclusive service ownership and a qualified
