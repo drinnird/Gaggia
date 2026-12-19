@@ -1,4 +1,4 @@
-# 4 MiB isolated web candidate only; no storage mount or migration.
+# 4 MiB isolated web candidate only; unchanged layout. Test A/B records in unused spiffs region; no mount or migration.
 # Name, Type, SubType, Offset, Size, Flags
 nvs,data,nvs,0x9000,0x5000,
 otadata,data,ota,0xe000,0x2000,

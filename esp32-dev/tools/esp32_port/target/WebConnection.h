@@ -5,7 +5,12 @@
 // accepted by TLS. On WANT_WRITE retry the identical outstanding bytes. Caller
 // polls regularly, including when no socket is ready. No blocking I/O here.
 #include "HttpRequestFrame.h"
-#if defined(GAGGIA_ISOLATED_WEB_USB)
+#if defined(GAGGIA_USB_PASSWORDLESS)
+#if !defined(GAGGIA_ISOLATED_WEB_USB)
+#error Passwordless route is USB synthetic only
+#endif
+#include "PasswordlessDashboardAsset.h"
+#elif defined(GAGGIA_ISOLATED_WEB_USB)
 #include "IsolatedDashboardAsset.h"
 #else
 #include "DashboardAsset.h"
@@ -54,9 +59,16 @@ public:
             respond(200,sizeof(DashboardHtml)-1,now,true);return true;
         }
         if(req.path=="/api/v1/login"){
+#if defined(GAGGIA_USB_PASSWORDLESS)
+            std::string_view host{},origin{},type{};unsigned seen=0;for(size_t i=0;i<req.count;++i){const auto& h=req.headers[i];unsigned bit=0;if(HttpRequestFrame::equalName(h.name,"host")){host=h.value;bit=1;}else if(HttpRequestFrame::equalName(h.name,"origin")){origin=h.value;bit=2;}else if(HttpRequestFrame::equalName(h.name,"content-type")){type=h.value;bit=4;}if(bit&&(seen&bit)){respond(400,0,now);return true;}seen|=bit;}
+            if(req.method!=ApiMethod::Post||!req.body.empty()||type!="application/octet-stream"||origin.empty()||!sessions_.allowsDashboard(host,origin)){respond(403,0,now);return true;}
+            WebCredentials c{};if(!sessions_.issueAfterAuthentication(now,true,entropy_,ctx_,c)){respond(503,0,now);return true;}
+            issued_=c.session;uncommitted_=true;const int n=std::snprintf(body_.data(),body_.size(),"{\"session\":\"%.*s\",\"csrf\":\"%.*s\"}",64,c.session.text.data(),64,c.csrf.text.data());eraseWebMemory(c.session.text.data(),c.session.text.size());eraseWebMemory(c.csrf.text.data(),c.csrf.text.size());if(n<0||size_t(n)>=body_.size()){disconnect();return false;}respond(201,size_t(n),now);return true;
+#else
             auto result=startFramedLogin(login_,true,req,now);clearInput();
             if(result.status==202&&result.ticket){ticket_=result.ticket;state_=ConnectionState::Authenticating;since_=now;return true;}
             respond(result.status,0,now);return true;
+#endif
         }
         if(req.path=="/api/v1/logout"){
             WebRequestSecurity sec{};std::string_view type{};

@@ -1,6 +1,6 @@
 #pragma once
-// Synthetic USB web candidate ONLY. AP-bound IPv4 listener; no station fallback.
-// Local runtime owner generates a new certificate and password every boot.
+// Synthetic USB web candidate ONLY. IPv4 listener bound to exactly the active test interface.
+// Local runtime owner generates a new certificate for every interface start.
 #include <WiFi.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
@@ -75,7 +75,7 @@ public:
     void clear(){shutdown();clearConfig();}
 private:
     inline static const int suites_[]={MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,0};
-    static uint32_t apAddress(){if(WiFi.getMode()!=WIFI_AP)return 0;auto* netif=esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");esp_netif_ip_info_t info{};if(!netif||esp_netif_get_ip_info(netif,&info)!=ESP_OK||info.ip.addr!=inet_addr("192.168.4.1"))return 0;return info.ip.addr;}
+    static uint32_t apAddress(){const auto mode=WiFi.getMode();if(mode!=WIFI_AP&&mode!=WIFI_STA)return 0;if(mode==WIFI_STA&&WiFi.status()!=WL_CONNECTED)return 0;auto* netif=esp_netif_get_handle_from_ifkey(mode==WIFI_AP?"WIFI_AP_DEF":"WIFI_STA_DEF");esp_netif_ip_info_t info{};if(!netif||esp_netif_get_ip_info(netif,&info)!=ESP_OK||!info.ip.addr||(mode==WIFI_AP&&info.ip.addr!=inet_addr("192.168.4.1")))return 0;return info.ip.addr;}
     static bool nonblocking(int fd){return fcntl(fd,F_SETFL,O_NONBLOCK)==0;}
     static bool wouldWait(){return errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR;}
     static bool isWait(int r){return r==MBEDTLS_ERR_SSL_WANT_READ||r==MBEDTLS_ERR_SSL_WANT_WRITE;}

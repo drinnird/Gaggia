@@ -1,0 +1,27 @@
+WP60 RC8.4.3 - focused local host evidence (not target or physical qualification)
+
+=== web ===
+67 transport ticks with fragmented reads and write retries; one I/O per tick, identical retry buffer, read timeout and disconnect tested.
+53 request split/partial response cases; one-byte login intake, bounded KDF, cancellation, session revocation, profile creation, throttled/read-only logout, deadlines, pipelining rejection and TLS admission passed. Connection workspace 32560 bytes on host.
+USB-only passwordless TLS session admission, origin checks, token authorization and revocation passed. Production password path unchanged.
+
+=== journal ===
+296 interrupted journal writes retained the previous verified generation. Storage authorization, conflict, readback, corrupt/missing distinction, retry, and real POSIX file round trips passed. Journal workspace bytes=9160.
+
+=== persistence ===
+7 denied boot masks, 31 denied maintenance masks, nine non-idle machine modes, invalid settings, no-op wear avoidance, independent partial commit and boot-local revision verified.
+16 interrupted settings writes, 128 single-bit corruptions, corrupt/missing distinction, uncertain acknowledgement recovery, readback failure, identical duplicate and equal-sequence conflict, sequence exhaustion, changed safety envelope passed.
+Real POSIX two-journal fsync/readback and independently recovered settings slot passed.
+Host service integration: boot ordering, authenticated web create/favorite, Nextion temperature edit, stale web revision rejection, denied local/remote save, dirty status, old-record reboot, explicit save, new-record reboot and session revocation passed. No physical authority.
+
+=== package ===
+usage: test_package_runtime_bench.py [-h] --root ROOT --inspector INSPECTOR
+test_package_runtime_bench.py: error: the following arguments are required: --root, --inspector
+
+=== release ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+Embedded dashboard asset check: PASS. Separate isolated web source and synthetic package rejection fixture: PASS.
+Source integrity: 415 development files and audited legacy source verified, no extras.
+RC8.4.3 exact staged dependency closure: 64 files, SHA-256 193c082f207fe518bd09349cfcc61c5709093a697068bf78e9c7533dd4f45b79 (independent flasher source pin matches).
+ESP32 SDK, Windows C# compilation, full hosted gate, actual firmware ZIP, physical flash retention and Wi-Fi testing: NOT PERFORMED.

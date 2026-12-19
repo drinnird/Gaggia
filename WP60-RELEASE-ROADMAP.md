@@ -56,3 +56,7 @@ This incremental revision retains RC8.4's separate USB-only native HTTPS composi
 ## RC8.4.2 - consolidated extraction interface
 
 The combined six-series trace display, sample inspection, separate-view fallback and simplified settings menu are in the source. HPWR is hidden with scale factors and other technical settings. No physical controller mapping or new authority was added. RC8.4.2 is a cumulative source candidate, including the GCC 11 name fix; no new GitHub or device verification evidence yet. Build this revision instead of an older RC8.4.x source if no successful newer run is available. Keep RC9 focused on confirmed target findings, persistent settings/profiles, secure commissioning and remaining display/scale integration. Keep RC10 qualification gates unchanged.
+
+## RC8.4.3 checkpoint - USB startup and data persistence
+
+The first RC8.4.2 device boot reached the marker but failed generically before showing credentials. RC8.4.3 adds staged diagnostics, passwordless isolated test dashboard, open AP fallback and USB test-network provisioning, test profile/favorite and brew-temperature A/B persistence on the unchanged web partition layout. Flasher v1.5 adds preserve-data validation and a USB Wi-Fi dialog. The unencrypted opt-in test Wi-Fi record is not a production protected-store implementation. Both source candidates require CI compilation and isolated device acceptance; no claim of successful device boot or persistence. See WP60-RC8.4.3.md. Do not attach the machine.

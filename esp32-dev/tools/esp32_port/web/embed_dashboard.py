@@ -16,8 +16,11 @@ banner='<aside><h2>USB-ONLY SYNTHETIC WEB TEST</h2><p>Machine disconnected. All 
 assert html.count('<main>')==1
 isolated=header.replace('<main>','<main>'+banner,1)
 iso_path=here.parent/'target/IsolatedDashboardAsset.h'
+test_banner='<aside><h2>USB-ONLY SYNTHETIC WEB TEST</h2><p>Machine disconnected. No login password. Anyone on this test network can edit synthetic profiles. Test storage only. Configure Wi-Fi through the Windows flasher USB setup; use a separate test network.</p></aside>'
+passwordless=header.replace('<main>','<main>'+test_banner,1).replace('<label for="password">Owner password</label><input id="password" type="password" autocomplete="current-password" required><button>Sign in</button>','<input id="password" type="hidden" value=""><button>Open test dashboard</button>')
+passwordless_path=here.parent/'target/PasswordlessDashboardAsset.h'
 if '--check' in sys.argv:
-    assert path.read_text()==header and iso_path.read_text()==isolated
+    assert path.read_text()==header and iso_path.read_text()==isolated and passwordless_path.read_text()==passwordless
 else:
-    path.write_text(header);iso_path.write_text(isolated)
+    path.write_text(header);iso_path.write_text(isolated);passwordless_path.write_text(passwordless)
 print(f'Embedded dashboard {len(html.encode())} bytes; CSP hashes verified.')
