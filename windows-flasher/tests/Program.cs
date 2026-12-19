@@ -85,4 +85,22 @@ byte[] ModernZip(int tasks=3,string version="WP60 RC1",string stamp=builtUtc)=>R
 RuntimeProof ModernProof(byte[] z)=>TestProof(z,g=>{g["development_revision"]=60;g["release_protocol"]="wp54-runtime-v1";g["firmware_version"]="WP60 RC1";g["build_completed_utc"]=builtUtc;});
 var mz=ModernZip();Assert(FirmwarePackage.Load(mz,proof:ModernProof(mz)).Label.StartsWith("WP60 RC1 verified"),"modern three-task version verified");
 foreach(var bad in new[]{ModernZip(2),ModernZip(version:"WP60 RC2"),ModernZip(stamp:"2026-12-18T21:00:00+00:00")})Reject(()=>FirmwarePackage.Load(bad,proof:ModernProof(bad)),"modern gate rejects task or identity mismatch");
+// Reviewed RC8.4.2 diagnostics, not a flashable firmware fixture.
+Assert(ReleaseClient.VersionFromName("WP60 RC8.4.2 isolated web candidate")=="WP60 RC8.4.2","dotted RC version label");
+Assert(ReleaseClient.VersionFromName("WP60 RC8.4.2.3")!="WP60 RC8.4.2.3","reject unsupported extra RC component");
+var dotted=TestProof(rz,g=>{g["development_revision"]=60;g["release_protocol"]="wp54-runtime-v1";g["firmware_version"]="WP60 RC8.4.2";g["build_completed_utc"]=builtUtc;});
+Assert(dotted.Version=="WP60 RC8.4.2","dotted runtime gate version");
+byte[] webEvidence=File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(args[0])!,"RC842-web-inspection.json"));
+FirmwarePackage.ValidateWebEvidence(webEvidence);Assert(true,"reviewed web inspection evidence");
+var corruptEvidence=(byte[])webEvidence.Clone();corruptEvidence[0]^=1;
+Reject(()=>FirmwarePackage.ValidateWebEvidence(corruptEvidence),"modified web evidence");
+var webZip=Manifest(m=>{m["kind"]="isolated-web-usb-candidate";m["source_commit"]=FirmwarePackage.WebCommit;m["github_run_id"]="50440995107";m["github_run_attempt"]="1";});
+var webId=FirmwarePackage.Identify(webZip);Assert(webId.Web&&!webId.Runtime&&webId.Tag==FirmwarePackage.WebTag&&webId.Asset==FirmwarePackage.WebAssetName,"separate web package identity");
+Reject(()=>FirmwarePackage.Load(webZip),"web package cannot authorize itself offline");
+var wp=new WebProof(FirmwarePackage.WebTag,FirmwarePackage.WebCommit,FirmwarePackage.Sha(webZip),webZip.Length,diagHash,FirmwarePackage.WebEvidenceHash);
+FirmwarePackage.ValidateWebProof(wp,webId.Tag,webId.Commit,webZip.Length,FirmwarePackage.Sha(webZip));Assert(true,"web proof identity");
+Reject(()=>FirmwarePackage.ValidateWebProof(wp with { EvidenceHash=new string('0',64)},webId.Tag,webId.Commit,webZip.Length,FirmwarePackage.Sha(webZip)),"web proof wrong evidence");
+Reject(()=>FirmwarePackage.ValidateWebProof(wp,"gaggia-wp54-validated-99-1",webId.Commit,webZip.Length,FirmwarePackage.Sha(webZip)),"web proof unreviewed run");
+Reject(()=>FirmwarePackage.ValidateWebProof(wp,webId.Tag,webId.Commit,webZip.Length,new string('0',64)),"web proof wrong ZIP");
+Reject(()=>FirmwarePackage.Load(webZip,FirmwarePackage.Sha(webZip)+"  "+FirmwarePackage.WebAssetName+"\n",webId.Tag,webProof:wp),"legacy binary mislabeled web rejected");
 Console.WriteLine($"{checks} checks passed. No device access.");

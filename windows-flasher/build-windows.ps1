@@ -23,7 +23,7 @@ $stage = Join-Path ([System.IO.Path]::GetTempPath()) ('gaggia-esptool-' + [Guid]
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     $asset = 'esptool-v4.9.0-windows-amd64.zip'
-    $api = Invoke-RestMethod -Uri 'https://api.github.com/repos/espressif/esptool/releases/tags/v4.9.0' -Headers @{'User-Agent'='GaggiaFlasher-build/1.3'}
+    $api = Invoke-RestMethod -Uri 'https://api.github.com/repos/espressif/esptool/releases/tags/v4.9.0' -Headers @{'User-Agent'='GaggiaFlasher-build/1.4'}
     $matches = @($api.assets | Where-Object name -eq $asset)
     if ($matches.Count -ne 1) { throw 'Pinned Espressif asset not found' }
     $zip = Join-Path $stage $asset
@@ -45,7 +45,7 @@ try {
 Copy-Item (Join-Path $PSScriptRoot 'README.md') (Join-Path $app 'README.md')
 $toolBytes = [long](Get-ChildItem (Join-Path $app 'tools') -Recurse -File | Measure-Object Length -Sum).Sum
 $info = [ordered]@{
-    version = '1.3.0'
+    version = '1.4.0'
     mode = $mode
     required_desktop_runtime = $(if ($Portable) { 'bundled' } else { '.NET 10 Desktop Runtime x64' })
     app_publish_bytes = $appBytes

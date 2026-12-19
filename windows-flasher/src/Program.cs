@@ -46,7 +46,7 @@ internal sealed class MainForm : Form
     private SerialPort? serial;
     public MainForm()
     {
-        Text="Gaggia ESP32 Firmware Flasher v1.3 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
+        Text="Gaggia ESP32 Firmware Flasher v1.4 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(244,247,248); ForeColor=Color.FromArgb(27,43,49);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),ColumnCount=1,RowCount=11};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -66,7 +66,7 @@ internal sealed class MainForm : Form
         download.Click+=async(_,_)=>{if(releases.SelectedItem is ReleaseItem item)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));return await ReleaseClient.Download(item,c.Token);});};
         local.Click+=async(_,_)=>{using var dialog=new OpenFileDialog{Filter="Firmware ZIP (*.zip)|*.zip",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));var bytes=await Task.Run(()=>{using var f=File.OpenRead(dialog.FileName);return FirmwarePackage.BoundedRead(f,FirmwarePackage.MaxZip);});return await ReleaseClient.LoadLocal(bytes,c.Token);});};
         tool.Click+=(_,_)=>{using var dialog=new OpenFileDialog{Filter="Espressif executable (esptool.exe)|esptool.exe",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK){toolPath=dialog.FileName;toolLabel.Text=Path.GetFileName(toolPath)+" (user-selected; trusted source required)";UpdateUi();}};
-        flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://192.168.4.1/"){UseShellExecute=true});Append("Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
+        flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(package?.Web==true?"https://192.168.4.1/":"http://192.168.4.1/"){UseShellExecute=true});Append(package?.Web==true?"Connect to Gaggia-RC842-Web-USB. Read the temporary credentials and verify the HTTPS certificate fingerprint using the local USB console before login. Never share the credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
         serialTimer.Tick+=(_,_)=>ReadSerial(); portsTimer.Tick+=(_,_)=>{if(!busy&&serial==null)RefreshPorts(false);};portsTimer.Start(); FormClosing+=(_,e)=>{if(busy){e.Cancel=true;MessageBox.Show(this,"An operation is in progress. Do not disconnect the device.");}else {portsTimer.Stop();CloseMonitor();}};
         RefreshPorts();UpdateUi();Append("Select the isolated board's COM port. Flash ESP32 resets the board to identify it, then asks before writing. Close other serial monitors first.");
     }
