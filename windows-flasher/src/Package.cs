@@ -11,13 +11,13 @@ internal sealed record FlashPart(string Name, int Offset, byte[] Data, string Ha
 // Only ReleaseClient constructs a proof from GitHub HTTPS release metadata and
 // the separate full diagnostic gate record. A ZIP cannot authorize itself.
 internal sealed record RuntimeProof(string Tag, string Commit, string RunId, string Attempt, string ZipHash, int ZipBytes, int Revision=54, string? Version=null, DateTimeOffset? BuildTime=null);
-internal sealed record WebProof(string Tag,string Commit,string ZipHash,int ZipBytes,string DiagnosticsHash,string EvidenceHash);
+internal sealed record WebProof(string Tag,string Commit,string ZipHash,int ZipBytes,string DiagnosticsHash,string EvidenceHash,string? Version=null);
 internal sealed record PackageIdentity(string Kind,string Commit,string RunId,string Attempt)
 {
     internal bool Runtime => Kind=="runtime-usb-bench";
     internal bool Web => Kind=="isolated-web-usb-candidate";
     internal string Tag => Runtime||Web?$"gaggia-wp54-validated-{RunId}-{Attempt}":$"gaggia-wp53-passive-{RunId}-{Attempt}";
-    internal string Asset => Web?FirmwarePackage.WebAssetName:Runtime?FirmwarePackage.RuntimeAssetName:FirmwarePackage.AssetName;
+    internal string Asset => Web?FirmwarePackage.WebAssetForTag(Tag):Runtime?FirmwarePackage.RuntimeAssetName:FirmwarePackage.AssetName;
 }
 internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Parts, string Label, bool Web=false)
 {
@@ -25,6 +25,9 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
     internal const string RuntimeAssetName = "Gaggia-WP54-Runtime-USB-Bench.zip";
     // Explicit reviewed RC8.4.2 run only; never extend this from a ZIP's claims.
     internal const string WebAssetName = "Gaggia-WP60-RC8.4.2-Web-USB-Candidate.zip";
+    internal const string WebNextAssetName = "Gaggia-WP60-RC8.4.3-Web-USB-Candidate.zip";
+    internal const string WebNextSourcePin = "193c082f207fe518bd09349cfcc61c5709093a697068bf78e9c7533dd4f45b79";
+    internal static string WebAssetForTag(string tag)=>tag==WebTag?WebAssetName:WebNextAssetName;
     internal const string WebTag = "gaggia-wp54-validated-50440995107-1";
     internal const string WebCommit = "298eedc7768c35ab040c9426f53a712a0bc2944a";
     internal const string WebEvidenceHash = "3c7d2512caa2b09b941073570389787e69e8355ee8b2868a2566ee15bd295aca";
@@ -69,7 +72,7 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
         UniqueJson(r);string S(string k)=>r.GetProperty(k).GetString()??"";
         Require(r.GetProperty("schema_version").GetInt32()==1,"Unsupported manifest schema.");
         string kind=S("kind"),commit=S("source_commit"),run=S("github_run_id"),attempt=S("github_run_attempt");
-        Require(kind is "passive-usb-bench" or "runtime-usb-bench" or "isolated-web-usb-candidate","Unsupported firmware type. Only approved isolated USB benches and the reviewed RC8.4.2 web candidate are supported.");
+        Require(kind is "passive-usb-bench" or "runtime-usb-bench" or "isolated-web-usb-candidate","Unsupported firmware type. Only approved isolated USB benches and reviewed web candidates are supported.");
         Require(Regex.IsMatch(commit,@"\A[0-9a-f]{40}\z")&&Regex.IsMatch(run,@"\A[0-9]{1,20}\z")&&Regex.IsMatch(attempt,@"\A[0-9]{1,10}\z"),"Invalid build provenance.");
         return new(kind,commit,run,attempt);
     }
@@ -153,20 +156,41 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
         var units=e.GetProperty("project_translation_units");Require(units.GetArrayLength()==1&&units[0].GetString()=="isolated_web/src/main.cpp","Unexpected web translation units.");
         Require(e.GetProperty("partition_budget").GetProperty("binary_bytes").GetInt32()==WebFirmwareBytes,"Web memory evidence mismatch.");
     }
+    // RC8.4.3 is pinned to its reviewed complete build dependency closure,
+    // not to an as-yet unknown future run ID. Official GitHub release gate,
+    // archive digest and inspected binary evidence are additionally mandatory.
+    internal static (string Hash,int Bytes) ValidateNextWebEvidence(byte[] bytes,string tag,string commit)
+    {
+        Require(ReleaseClient.IsRuntimeTag(tag),"Invalid web release tag.");
+        using var doc=JsonDocument.Parse(bytes);var e=doc.RootElement;UniqueJson(e);
+        var suffix=tag["gaggia-wp54-validated-".Length..].Split('-');
+        Require(e.GetProperty("schema_version").GetInt32()==1&&e.GetProperty("source_commit").GetString()==commit&&e.GetProperty("run_id").GetString()==suffix[0]&&e.GetProperty("run_attempt").GetString()==suffix[1],"Web inspection provenance mismatch.");
+        Require(!e.GetProperty("physical_authority").GetBoolean()&&!e.GetProperty("hardware_qualified").GetBoolean(),"Not an isolated web candidate.");
+        var units=e.GetProperty("project_translation_units");Require(units.GetArrayLength()==1&&units[0].GetString()=="isolated_web/src/main.cpp","Unexpected web source composition.");
+        var source=e.GetProperty("source_sha256").EnumerateObject().OrderBy(x=>x.Name,StringComparer.Ordinal).ToArray();
+        Require(source.Length==64&&source.All(x=>IsHash(x.Value.GetString())),"Invalid reviewed source manifest.");
+        string canonical=string.Concat(source.Select(x=>x.Value.GetString()+"  "+x.Name+"\n"));Require(Sha(Encoding.UTF8.GetBytes(canonical))==WebNextSourcePin,"RC8.4.3 source dependency closure differs from reviewed source.");
+        string hash=e.GetProperty("firmware_sha256").GetString()??"";var budget=e.GetProperty("partition_budget");int size=budget.GetProperty("binary_bytes").GetInt32();
+        Require(IsHash(hash)&&size>24&&size<=0x1c0000&&budget.GetProperty("static_ram").GetProperty("remaining_bytes").GetInt32()>=32768&&IsHash(e.GetProperty("elf_sha256").GetString()),"Invalid inspected application or memory evidence.");return (hash,size);
+    }
     internal static void ValidateWebProof(WebProof? proof,string tag,string commit,int zipBytes,string zipHash)
     {
         Require(proof!=null,"Web candidate requires online validation against its reviewed GitHub release.");
-        Require(tag==WebTag&&commit==WebCommit&&proof!.Tag==tag&&proof.Commit==commit&&proof.ZipBytes==zipBytes&&proof.ZipHash==zipHash&&IsHash(proof.DiagnosticsHash)&&proof.EvidenceHash==WebEvidenceHash,"Web release proof mismatch or unreviewed run.");
+        Require(proof!.Tag==tag&&proof.Commit==commit&&proof.ZipBytes==zipBytes&&proof.ZipHash==zipHash&&IsHash(proof.DiagnosticsHash)&&IsHash(proof.EvidenceHash),"Web release proof mismatch.");
+        if(proof.Version=="WP60 RC8.4.3")Require(tag!=WebTag&&ReleaseClient.IsRuntimeTag(tag),"Invalid next candidate provenance.");
+        else Require(tag==WebTag&&commit==WebCommit&&proof.EvidenceHash==WebEvidenceHash,"Unreviewed legacy web run.");
     }
     private static FirmwarePackage LoadWeb(byte[] zip,Dictionary<string,ZipArchiveEntry> entries,JsonElement r,PackageIdentity id,string? sidecar,string? expectedTag,WebProof? proof)
     {
         string S(string k)=>r.GetProperty(k).GetString()??"";int N(string k)=>r.GetProperty(k).GetInt32();bool B(string k)=>r.GetProperty(k).GetBoolean();
         string hash=Sha(zip);ValidateWebProof(proof,id.Tag,id.Commit,zip.Length,hash);
-        Require(expectedTag==id.Tag&&sidecar!=null&&Regex.IsMatch(sidecar,@"\A"+hash+@"[ \t]+\*?"+Regex.Escape(WebAssetName)+@"\r?\n?\z"),"Web release tag or ZIP checksum mismatch.");
-        Require(S("firmware_version")=="WP60 RC8.4.2"&&S("release_protocol")=="wp60-web-usb-candidate-v1","Unsupported web version or protocol.");
+        bool next=proof!.Version=="WP60 RC8.4.3";string version=next?"WP60 RC8.4.3":"WP60 RC8.4.2";
+        Require(expectedTag==id.Tag&&sidecar!=null&&Regex.IsMatch(sidecar,@"\A"+hash+@"[ \t]+\*?"+Regex.Escape(WebAssetForTag(id.Tag))+@"\r?\n?\z"),"Web release tag or ZIP checksum mismatch.");
+        Require(S("firmware_version")==version&&S("release_protocol")=="wp60-web-usb-candidate-v1","Unsupported web version or protocol.");
         Require(S("chip")=="esp32"&&N("flash_size_bytes")==4194304&&S("flash_mode")=="dio"&&N("flash_frequency_hz")==40000000&&N("monitor_baud")==115200,"Unsupported web target.");
         Require(!B("machine_firmware")&&!B("hardware_qualified")&&B("requires_isolated_usb_module")&&!B("automatic_erase")&&B("synthetic_only"),"Unsupported web safety classification.");
-        ValidateWebEvidence(ReadEntry(entries["composition-evidence.json"],32768));
+        var evidence=ReadEntry(entries["composition-evidence.json"],32768);Require(Sha(evidence)==proof.EvidenceHash,"ZIP inspection differs from official diagnostics.");
+        string approvedHash=WebFirmwareHash;int approvedBytes=WebFirmwareBytes;if(next)(approvedHash,approvedBytes)=ValidateNextWebEvidence(evidence,id.Tag,id.Commit);else ValidateWebEvidence(evidence);
         var parts=r.GetProperty("parts");Require(parts.GetArrayLength()==4,"Wrong web image count.");var result=new List<FlashPart>();
         foreach(var a in Approved)
         {
@@ -177,11 +201,11 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
             var bytes=ReadEntry(entries[a.Name],max);Require(bytes.Length==size&&Sha(bytes)==h,"Web image checksum mismatch: "+a.Name);
             if(a.Name=="partitions.bin")Require(size==3072&&h==WebPartitionHash,"Unapproved web partition table.");
             if(a.Name=="boot_app0.bin")Require(size==a.Size&&h==a.Hash,"Unapproved OTA selection image.");
-            if(a.Name=="firmware.bin")Require(size==WebFirmwareBytes&&h==WebFirmwareHash,"Web application differs from reviewed diagnostics.");
+            if(a.Name=="firmware.bin")Require(size==approvedBytes&&h==approvedHash,"Web application differs from reviewed diagnostics.");
             result.Add(new(a.Name,a.Offset,bytes,h));
         }
         Image(result[0].Data,"Web bootloader");Image(result[3].Data,"Web application");
-        Require(result[3].Data.AsSpan().IndexOf("GAGGIA WP60 RC8.4.2 WEB USB CANDIDATE - MACHINE DISCONNECTED"u8)>=0&&result[3].Data.AsSpan().IndexOf("USB-ONLY SYNTHETIC WEB TEST"u8)>=0,"Web identity markers missing.");
+        Require(result[3].Data.AsSpan().IndexOf(Encoding.ASCII.GetBytes("GAGGIA "+version+" WEB USB CANDIDATE - MACHINE DISCONNECTED"))>=0&&result[3].Data.AsSpan().IndexOf("USB-ONLY SYNTHETIC WEB TEST"u8)>=0,"Web identity markers missing.");
         var table=result[1].Data;var partitions=r.GetProperty("partitions");Require(partitions.GetArrayLength()==6,"Wrong web partition count.");int index=0;
         foreach(var p in partitions.EnumerateArray())
         {
@@ -190,7 +214,7 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
             Require(p.GetProperty("name").GetString()==name&&p.GetProperty("type").GetInt32()==row[2]&&p.GetProperty("subtype").GetInt32()==row[3]&&p.GetProperty("offset").GetUInt32()==U(4)&&p.GetProperty("size").GetUInt32()==U(8)&&p.GetProperty("flags").GetUInt32()==U(28),"Web partition manifest mismatch.");index+=32;
         }
         _=ReadEntry(entries["README.txt"],8192);
-        return new(id.Commit,id.RunId+"-"+id.Attempt,result.ToArray(),"WP60 RC8.4.2 verified synthetic web USB candidate (RAM-only)",true);
+        return new(id.Commit,id.RunId+"-"+id.Attempt,result.ToArray(),version+" verified synthetic web USB candidate "+(next?"(test storage)":"(RAM-only)"),true);
     }
     internal void Stage(string dir)
     {

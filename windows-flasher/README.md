@@ -1,6 +1,6 @@
-# Gaggia ESP32 Firmware Flasher 1.4
+# Gaggia ESP32 Firmware Flasher 1.5
 
-**Current source candidate:** see [WP60-V1.4.md](WP60-V1.4.md) for the RC8.4.2 web candidate, its distinct partition layout and exact reviewed run. Prior version sections below are historical.
+**Current source candidate:** see [WP60-V1.5.md](WP60-V1.5.md) for preserve-user-data and USB Wi-Fi setup. See [WP60-V1.4.md](WP60-V1.4.md) for the RC8.4.2 web candidate, its distinct partition layout and exact reviewed run. Prior version sections below are historical.
 
 Native C# Windows Forms application, .NET 10 LTS, Windows x64. Uses the official Espressif esptool v4.9.0 executable and the existing drinnird/Gaggia firmware release convention. No machine control firmware is included in the executable distribution. The source fixture is the independently verified WP53 passive package, solely for offline validator tests.
 

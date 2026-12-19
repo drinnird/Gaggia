@@ -104,3 +104,14 @@ Reject(()=>FirmwarePackage.ValidateWebProof(wp,"gaggia-wp54-validated-99-1",webI
 Reject(()=>FirmwarePackage.ValidateWebProof(wp,webId.Tag,webId.Commit,webZip.Length,new string('0',64)),"web proof wrong ZIP");
 Reject(()=>FirmwarePackage.Load(webZip,FirmwarePackage.Sha(webZip)+"  "+FirmwarePackage.WebAssetName+"\n",webId.Tag,webProof:wp),"legacy binary mislabeled web rejected");
 Console.WriteLine($"{checks} checks passed. No device access.");
+
+var preserveCommand=FlashTool.WriteArgs("COM12",115200,pkg,"images",true);
+Assert(!preserveCommand.Contains("0x1000")&&!preserveCommand.Contains("0x8000")&&preserveCommand.Contains("0xe000")&&preserveCommand.Contains("0x10000"),"preserve exact writes");
+foreach(var part in pkg.Parts.Where(x=>x.Name is "bootloader.bin" or "partitions.bin")){FlashTool.CheckPreserveRegion(part,part.Data);var bad=(byte[])part.Data.Clone();bad[0]^=1;Reject(()=>FlashTool.CheckPreserveRegion(part,bad),"preserve mismatch");}
+FlashTool.CheckWrite(dev+string.Concat(Enumerable.Repeat("Hash of data verified.\r\n",2)),"aa:bb:cc:dd:ee:ff",2);
+var nextEvidence=File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(args[0])!,"RC843-source-review-test-only.json"));
+var nextResult=FirmwarePackage.ValidateNextWebEvidence(nextEvidence,"gaggia-wp54-validated-123-1",new string('1',40));
+Assert(nextResult.Hash==new string('2',64)&&nextResult.Bytes==1000000,"RC8.4.3 reviewed source pin and inspected binary identity");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(nextEvidence,"gaggia-wp54-validated-124-1",new string('1',40)),"next web wrong run");
+var changedNext=JsonNode.Parse(nextEvidence)!.AsObject();changedNext["source_sha256"]!.AsObject()["isolated_web/src/main.cpp"]=new string('0',64);
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(Encoding.UTF8.GetBytes(changedNext.ToJsonString()),"gaggia-wp54-validated-123-1",new string('1',40)),"next web changed dependency closure");

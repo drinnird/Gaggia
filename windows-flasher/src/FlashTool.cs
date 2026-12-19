@@ -9,10 +9,10 @@ internal static class FlashTool
         FirmwarePackage.Require(baud is 115200 or 460800, "Unsupported baud rate.");
         return ["--chip","esp32","--port",port,"--baud",baud.ToString(System.Globalization.CultureInfo.InvariantCulture),"--before","default_reset","--after",after];
     }
-    internal static string[] WriteArgs(string port,int baud,FirmwarePackage package,string directory)
+    internal static string[] WriteArgs(string port,int baud,FirmwarePackage package,string directory,bool preserve=false)
     {
         return Prefix(port,baud,"hard_reset").Concat(["write_flash","--flash_mode","dio","--flash_freq","40m","--flash_size","4MB"])
-            .Concat(package.Parts.SelectMany(p => new[]{ $"0x{p.Offset:x}",Path.Combine(directory,p.Name)})).ToArray();
+            .Concat(package.Parts.Where(p=>!preserve||p.Name is "boot_app0.bin" or "firmware.bin").SelectMany(p => new[]{ $"0x{p.Offset:x}",Path.Combine(directory,p.Name)})).ToArray();
     }
     internal static string CheckDevice(string output)
     {
@@ -20,10 +20,18 @@ internal static class FlashTool
         FirmwarePackage.Require(Regex.IsMatch(output,@"(?im)^Detected flash size:\s*4\s*MB\s*$"), "Expected a detected 4 MB flash chip.");
         var mac=Regex.Match(output,@"(?im)^MAC:\s*([0-9a-f]{2}(?::[0-9a-f]{2}){5})\s*$"); FirmwarePackage.Require(mac.Success,"Could not identify device MAC."); return mac.Groups[1].Value;
     }
-    internal static void CheckWrite(string output,string mac)
+    internal static void CheckIdentity(string output,string mac)
+    {
+        FirmwarePackage.Require(Regex.IsMatch(output,@"(?im)^MAC:\s*"+Regex.Escape(mac)+@"\s*$"),"Device identity changed or was not reported.");
+    }
+    internal static void CheckPreserveRegion(FlashPart part,byte[] actual)
+    {
+        FirmwarePackage.Require((part.Name is "partitions.bin" or "bootloader.bin") && actual.AsSpan().SequenceEqual(part.Data),"Preserve mode refused: existing "+part.Name+" differs from candidate. No write performed.");
+    }
+    internal static void CheckWrite(string output,string mac,int count=4)
     {
         FirmwarePackage.Require(Regex.IsMatch(output,@"(?im)^MAC:\s*"+Regex.Escape(mac)+@"\s*$"),"Device identity changed or was not reported. Flash outcome uncertain.");
-        FirmwarePackage.Require(Regex.Matches(output,@"(?im)^Hash of data verified\.\s*$").Count==4,"Four flash-region verification messages were not received. Flash outcome uncertain.");
+        FirmwarePackage.Require(Regex.Matches(output,@"(?im)^Hash of data verified\.\s*$").Count==count,"Expected flash-region verification messages were not received. Flash outcome uncertain.");
     }
     internal static async Task<string> Run(string exe,IEnumerable<string> args,TimeSpan timeout,Action<string> log)
     {

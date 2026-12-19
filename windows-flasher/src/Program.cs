@@ -27,6 +27,8 @@ internal sealed class MainForm : Form
     private readonly Button download = new(){Text="Download & validate",AutoSize=true};
     private readonly Button local = new(){Text="Open firmware ZIP...",AutoSize=true};
     private readonly Button tool = new(){Text="Locate esptool.exe...",AutoSize=true};
+    private readonly CheckBox preserve = new(){Text="Preserve user data (compatible layout only)",AutoSize=true,Checked=true};
+    private readonly Button wifi = new(){Text="Configure Wi-Fi via USB...",AutoSize=true};
     private readonly Button flash = new(){Text="Flash ESP32",AutoSize=true,BackColor=Color.FromArgb(19,103,94),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Padding=new Padding(12,5,12,5)};
     private readonly Button monitor = new(){Text="Open serial monitor",AutoSize=true};
     private readonly Button save = new(){Text="Save log...",AutoSize=true};
@@ -46,7 +48,7 @@ internal sealed class MainForm : Form
     private SerialPort? serial;
     public MainForm()
     {
-        Text="Gaggia ESP32 Firmware Flasher v1.4 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
+        Text="Gaggia ESP32 Firmware Flasher v1.5 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(244,247,248); ForeColor=Color.FromArgb(27,43,49);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),ColumnCount=1,RowCount=11};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -57,7 +59,7 @@ internal sealed class MainForm : Form
         layout.Controls.Add(Row(new Label{Text="COM port",AutoSize=true,Padding=new Padding(0,7,0,0)},ports,refresh,new Label{Text="Flash baud",AutoSize=true,Padding=new Padding(12,7,0,0)},baud),0,2);
         layout.Controls.Add(Row(list,local),0,3);
         var releaseRow=new TableLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2};releaseRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));releaseRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));releaseRow.Controls.Add(releases,0,0);releaseRow.Controls.Add(download,1,0);layout.Controls.Add(releaseRow,0,4);
-        layout.Controls.Add(firmware,0,5);layout.Controls.Add(Row(tool,toolLabel),0,6);layout.Controls.Add(Row(flash,monitor,save,clear,browser),0,7);layout.Controls.Add(progress,0,8);layout.Controls.Add(log,0,9);layout.Controls.Add(status,0,10);Controls.Add(layout);
+        layout.Controls.Add(firmware,0,5);layout.Controls.Add(Row(tool,toolLabel,preserve),0,6);layout.Controls.Add(Row(flash,monitor,save,clear,browser,wifi),0,7);layout.Controls.Add(progress,0,8);layout.Controls.Add(log,0,9);layout.Controls.Add(status,0,10);Controls.Add(layout);
         baud.Items.AddRange([115200,460800]);baud.SelectedIndex=0;
         var bundled=Path.Combine(AppContext.BaseDirectory,"tools","esptool.exe"); if(File.Exists(bundled))toolPath=bundled;
         toolLabel.Text=toolPath==null?"esptool v4.9.0 not selected": "Bundled esptool selected";
@@ -66,7 +68,7 @@ internal sealed class MainForm : Form
         download.Click+=async(_,_)=>{if(releases.SelectedItem is ReleaseItem item)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));return await ReleaseClient.Download(item,c.Token);});};
         local.Click+=async(_,_)=>{using var dialog=new OpenFileDialog{Filter="Firmware ZIP (*.zip)|*.zip",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));var bytes=await Task.Run(()=>{using var f=File.OpenRead(dialog.FileName);return FirmwarePackage.BoundedRead(f,FirmwarePackage.MaxZip);});return await ReleaseClient.LoadLocal(bytes,c.Token);});};
         tool.Click+=(_,_)=>{using var dialog=new OpenFileDialog{Filter="Espressif executable (esptool.exe)|esptool.exe",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK){toolPath=dialog.FileName;toolLabel.Text=Path.GetFileName(toolPath)+" (user-selected; trusted source required)";UpdateUi();}};
-        flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(package?.Web==true?"https://192.168.4.1/":"http://192.168.4.1/"){UseShellExecute=true});Append(package?.Web==true?"Connect to Gaggia-RC842-Web-USB. Read the temporary credentials and verify the HTTPS certificate fingerprint using the local USB console before login. Never share the credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
+        wifi.Click+=(_,_)=>ConfigureWifi(); flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DashboardUrl()){UseShellExecute=true});Append(package?.Web==true?"For RC8.4.3, use the URL and certificate fingerprint shown on USB serial (station IP or open setup AP). For RC8.4.2, use its temporary credentials. Never share credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
         serialTimer.Tick+=(_,_)=>ReadSerial(); portsTimer.Tick+=(_,_)=>{if(!busy&&serial==null)RefreshPorts(false);};portsTimer.Start(); FormClosing+=(_,e)=>{if(busy){e.Cancel=true;MessageBox.Show(this,"An operation is in progress. Do not disconnect the device.");}else {portsTimer.Stop();CloseMonitor();}};
         RefreshPorts();UpdateUi();Append("Select the isolated board's COM port. Flash ESP32 resets the board to identify it, then asks before writing. Close other serial monitors first.");
     }
@@ -91,7 +93,7 @@ internal sealed class MainForm : Form
     private void UpdateUi()
     {
         bool idle=!busy&&serial==null; ports.Enabled=baud.Enabled=refresh.Enabled=list.Enabled=local.Enabled=tool.Enabled=releases.Enabled=idle;
-        download.Enabled=idle&&releases.SelectedItem!=null;flash.Enabled=idle&&package!=null&&ports.SelectedItem!=null&&toolPath!=null&&File.Exists(toolPath);
+        preserve.Enabled=idle;wifi.Enabled=!busy&&(serial!=null||ports.SelectedItem!=null);download.Enabled=idle&&releases.SelectedItem!=null;flash.Enabled=idle&&package!=null&&ports.SelectedItem!=null&&toolPath!=null&&File.Exists(toolPath);
         monitor.Enabled=!busy&&(serial!=null||ports.SelectedItem!=null);save.Enabled=clear.Enabled=!busy;progress.Style=busy?ProgressBarStyle.Marquee:ProgressBarStyle.Blocks;
     }
     private async Task Work(Func<Task> operation)
@@ -106,7 +108,7 @@ internal sealed class MainForm : Form
     private async Task Flash()
     {
         if(package==null||toolPath==null||ports.SelectedItem is not string port)return;
-        var p=package;var exe=Path.GetFullPath(toolPath);int speed=(int)baud.SelectedItem!;
+        var p=package;var exe=Path.GetFullPath(toolPath);int speed=(int)baud.SelectedItem!;bool keep=preserve.Checked;
         await Work(async()=>{
             FirmwarePackage.Require(SerialPort.GetPortNames().Contains(port,StringComparer.OrdinalIgnoreCase),"Selected COM port is no longer present.");
             string version=await FlashTool.Run(exe,["version"],TimeSpan.FromSeconds(45),Append);
@@ -114,16 +116,49 @@ internal sealed class MainForm : Form
             Append($"Identifying {port}: resetting the USB-only module into its serial bootloader.");
             string device=await FlashTool.Run(exe,FlashTool.Prefix(port,115200,"no_reset").Concat(["flash_id"]),TimeSpan.FromSeconds(90),Append);
             string mac=FlashTool.CheckDevice(device);Append($"Original ESP32 / 4 MB flash identified. MAC {mac}.");
-            if(MessageBox.Show(this,$"Flash the {p.Label} to {port} ({mac})?\n\nThis replaces the bootloader, partition table, OTA selection and app. Existing firmware/data layout may be lost. No full-chip erase. Do not unplug, swap devices, or close this application.\n\nOnly continue if the ESP32 is physically disconnected from all machine and adapter wiring.","Confirm firmware write",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){Append("Write cancelled; board may still be in bootloader mode.");return;}
             string directory=Path.Combine(Path.GetTempPath(),"GaggiaFlasher-"+Guid.NewGuid().ToString("N"));
-            try{p.Stage(directory);Append("Writing 4 approved flash regions. Do not disconnect.");string result=await FlashTool.Run(exe,FlashTool.WriteArgs(port,speed,p,directory),TimeSpan.FromMinutes(8),Append);FlashTool.CheckWrite(result,mac);Append("SUCCESS: esptool exit 0 and four region hashes verified. Reset requested; boot has not yet been confirmed.");Append("Open the serial monitor to confirm the bench firmware boots.");}
+            try{
+                p.Stage(directory);
+                if(keep){
+                    foreach(var part in p.Parts.Where(x=>x.Name is "bootloader.bin" or "partitions.bin")){
+                        string readback=Path.Combine(directory,"current-"+part.Name);
+                        string check=await FlashTool.Run(exe,FlashTool.Prefix(port,115200,"no_reset").Concat(["read_flash",$"0x{part.Offset:x}",part.Data.Length.ToString(CultureInfo.InvariantCulture),readback]),TimeSpan.FromMinutes(2),Append);
+                        FlashTool.CheckIdentity(check,mac);FlashTool.CheckPreserveRegion(part,File.ReadAllBytes(readback));
+                    }
+                    Append("Preserve preflight passed: bootloader and partition table match exactly.");
+                }
+                string effect=keep?"Only application and OTA selection will be written. Data partitions will not be erased. Firmware must support the existing data schema.":"All four firmware regions will be written. Existing user data may become inaccessible if the layout changes. This is NOT a factory reset; no full-chip erase.";
+                if(MessageBox.Show(this,$"Flash the {p.Label} to {port} ({mac})?\n\n{effect}\n\nOnly continue if physically disconnected from all machine and adapter wiring. Do not unplug or swap boards.","Confirm firmware write",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){Append("Write cancelled; board may still be in bootloader mode.");return;}
+                int count=keep?2:4;Append($"Writing {count} approved flash regions. Do not disconnect.");
+                string result=await FlashTool.Run(exe,FlashTool.WriteArgs(port,speed,p,directory,keep),TimeSpan.FromMinutes(8),Append);FlashTool.CheckWrite(result,mac,count);Append($"SUCCESS: {count} region hashes verified. Boot not yet confirmed.");
+            }
             finally{try{if(Directory.Exists(directory))Directory.Delete(directory,true);}catch(IOException e){Append("Temporary file cleanup: "+e.Message);}catch(UnauthorizedAccessException e){Append("Temporary file cleanup: "+e.Message);}}
         });UpdateUi();
+    }
+    private string DashboardUrl()
+    {
+        var matches=Regex.Matches(log.Text,@"(?m)^URL=https://([0-9]{1,3}(?:\.[0-9]{1,3}){3})\r?$");
+        if(matches.Count>0&&System.Net.IPAddress.TryParse(matches[matches.Count-1].Groups[1].Value,out var ip)&&ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork)return "https://"+ip.ToString()+"/";
+        return package?.Web==true?"https://192.168.4.1/":"http://192.168.4.1/";
+    }
+    private void ConfigureWifi()
+    {
+        if(busy||ports.SelectedItem is not string)return;
+        using var dialog=new Form{Text="Wi-Fi setup (USB test firmware)",ClientSize=new Size(470,300),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
+        var ssid=new TextBox{Width=390,MaxLength=32};var pass=new TextBox{Width=390,MaxLength=63,UseSystemPasswordChar=true};
+        var remember=new CheckBox{Text="Remember on this test ESP32 (unencrypted flash)",AutoSize=true};
+        var send=new Button{Text="Connect",AutoSize=true};var forget=new Button{Text="Forget network",AutoSize=true};
+        var controls=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};
+        controls.Controls.AddRange([new Label{Text="Network name (SSID)",AutoSize=true},ssid,new Label{Text="Wi-Fi password (WPA2 test network)",AutoSize=true},pass,remember,Row(send,forget),new Label{Text="Use a separate test network. Requires the RC8.4.3 test candidate.",AutoSize=true}]);dialog.Controls.Add(controls);
+        void Transmit(string command){try{if(serial==null)ToggleMonitor();if(serial==null)throw new IOException("Serial monitor could not be opened.");serial.WriteTimeout=1000;serial.Write(command+"\n");Append("Wi-Fi configuration sent over USB (credentials not logged). Watch the serial monitor for WEB_USB_READY and the URL.");dialog.Close();}catch(Exception e){MessageBox.Show(dialog,"USB setup failed: "+e.Message);}}
+        send.Click+=(_,_)=>{var name=System.Text.Encoding.UTF8.GetBytes(ssid.Text);var secret=System.Text.Encoding.UTF8.GetBytes(pass.Text);try{if(name.Length is <1 or >32||secret.Length is <8 or >63||name.Any(x=>x<32||x==127)||secret.Any(x=>x<32||x>126)){MessageBox.Show(dialog,"Enter a valid 1-32 byte SSID and 8-63 printable ASCII password.");return;}Transmit("GAGGIA_WIFI "+(remember.Checked?"1":"0")+" "+Convert.ToHexString(name)+" "+Convert.ToHexString(secret));}finally{System.Security.Cryptography.CryptographicOperations.ZeroMemory(secret);pass.Clear();}};
+        forget.Click+=(_,_)=>{if(MessageBox.Show(dialog,"Forget the saved Wi-Fi network? Profiles are not erased.","Forget Wi-Fi",MessageBoxButtons.YesNo)==DialogResult.Yes)Transmit("GAGGIA_WIFI_FORGET");};
+        dialog.ShowDialog(this);
     }
     private void ToggleMonitor()
     {
         if(serial!=null){CloseMonitor();return;}if(ports.SelectedItem is not string port)return;
-        try{serial=new SerialPort(port,115200,Parity.None,8,StopBits.One){DtrEnable=false,RtsEnable=false,Handshake=Handshake.None,ReadTimeout=250};serial.Open();serialTimer.Start();monitor.Text="Close serial monitor";status.Text=$"Monitoring {port} at 115200 baud (read only)";Append("--- Serial monitor opened ---");}catch(Exception e){Append("Serial monitor: "+e.Message);CloseMonitor();}UpdateUi();
+        try{serial=new SerialPort(port,115200,Parity.None,8,StopBits.One){DtrEnable=false,RtsEnable=false,Handshake=Handshake.None,ReadTimeout=250};serial.Open();serialTimer.Start();monitor.Text="Close serial monitor";status.Text=$"Monitoring {port} at 115200 baud";Append("--- Serial monitor opened ---");}catch(Exception e){Append("Serial monitor: "+e.Message);CloseMonitor();}UpdateUi();
     }
     private void ReadSerial(){try{if(serial!=null&&serial.BytesToRead>0){var s=serial.ReadExisting();if(s.Length>0){if(log.TextLength>500000)log.Text=log.Text[^350000..];log.AppendText(serialText.Feed(s));log.SelectionStart=log.TextLength;log.ScrollToCaret();}}}catch(Exception e){Append("Serial monitor ended: "+e.Message);CloseMonitor();}}
     private void CloseMonitor(){serialTimer.Stop();if(serial!=null)log.AppendText(serialText.Flush());try{serial?.Dispose();}catch(Exception e){Append("Close monitor: "+e.Message);}serial=null;monitor.Text="Open serial monitor";UpdateUi();}
