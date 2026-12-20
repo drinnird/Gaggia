@@ -22,18 +22,21 @@ struct Service {
 struct Backend {
     WebSessions sessions{sessionPolicy};OwnerLogin<HostHmac> login{sessions,loginPolicy};LocalPasswordProvision<HostHmac> provision;Entropy entropy;
     Radio radio;Service service{login,sessions};StationOwner<Radio,Service> network{radio,service,{100,10,40,25}};
+    bool discovery=false,recover=false;
     bool unavailable=false,certFail=false,radioFail=false,installFail=false,changeDuringSlice=false,changeDuringInstall=false,changeDuringBegin=false;
     bool acquired=false,configured=false,started=false;unsigned acquires=0,releases=0,slices=0;PasswordBytes salt{},digest{};
     bool acquire(){if(unavailable||acquired)return false;acquired=true;++acquires;login.clear();return true;}
     bool configureTls(const uint8_t*,size_t,const uint8_t*,size_t){assert(acquired&&!started);configured=!certFail;return configured;}
     bool startRadio(uint64_t now,std::string_view,std::string_view){assert(configured);if(radioFail)return false;radio.enabled=true;started=true;return network.start(now);}
-    bool networkStep(uint64_t now,bool permit){return network.step(now,true,permit);}
+    bool startDiscovery(){if(radioFail)return false;radio.enabled=discovery=started=true;return true;}
+    bool recoverDiscovery(){if(!recover)return false;network.stop();return startDiscovery();}
+    bool networkStep(uint64_t now,bool permit){return discovery?true:network.step(now,true,permit);}
     StationLink link()const{return network.state()==StationState::Online?radio.link():StationLink{};}
     bool beginKdf(std::string_view pw){assert(!service.active&&pw==password);const bool ok=provision.begin(pw,rounds,Entropy::read,&entropy);if(changeDuringBegin)++radio.current.epoch;return ok;}
     PasswordWork stepKdf(){assert(!service.active);const auto before=HostHmac::calls;auto r=provision.step(PasswordJob<HostHmac>::MaxSlice);assert(HostHmac::calls-before<=128);++slices;if(changeDuringSlice)++radio.current.epoch;return r;}
     bool installKdf(){assert(!service.active);if(installFail)return false;PasswordRecord r{};if(!provision.take(r))return false;salt=r.salt;digest=r.digest;const bool ok=login.installLocal(r);wipePasswordBytes(r.digest);if(changeDuringInstall)++radio.current.epoch;return ok;}
     bool installStoredVerifier(const PasswordRecord& r){assert(!service.active);return !installFail&&login.installLocal(r)&&login.ready();}
-    void release(){assert(acquired);if(started)network.stop();provision.cancel();login.clear();configured=acquired=started=false;++releases;}
+    void release(){assert(acquired);if(started)network.stop();provision.cancel();login.clear();discovery=configured=acquired=started=false;++releases;}
 };
 constexpr uint8_t der[]={0x30,1,0};
 const EnrollmentInput input{"test-network","test-passphrase",password,der,sizeof der,der,sizeof der};
@@ -135,6 +138,8 @@ static void storedRestore(){
     for(unsigned i=0;i<7;++i){Backend b;Enrollment e(b,policy);b.certFail=i==3;b.installFail=i==4;b.radioFail=i==5;b.unavailable=i==6;
         assert(!restore(e,i!=0,i!=1,i!=2));off(b);assert(!b.service.starts);assert(b.acquires==(i>=3&&i<=5?1u:0u));}
     {Backend b;Enrollment e(b,policy);assert(restore(e,true,true,true));assert(!e.step(500,true,true,true));off(b);assert(e.failure()==EnrollmentFailure::LinkTimeout);}
+    {Backend b;b.recover=true;Enrollment e(b,policy);assert(restore(e,true,true,true));assert(e.step(500,true,true,true)&&b.discovery&&e.state()==EnrollmentState::Configured&&!b.service.active);e.stop();off(b);}
+    {Backend b;Enrollment e(b,policy);assert(e.restoreOffline(0,true,true,true,view.cert,view.certLen,view.key,view.keyLen,view.verifier));assert(e.step(1,true,true,true)&&b.discovery&&b.login.ready()&&!b.service.active);e.stop();off(b);}
     {Backend b;Enrollment e(b,policy);assert(restore(e,true,true,true));assert(!e.step(1,false,true,true));off(b);}
     Backend b;Enrollment e(b,policy);assert(restore(e,true,true,true));decoded.wipe();assert(e.state()==EnrollmentState::WaitingForLink&&!b.service.active);
     assert(e.step(1,true,true,true)&&!b.service.active);link(b);assert(e.step(2,true,true,true)&&e.state()==EnrollmentState::Configured&&!b.service.active);

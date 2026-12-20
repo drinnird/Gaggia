@@ -1,6 +1,8 @@
-// COMPILE-ONLY API probe. No peripheral or actuator initialization.
+// Default: compile-only API probe. Separate opt-in peripheral acquisition target.
 // Never deploy this probe on the espresso machine.
 #include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <esp_arduino_version.h>
 #include <esp_idf_version.h>
 #include <esp_timer.h>
@@ -39,6 +41,32 @@ static_assert(GPIO_IS_VALID_GPIO(PIN_ZERO_CROSS) && !GPIO_IS_VALID_OUTPUT_GPIO(P
 static_assert(!GPIO_IS_VALID_OUTPUT_GPIO(PIN_SCALE_DATA1) && !GPIO_IS_VALID_OUTPUT_GPIO(PIN_SCALE_DATA2), "Expected input-only scale data GPIOs");
 static_assert(GPIO_IS_VALID_OUTPUT_GPIO(PIN_SCALE_CLK), "Scale clock requires output");
 static_assert(!HARDWARE_SCALES_DEFAULT_ENABLED, "Scales must start disabled");
-// Nothing is connected, configured, or actuated. Do not upload.
+// Normal SDK probe is inert and not an upload target. The explicitly named
+// peripheral-commissioning environment can exercise actual low-voltage inputs
+// on an isolated fixture. Neither environment can authorize actuators.
+#if defined(GAGGIA_PERIPHERAL_COMMISSIONING) && GAGGIA_PERIPHERAL_COMMISSIONING == 1
+extern "C" bool gaggia_peripheral_startup_compile_check();
+namespace gaggia::target {void pollPeripheralCommissioning();}
+void setup() { (void)gaggia_peripheral_startup_compile_check(); }
+void loop() { gaggia::target::pollPeripheralCommissioning(); vTaskDelay(1); }
+#elif defined(GAGGIA_LOCAL_COMMISSIONED_RUNTIME) && GAGGIA_LOCAL_COMMISSIONED_RUNTIME == 1
+#include "local_commissioning.h"
+// Concrete local boot adapter uses reviewed configuration and existing
+// output pads. No mandatory key/counter or added GPIO.
+void setup(){
+    Serial.begin(115200);
+    using namespace gaggia::target;
+    static LocalCommissioning local{};BootStoragePermit permit{};DeliveryPreview preview{};
+    unsigned result=unsigned(OperationalBootResult::Denied);
+    if(gaggia_read_local_commissioning(permit,local))result=gaggia_local_commissioned_boot(permit,local,preview);
+    // No keys, credentials, reference data or false qualification assertions.
+    Serial.printf("{\"local_boot_result\":%u,\"delivery_fit_status\":%u}\n",result,unsigned(preview.status));
+    if(preview.status==DeliveryStatus::AcceptedPreview){
+        Serial.printf("{\"delivery_candidate\":%.9g,\"baseline_holdout_rmse_ml\":%.9g,\"candidate_holdout_rmse_ml\":%.9g}\n",preview.candidate,preview.legacyHoldoutRmse,preview.candidateHoldoutRmse);
+    }
+}
+void loop(){vTaskDelay(pdMS_TO_TICKS(1000));}
+#else
 void setup() {}
 void loop() { vTaskDelay(pdMS_TO_TICKS(1000)); }
+#endif

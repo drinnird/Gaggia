@@ -1,0 +1,14 @@
+# RC10 PCBv3a calibrated controller input integration (uncompiled)
+
+Hardware baseline: Classic Pro, PCBv3a, Rev-B adapter, ESP32 WROOM-32/32D, Nextion NX3224F028. This revision changes the existing hardware-facing SDK project, not the isolated web simulator. No tests, compilation, or device execution were performed per the implementation-only request.
+
+## Integrated source path
+
+- `sensor_calibration_nvs.h`: restore immutable pressure and temperature coefficient snapshots using the existing CRC-checked dual-slot records. Diagnostic and controller conversions share the same formula.
+- `target_tasks.cpp`: the existing local operational-shadow boot restores both calibration records under its prelaunch storage permit, after settings/profile restoration and before network enrollment or task launch. Missing, cleared, corrupt or unreadable calibration causes storage startup failure; it is not replaced with fixture sensor coefficients.
+- `target_io.cpp`: the ADS1015 and MAX31855 acquisition workers retain the original raw transaction receipts and sequence/timestamp. For calibrated startup, each worker checks the existing raw sensor policy, applies the restored coefficients and checks the corrected result against the same policy. Corrected samples are published through the existing controller mailboxes. No NVS reads occur in those workers after startup. Raw diagnostics remain separate, with their original values; the dedicated acquisition-only target remains raw for calibration capture. Transport failures retain their prior semantics. Invalid corrected results are rejected, not clamped or substituted.
+- Existing `RuntimeStep` consumes the resulting pressure/temperature publications for machine controller input; the existing pressure regulator, thermal plan and controller telemetry use those inputs. The previously added actuator sink remains gated and is not installed by any existing setup path.
+
+## Limits and choices
+
+The raw and corrected safety-envelope checks are deliberately conservative; offsets cannot mask a raw out-of-policy value. Both coefficients are required for this calibrated operational-shadow launch, and changes take effect after a reboot/restore, not during a shot. Stored fit previews are not independent qualification evidence. The saved coefficients have not been measured on this machine, and the other fixture machine settings, pump delivery calibration and independent output approval are not established. Existing setup is still inert or acquisition-only depending on target; no deployable machine firmware exists. Nextion HMI/new UART interaction, factory profile installation, operational rinse, settings completion, production startup/output commissioning and target compilation remain outstanding. No release or flasher compatibility claim. Existing 71-stage manifest unchanged; changed source hashes refreshed for packaging only, not a verification run. Original Black Pill source untouched.

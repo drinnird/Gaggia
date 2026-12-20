@@ -1,0 +1,2244 @@
+{
+  "schema": 1,
+  "dimensions": [
+    320,
+    240
+  ],
+  "model": "NX3224F028 Discovery",
+  "status": "native UART runtime contract; editor source and TFT not built",
+  "pages": [
+    {
+      "id": 20,
+      "name": "home",
+      "components": [
+        {
+          "id": 1,
+          "name": "profile",
+          "rect": [
+            7,
+            34,
+            202,
+            52
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Selected profile",
+          "touch_action": "Profiles",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "manual",
+          "rect": [
+            215,
+            34,
+            98,
+            52
+          ],
+          "kind": "button",
+          "label": "Manual brew",
+          "touch_action": "Manual",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "gear",
+          "rect": [
+            278,
+            2,
+            35,
+            30
+          ],
+          "kind": "button",
+          "label": "Settings icon",
+          "touch_action": "Settings",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "weight",
+          "rect": [
+            13,
+            183,
+            94,
+            36
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Weight",
+          "touch_action": "Weight",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "volume",
+          "rect": [
+            113,
+            183,
+            94,
+            36
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Volume",
+          "touch_action": "Volume",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 6,
+          "name": "time",
+          "rect": [
+            213,
+            183,
+            94,
+            36
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Time",
+          "touch_action": "Time",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 7,
+          "name": "clock",
+          "rect": [
+            10,
+            4,
+            106,
+            26
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "status",
+          "rect": [
+            117,
+            4,
+            150,
+            26
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 9,
+          "name": "pressure",
+          "rect": [
+            10,
+            119,
+            145,
+            44
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Pressure"
+        },
+        {
+          "id": 10,
+          "name": "temp",
+          "rect": [
+            165,
+            119,
+            145,
+            44
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Temperature"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "profiles",
+      "components": [
+        {
+          "id": 1,
+          "name": "local",
+          "rect": [
+            7,
+            38,
+            125,
+            36
+          ],
+          "kind": "button",
+          "label": "Local",
+          "touch_action": "Local",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "online",
+          "rect": [
+            136,
+            38,
+            125,
+            36
+          ],
+          "kind": "button",
+          "label": "Online",
+          "touch_action": "Online",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "refresh",
+          "rect": [
+            265,
+            38,
+            48,
+            36
+          ],
+          "kind": "button",
+          "label": "Refresh icon (Online only)",
+          "touch_action": "Refresh",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "home",
+          "rect": [
+            240,
+            4,
+            73,
+            29
+          ],
+          "kind": "button",
+          "label": "Home",
+          "touch_action": "Home",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "row0",
+          "rect": [
+            7,
+            80,
+            306,
+            39
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 6,
+          "name": "row1",
+          "rect": [
+            7,
+            122,
+            306,
+            39
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 7,
+          "name": "row2",
+          "rect": [
+            7,
+            164,
+            306,
+            39
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 8,
+          "name": "pg",
+          "rect": [
+            115,
+            209,
+            90,
+            27
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 9,
+          "name": "token",
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "hidden": true
+        },
+        {
+          "id": 10,
+          "name": "prev",
+          "kind": "button",
+          "rect": [
+            7,
+            209,
+            95,
+            27
+          ],
+          "label": "Previous",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 11,
+          "name": "next",
+          "kind": "button",
+          "rect": [
+            218,
+            209,
+            95,
+            27
+          ],
+          "label": "Next",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 12,
+          "name": "status",
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "layout_deferred": true
+        }
+      ],
+      "online_behavior": "Refresh fetches bounded catalog; rows open previews; preview row1 explicitly selects one-shot RAM profile, row2 goes back; previous/next pages; TLS and clock required. Layout deferred."
+    },
+    {
+      "id": 22,
+      "name": "stopedit",
+      "components": [
+        {
+          "id": 1,
+          "name": "minus5",
+          "rect": [
+            7,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "-5",
+          "touch_action": "Minus5",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "minus",
+          "rect": [
+            85,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "-",
+          "touch_action": "Minus",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "plus",
+          "rect": [
+            163,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "+",
+          "touch_action": "Plus",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "plus5",
+          "rect": [
+            241,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "+5",
+          "touch_action": "Plus5",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "off",
+          "rect": [
+            7,
+            190,
+            151,
+            43
+          ],
+          "kind": "button",
+          "label": "Off",
+          "touch_action": "Off",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 6,
+          "name": "done",
+          "rect": [
+            162,
+            190,
+            151,
+            43
+          ],
+          "kind": "button",
+          "label": "Done",
+          "touch_action": "Done",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 7,
+          "name": "title",
+          "rect": [
+            7,
+            4,
+            306,
+            35
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "target",
+          "rect": [
+            7,
+            54,
+            306,
+            65
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "summary",
+      "components": [
+        {
+          "id": 1,
+          "name": "flush",
+          "rect": [
+            7,
+            198,
+            151,
+            39
+          ],
+          "kind": "button",
+          "label": "Flush head",
+          "touch_action": "Flush",
+          "send_component_id_press_release": true,
+          "implementation_status": "Controller-owned prepare intent; requires completed trace, fresh released switches, and controller receipt. Actual HMI not compiled."
+        },
+        {
+          "id": 2,
+          "name": "home",
+          "rect": [
+            163,
+            198,
+            150,
+            39
+          ],
+          "kind": "button",
+          "label": "Home",
+          "touch_action": "Home",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "elapsed",
+          "rect": [
+            220,
+            4,
+            93,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Elapsed"
+        },
+        {
+          "id": 4,
+          "name": "water",
+          "rect": [
+            7,
+            164,
+            95,
+            20
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. water"
+        },
+        {
+          "id": 5,
+          "name": "yield",
+          "rect": [
+            108,
+            164,
+            100,
+            20
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. yield"
+        },
+        {
+          "id": 6,
+          "name": "reason",
+          "rect": [
+            7,
+            183,
+            306,
+            14
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ],
+      "plot": {
+        "rect": [
+          23,
+          39,
+          272,
+          120
+        ],
+        "background_rgb565": 0,
+        "draw_owner": "ESP32 existing ShotTrace; pressure temperature flow estimated yield"
+      }
+    },
+    {
+      "id": 24,
+      "name": "rinse",
+      "components": [
+        {
+          "id": 1,
+          "name": "ret",
+          "rect": [
+            16,
+            188,
+            288,
+            38
+          ],
+          "kind": "button",
+          "label": "Return Home",
+          "touch_action": "Rinse home",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "status",
+          "rect": [
+            16,
+            45,
+            288,
+            30
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Use brew switch"
+        },
+        {
+          "id": 3,
+          "name": "pressure",
+          "rect": [
+            16,
+            96,
+            138,
+            50
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 4,
+          "name": "temp",
+          "rect": [
+            166,
+            96,
+            138,
+            50
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "display",
+      "components": [
+        {
+          "id": 1,
+          "name": "zone",
+          "rect": [
+            165,
+            39,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Timezone",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "format",
+          "rect": [
+            165,
+            71,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Time format",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "bright",
+          "rect": [
+            165,
+            103,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Brightness",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "sleep",
+          "rect": [
+            165,
+            135,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Sleep timeout",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "units",
+          "rect": [
+            165,
+            167,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Units",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 6,
+          "name": "ret",
+          "rect": [
+            165,
+            199,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Return home",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 7,
+          "name": "cancel",
+          "rect": [
+            164,
+            4,
+            70,
+            30
+          ],
+          "kind": "button",
+          "label": "Back",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 8,
+          "name": "done",
+          "rect": [
+            239,
+            4,
+            74,
+            30
+          ],
+          "kind": "button",
+          "label": "Done",
+          "bench_touch": true,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 9,
+          "name": "wifi",
+          "rect": [
+            7,
+            4,
+            145,
+            30
+          ],
+          "kind": "button",
+          "label": "Wi-Fi",
+          "touch_action": "Wi-Fi",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 10,
+          "name": "thermal",
+          "rect": [
+            7,
+            39,
+            145,
+            30
+          ],
+          "kind": "button",
+          "label": "Boiler / brew delta",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 11,
+          "name": "brewing",
+          "kind": "button",
+          "label": "Brewing",
+          "send_component_id_press_release": true,
+          "layout_deferred": true
+        },
+        {
+          "id": 12,
+          "name": "timer",
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Shot timer",
+          "send_component_id_press_release": true,
+          "touch_action": "Toggle shot timer presentation; Done commits with shared display preferences",
+          "rect": [
+            7,
+            103,
+            145,
+            29
+          ]
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "networks",
+      "components": [
+        {
+          "id": 1,
+          "name": "row0",
+          "rect": [
+            7,
+            40,
+            205,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "row1",
+          "rect": [
+            7,
+            80,
+            205,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "row2",
+          "rect": [
+            7,
+            120,
+            205,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "info0",
+          "rect": [
+            215,
+            40,
+            98,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 5,
+          "name": "info1",
+          "rect": [
+            215,
+            80,
+            98,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 6,
+          "name": "info2",
+          "rect": [
+            215,
+            120,
+            98,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 7,
+          "name": "pg",
+          "rect": [
+            115,
+            165,
+            90,
+            29
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "token",
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "hidden": true
+        },
+        {
+          "id": 9,
+          "name": "status",
+          "rect": [
+            7,
+            196,
+            306,
+            32
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 10,
+          "name": "refresh",
+          "rect": [
+            240,
+            4,
+            73,
+            30
+          ],
+          "kind": "button",
+          "label": "Refresh",
+          "touch_action": "Refresh",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 11,
+          "name": "back",
+          "rect": [
+            7,
+            4,
+            73,
+            30
+          ],
+          "kind": "button",
+          "label": "Back",
+          "touch_action": "Back",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 12,
+          "name": "prev",
+          "rect": [
+            7,
+            165,
+            98,
+            29
+          ],
+          "kind": "button",
+          "label": "Previous",
+          "touch_action": "Previous",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 13,
+          "name": "next",
+          "rect": [
+            215,
+            165,
+            98,
+            29
+          ],
+          "kind": "button",
+          "label": "Next",
+          "touch_action": "Next",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 14,
+          "name": "machine",
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "rect": [
+            83,
+            4,
+            154,
+            30
+          ],
+          "label": "Machine name (read-only; edit in web Network settings)"
+        },
+        {
+          "id": 15,
+          "name": "save",
+          "kind": "button",
+          "label": "Save network",
+          "touch_action": "Queue verified current network for idle storage commit",
+          "send_component_id_press_release": true,
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "layout_pending": true
+        },
+        {
+          "id": 16,
+          "name": "forget",
+          "kind": "button",
+          "label": "Forget network",
+          "touch_action": "Two-tap confirmation within 10s; save identity-only record and resume discovery",
+          "send_component_id_press_release": true,
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "layout_pending": true
+        },
+        {
+          "id": 17,
+          "name": "hidden",
+          "kind": "button",
+          "label": "Hidden network",
+          "touch_action": "Enter manual SSID then password on page 30; same verified join pathway",
+          "send_component_id_press_release": true,
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "layout_pending": true
+        }
+      ],
+      "implementation_status": "First-time discovery with locally provisioned identity, verified join/rollback, ordinary persistent save/forget and reconnect. Component layout still deferred."
+    },
+    {
+      "id": 28,
+      "name": "extraction",
+      "components": [
+        {
+          "id": 1,
+          "name": "elapsed",
+          "rect": [
+            220,
+            4,
+            93,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Elapsed"
+        },
+        {
+          "id": 2,
+          "name": "pressure",
+          "rect": [
+            7,
+            166,
+            73,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Pressure"
+        },
+        {
+          "id": 3,
+          "name": "temp",
+          "rect": [
+            84,
+            166,
+            73,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Temperature"
+        },
+        {
+          "id": 4,
+          "name": "flow",
+          "rect": [
+            161,
+            166,
+            73,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. flow"
+        },
+        {
+          "id": 5,
+          "name": "yield",
+          "rect": [
+            238,
+            166,
+            75,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. yield"
+        },
+        {
+          "id": 6,
+          "name": "phase",
+          "rect": [
+            7,
+            4,
+            207,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Phase"
+        }
+      ],
+      "plot": {
+        "rect": [
+          23,
+          39,
+          272,
+          120
+        ],
+        "background_rgb565": 0,
+        "draw_owner": "ESP32 existing ShotTrace; pressure temperature flow estimated yield"
+      }
+    },
+    {
+      "id": 29,
+      "name": "manual",
+      "components": [
+        {
+          "id": 1,
+          "name": "pressure",
+          "kind": "button",
+          "rect": [
+            7,
+            6,
+            150,
+            36
+          ],
+          "label": "Pressure",
+          "release_code": "mode.val=1"
+        },
+        {
+          "id": 2,
+          "name": "flow",
+          "kind": "button",
+          "rect": [
+            163,
+            6,
+            150,
+            36
+          ],
+          "label": "Flow",
+          "release_code": "mode.val=0"
+        },
+        {
+          "id": 3,
+          "name": "mode",
+          "kind": "variable",
+          "value_type": "numeric",
+          "initial": 0,
+          "scope": "local",
+          "visible": false
+        },
+        {
+          "id": 4,
+          "name": "done",
+          "kind": "button",
+          "rect": [
+            164,
+            198,
+            149,
+            39
+          ],
+          "label": "Done",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "home",
+          "kind": "button",
+          "rect": [
+            7,
+            198,
+            149,
+            39
+          ],
+          "label": "Home",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 6,
+          "name": "target",
+          "kind": "slider",
+          "rect": [
+            12,
+            80,
+            296,
+            31
+          ],
+          "minval": 1,
+          "maxval": 120,
+          "initial": 1,
+          "value_units": "tenths bar in pressure mode, tenths mL/s in flow mode"
+        },
+        {
+          "id": 7,
+          "name": "limit",
+          "kind": "slider",
+          "rect": [
+            12,
+            150,
+            296,
+            31
+          ],
+          "minval": 1,
+          "maxval": 120,
+          "initial": 1,
+          "value_units": "tenths mL/s in pressure mode, tenths bar in flow mode"
+        },
+        {
+          "id": 8,
+          "name": "targetlabel",
+          "kind": "text",
+          "rect": [
+            12,
+            48,
+            296,
+            28
+          ],
+          "label": "Flow target (mL/s)"
+        },
+        {
+          "id": 9,
+          "name": "limitlabel",
+          "kind": "text",
+          "rect": [
+            12,
+            118,
+            296,
+            28
+          ],
+          "label": "Pressure limit (bar)"
+        }
+      ],
+      "editor_notes": "Pressure/flow buttons change only local mode and labels. Render both slider values as decimal tenths in their labels on release. Controller validates submitted values against existing phase limits. Done causes firmware to query mode.val, target.val and limit.val in order; Home abandons draft. Never start brewing from a touch event. Provisional slider ranges are existing phase envelope, not physical calibration."
+    },
+    {
+      "id": 30,
+      "name": "wifikey",
+      "components": [
+        {
+          "id": 1,
+          "name": "back",
+          "kind": "button",
+          "label": "Back",
+          "rect": [
+            0,
+            204,
+            63,
+            35
+          ],
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "del",
+          "kind": "button",
+          "label": "Delete",
+          "rect": [
+            64,
+            204,
+            63,
+            35
+          ],
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "shift",
+          "kind": "button",
+          "label": "Shift",
+          "rect": [
+            128,
+            204,
+            63,
+            35
+          ],
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "sym",
+          "kind": "button",
+          "label": "Symbols",
+          "rect": [
+            192,
+            204,
+            63,
+            35
+          ],
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "connect",
+          "kind": "button",
+          "label": "Join",
+          "rect": [
+            256,
+            204,
+            63,
+            35
+          ],
+          "send_component_id_press_release": true,
+          "enabled_at_start": false,
+          "implementation_status": "Next during manual SSID entry; Join during password entry; verified radio request only, never direct persistence."
+        },
+        {
+          "id": 6,
+          "name": "ssid",
+          "kind": "text",
+          "rect": [
+            4,
+            0,
+            312,
+            20
+          ],
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 7,
+          "name": "mask",
+          "kind": "text",
+          "rect": [
+            4,
+            20,
+            312,
+            20
+          ],
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "status",
+          "kind": "text",
+          "rect": [
+            4,
+            40,
+            312,
+            20
+          ],
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 9,
+          "name": "upper",
+          "kind": "variable",
+          "value_type": "numeric",
+          "initial": 0
+        },
+        {
+          "id": 10,
+          "name": "k0",
+          "kind": "button",
+          "label": "a",
+          "rect": [
+            0,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "a",
+            "upper": "A",
+            "symbol": "!"
+          }
+        },
+        {
+          "id": 11,
+          "name": "k1",
+          "kind": "button",
+          "label": "b",
+          "rect": [
+            35,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "b",
+            "upper": "B",
+            "symbol": "DQ"
+          }
+        },
+        {
+          "id": 12,
+          "name": "k2",
+          "kind": "button",
+          "label": "c",
+          "rect": [
+            70,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "c",
+            "upper": "C",
+            "symbol": "#"
+          }
+        },
+        {
+          "id": 13,
+          "name": "k3",
+          "kind": "button",
+          "label": "d",
+          "rect": [
+            105,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "d",
+            "upper": "D",
+            "symbol": "$"
+          }
+        },
+        {
+          "id": 14,
+          "name": "k4",
+          "kind": "button",
+          "label": "e",
+          "rect": [
+            140,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "e",
+            "upper": "E",
+            "symbol": "%"
+          }
+        },
+        {
+          "id": 15,
+          "name": "k5",
+          "kind": "button",
+          "label": "f",
+          "rect": [
+            175,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "f",
+            "upper": "F",
+            "symbol": "&"
+          }
+        },
+        {
+          "id": 16,
+          "name": "k6",
+          "kind": "button",
+          "label": "g",
+          "rect": [
+            210,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "g",
+            "upper": "G",
+            "symbol": "'"
+          }
+        },
+        {
+          "id": 17,
+          "name": "k7",
+          "kind": "button",
+          "label": "h",
+          "rect": [
+            245,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "h",
+            "upper": "H",
+            "symbol": "("
+          }
+        },
+        {
+          "id": 18,
+          "name": "k8",
+          "kind": "button",
+          "label": "i",
+          "rect": [
+            280,
+            60,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "i",
+            "upper": "I",
+            "symbol": ")"
+          }
+        },
+        {
+          "id": 19,
+          "name": "k9",
+          "kind": "button",
+          "label": "j",
+          "rect": [
+            0,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "j",
+            "upper": "J",
+            "symbol": "*"
+          }
+        },
+        {
+          "id": 20,
+          "name": "k10",
+          "kind": "button",
+          "label": "k",
+          "rect": [
+            35,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "k",
+            "upper": "K",
+            "symbol": "+"
+          }
+        },
+        {
+          "id": 21,
+          "name": "k11",
+          "kind": "button",
+          "label": "l",
+          "rect": [
+            70,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "l",
+            "upper": "L",
+            "symbol": ","
+          }
+        },
+        {
+          "id": 22,
+          "name": "k12",
+          "kind": "button",
+          "label": "m",
+          "rect": [
+            105,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "m",
+            "upper": "M",
+            "symbol": "-"
+          }
+        },
+        {
+          "id": 23,
+          "name": "k13",
+          "kind": "button",
+          "label": "n",
+          "rect": [
+            140,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "n",
+            "upper": "N",
+            "symbol": "."
+          }
+        },
+        {
+          "id": 24,
+          "name": "k14",
+          "kind": "button",
+          "label": "o",
+          "rect": [
+            175,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "o",
+            "upper": "O",
+            "symbol": "/"
+          }
+        },
+        {
+          "id": 25,
+          "name": "k15",
+          "kind": "button",
+          "label": "p",
+          "rect": [
+            210,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "p",
+            "upper": "P",
+            "symbol": ":"
+          }
+        },
+        {
+          "id": 26,
+          "name": "k16",
+          "kind": "button",
+          "label": "q",
+          "rect": [
+            245,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "q",
+            "upper": "Q",
+            "symbol": ";"
+          }
+        },
+        {
+          "id": 27,
+          "name": "k17",
+          "kind": "button",
+          "label": "r",
+          "rect": [
+            280,
+            92,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "r",
+            "upper": "R",
+            "symbol": "<"
+          }
+        },
+        {
+          "id": 28,
+          "name": "k18",
+          "kind": "button",
+          "label": "s",
+          "rect": [
+            0,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "s",
+            "upper": "S",
+            "symbol": "="
+          }
+        },
+        {
+          "id": 29,
+          "name": "k19",
+          "kind": "button",
+          "label": "t",
+          "rect": [
+            35,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "t",
+            "upper": "T",
+            "symbol": ">"
+          }
+        },
+        {
+          "id": 30,
+          "name": "k20",
+          "kind": "button",
+          "label": "u",
+          "rect": [
+            70,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "u",
+            "upper": "U",
+            "symbol": "?"
+          }
+        },
+        {
+          "id": 31,
+          "name": "k21",
+          "kind": "button",
+          "label": "v",
+          "rect": [
+            105,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "v",
+            "upper": "V",
+            "symbol": "@"
+          }
+        },
+        {
+          "id": 32,
+          "name": "k22",
+          "kind": "button",
+          "label": "w",
+          "rect": [
+            140,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "w",
+            "upper": "W",
+            "symbol": "["
+          }
+        },
+        {
+          "id": 33,
+          "name": "k23",
+          "kind": "button",
+          "label": "x",
+          "rect": [
+            175,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "x",
+            "upper": "X",
+            "symbol": "BS"
+          }
+        },
+        {
+          "id": 34,
+          "name": "k24",
+          "kind": "button",
+          "label": "y",
+          "rect": [
+            210,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "y",
+            "upper": "Y",
+            "symbol": "]"
+          }
+        },
+        {
+          "id": 35,
+          "name": "k25",
+          "kind": "button",
+          "label": "z",
+          "rect": [
+            245,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "z",
+            "upper": "Z",
+            "symbol": "^"
+          }
+        },
+        {
+          "id": 36,
+          "name": "k26",
+          "kind": "button",
+          "label": "0",
+          "rect": [
+            280,
+            124,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "0",
+            "upper": "0",
+            "symbol": "_"
+          }
+        },
+        {
+          "id": 37,
+          "name": "k27",
+          "kind": "button",
+          "label": "1",
+          "rect": [
+            0,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "1",
+            "upper": "1",
+            "symbol": "`"
+          }
+        },
+        {
+          "id": 38,
+          "name": "k28",
+          "kind": "button",
+          "label": "2",
+          "rect": [
+            35,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "2",
+            "upper": "2",
+            "symbol": "{"
+          }
+        },
+        {
+          "id": 39,
+          "name": "k29",
+          "kind": "button",
+          "label": "3",
+          "rect": [
+            70,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "3",
+            "upper": "3",
+            "symbol": "|"
+          }
+        },
+        {
+          "id": 40,
+          "name": "k30",
+          "kind": "button",
+          "label": "4",
+          "rect": [
+            105,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "4",
+            "upper": "4",
+            "symbol": "}"
+          }
+        },
+        {
+          "id": 41,
+          "name": "k31",
+          "kind": "button",
+          "label": "5",
+          "rect": [
+            140,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "5",
+            "upper": "5",
+            "symbol": "~"
+          }
+        },
+        {
+          "id": 42,
+          "name": "k32",
+          "kind": "button",
+          "label": "6",
+          "rect": [
+            175,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "6",
+            "upper": "6",
+            "symbol": "0"
+          }
+        },
+        {
+          "id": 43,
+          "name": "k33",
+          "kind": "button",
+          "label": "7",
+          "rect": [
+            210,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "7",
+            "upper": "7",
+            "symbol": "1"
+          }
+        },
+        {
+          "id": 44,
+          "name": "k34",
+          "kind": "button",
+          "label": "8",
+          "rect": [
+            245,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "8",
+            "upper": "8",
+            "symbol": "2"
+          }
+        },
+        {
+          "id": 45,
+          "name": "k35",
+          "kind": "button",
+          "label": "9",
+          "rect": [
+            280,
+            156,
+            34,
+            31
+          ],
+          "send_component_id_press_release": true,
+          "label_variants": {
+            "lower": "9",
+            "upper": "9",
+            "symbol": "3"
+          }
+        },
+        {
+          "id": 46,
+          "name": "space",
+          "kind": "button",
+          "label": "Space",
+          "rect": [
+            90,
+            188,
+            140,
+            15
+          ],
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 47,
+          "name": "symbols",
+          "kind": "variable",
+          "value_type": "numeric",
+          "initial": 0
+        },
+        {
+          "id": 48,
+          "name": "lastmode",
+          "kind": "variable",
+          "value_type": "numeric",
+          "initial": 255
+        },
+        {
+          "id": 49,
+          "name": "keytimer",
+          "kind": "timer",
+          "interval_ms": 100,
+          "enabled": true,
+          "timer_event": "if(symbols.val==1)\n{\nif(lastmode.val!=2)\n{\nk0.txt=\"!\"\nk1.txt=\"DQ\"\nk2.txt=\"#\"\nk3.txt=\"$\"\nk4.txt=\"%\"\nk5.txt=\"&\"\nk6.txt=\"'\"\nk7.txt=\"(\"\nk8.txt=\")\"\nk9.txt=\"*\"\nk10.txt=\"+\"\nk11.txt=\",\"\nk12.txt=\"-\"\nk13.txt=\".\"\nk14.txt=\"/\"\nk15.txt=\":\"\nk16.txt=\";\"\nk17.txt=\"<\"\nk18.txt=\"=\"\nk19.txt=\">\"\nk20.txt=\"?\"\nk21.txt=\"@\"\nk22.txt=\"[\"\nk23.txt=\"BS\"\nk24.txt=\"]\"\nk25.txt=\"^\"\nk26.txt=\"_\"\nk27.txt=\"`\"\nk28.txt=\"{\"\nk29.txt=\"|\"\nk30.txt=\"}\"\nk31.txt=\"~\"\nk32.txt=\"0\"\nk33.txt=\"1\"\nk34.txt=\"2\"\nk35.txt=\"3\"\nlastmode.val=2\n}\n}else\n{\nif(upper.val==1)\n{\nif(lastmode.val!=1)\n{\nk0.txt=\"A\"\nk1.txt=\"B\"\nk2.txt=\"C\"\nk3.txt=\"D\"\nk4.txt=\"E\"\nk5.txt=\"F\"\nk6.txt=\"G\"\nk7.txt=\"H\"\nk8.txt=\"I\"\nk9.txt=\"J\"\nk10.txt=\"K\"\nk11.txt=\"L\"\nk12.txt=\"M\"\nk13.txt=\"N\"\nk14.txt=\"O\"\nk15.txt=\"P\"\nk16.txt=\"Q\"\nk17.txt=\"R\"\nk18.txt=\"S\"\nk19.txt=\"T\"\nk20.txt=\"U\"\nk21.txt=\"V\"\nk22.txt=\"W\"\nk23.txt=\"X\"\nk24.txt=\"Y\"\nk25.txt=\"Z\"\nk26.txt=\"0\"\nk27.txt=\"1\"\nk28.txt=\"2\"\nk29.txt=\"3\"\nk30.txt=\"4\"\nk31.txt=\"5\"\nk32.txt=\"6\"\nk33.txt=\"7\"\nk34.txt=\"8\"\nk35.txt=\"9\"\nlastmode.val=1\n}\n}else\n{\nif(lastmode.val!=0)\n{\nk0.txt=\"a\"\nk1.txt=\"b\"\nk2.txt=\"c\"\nk3.txt=\"d\"\nk4.txt=\"e\"\nk5.txt=\"f\"\nk6.txt=\"g\"\nk7.txt=\"h\"\nk8.txt=\"i\"\nk9.txt=\"j\"\nk10.txt=\"k\"\nk11.txt=\"l\"\nk12.txt=\"m\"\nk13.txt=\"n\"\nk14.txt=\"o\"\nk15.txt=\"p\"\nk16.txt=\"q\"\nk17.txt=\"r\"\nk18.txt=\"s\"\nk19.txt=\"t\"\nk20.txt=\"u\"\nk21.txt=\"v\"\nk22.txt=\"w\"\nk23.txt=\"x\"\nk24.txt=\"y\"\nk25.txt=\"z\"\nk26.txt=\"0\"\nk27.txt=\"1\"\nk28.txt=\"2\"\nk29.txt=\"3\"\nk30.txt=\"4\"\nk31.txt=\"5\"\nk32.txt=\"6\"\nk33.txt=\"7\"\nk34.txt=\"8\"\nk35.txt=\"9\"\nlastmode.val=0\n}\n}\n}"
+        }
+      ],
+      "editor_notes": "Firmware maps key IDs; timer updates labels only on firmware-confirmed mode changes. DQ = double quote; BS = backslash. Do not locally toggle mode variables on key release. Both press and release must report component ID. Join is temporary and requires previously authorized enrollment. Password bytes never appear on the panel. No TFT or HMI compiled.",
+      "postinitialize_event": "lastmode.val=255\ntsw 5,0\nsendme",
+      "implementation_status": "Firmware keyboard supports scanned SSID or manual SSID then masked password; verified join with rollback; explicit Save queues persistent storage."
+    },
+    {
+      "id": 31,
+      "name": "thermal",
+      "components": [
+        {
+          "id": 1,
+          "name": "back",
+          "rect": [
+            7,
+            4,
+            75,
+            30
+          ],
+          "kind": "button",
+          "label": "Back",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "minus",
+          "rect": [
+            7,
+            54,
+            50,
+            36
+          ],
+          "kind": "button",
+          "label": "-",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "plus",
+          "rect": [
+            263,
+            54,
+            50,
+            36
+          ],
+          "kind": "button",
+          "label": "+",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "delta",
+          "rect": [
+            165,
+            108,
+            145,
+            36
+          ],
+          "kind": "button",
+          "label": "Brew delta",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 5,
+          "name": "apply",
+          "rect": [
+            220,
+            199,
+            93,
+            35
+          ],
+          "kind": "button",
+          "label": "Apply",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 6,
+          "name": "steam",
+          "rect": [
+            65,
+            54,
+            190,
+            36
+          ],
+          "kind": "text",
+          "label": "Steam target",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 7,
+          "name": "status",
+          "rect": [
+            7,
+            157,
+            306,
+            35
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "brewing",
+      "status": "functional ESP32 event/wire contract only; layout deferred",
+      "components": [
+        {
+          "id": 1,
+          "name": "back",
+          "kind": "button",
+          "label": "Back",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 2,
+          "name": "prefill",
+          "kind": "button",
+          "label": "Basket prefill",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 3,
+          "name": "usecurrent",
+          "kind": "button",
+          "label": "Use selected at startup",
+          "send_component_id_press_release": true
+        },
+        {
+          "id": 4,
+          "name": "startup",
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 5,
+          "name": "status",
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Text fields require global scope to accept page-qualified assignments.",
+    "Stop on labels remain static; the values are dynamic. No arming indication in read-only contract.",
+    "Hidden tokens are decimal text; Nextion signed numeric range is not used.",
+    "Rows, paging, settings controls, and networks touch events still require actual bindings.",
+    "Graph occupies summary x23 y39 w271 h119; not encoded by this contract.",
+    "Wi-Fi header fixed label: Wi-Fi - 2.4 GHz only. Network status is shown only in place of rows when no list is available.",
+    "Local tab expands to fill refresh button space; Online displays refresh icon only.",
+    "All coordinates and IDs require verification in Nextion Editor on the actual model.",
+    "Stop edit and local row touch simulation require an explicit bench context; not a physical touch binding.",
+    "Rinse page 24 is separate from summary. Return Home touch is disabled while rinsing or waiting for switch release; controller rechecks actual switch state and pump quiescence. No new shot trace is recorded.",
+    "Page 32: prefill and startup profile are shared service operations. Select a saved/factory recipe first, then Use selected at startup; manual/RAM-only cannot become a startup profile. Storage receipt is separate from application. Layout and TFT generation deferred."
+  ],
+  "graph": {
+    "page_ids": [
+      23,
+      28
+    ],
+    "bounds": [
+      23,
+      39,
+      294,
+      158
+    ],
+    "window_us": 30000000,
+    "transport": "bench line-command batches; caller confirms page and clears plot before replay",
+    "curves": [
+      "pressure",
+      "temperature",
+      "estimated flow",
+      "estimated yield",
+      "estimated water",
+      "logical pump",
+      "logical heater"
+    ]
+  },
+  "baud": 115200,
+  "page_id_rule": "Preserve exact numeric page IDs. Use placeholder pages for unused IDs if needed; boot into home (20). Do not reuse legacy IDs for native commands.",
+  "protocol": {
+    "page_report": "sendme on every native page initialization; standard 66 response",
+    "touch": "Enable Send Component ID on both press and release for each listed interactive control. No direct brew/steam/output commands in HMI scripts.",
+    "reply_mode": "Standard Nextion numeric return 0x71 for get commands; command errors reported; no print/debug bytes interleaved with return frames.",
+    "backlight": "ESP32 sends volatile dim=0..100 from committed display preferences. Home-only idle blanking keeps UART active. The first mapped home button touch after blanking is consumed for wake; brew, fault, or page change restores brightness. Do not set autonomous panel sleep timers; do not write dims from HMI. No direct output commands."
+  }
+}

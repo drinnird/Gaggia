@@ -1,0 +1,38 @@
+WP60 RC9.5 focused host verification
+No target compilation, full CI, device testing, or paid build.
+
+RC9.4 archive and five companion files: SHA256 verified. Original STM32 source and defaults: byte-identical.
+Initial new audit harness expected 56 fields; actual struct contains 55 including name. Corrected the count, then the audit passed.
+
+=== community_preview_regressions (exit 0) ===
+Community browser report validation, exact raw file body, 16KiB UTF-8 bounds, unsupported/skip/missing-token presentation and 15 malformed reports passed.
+Community source workspace: metadata, volume, skip, manual, temperature, exact untouched tokens, optional section insertion, hostile edits and duplicate-key rejection passed. No native conversion.
+Volume/time candidate transition previews: 16 ascending/descending pressure/flow curve cases, matching normalized progress and ambiguous/automatic/skip/manual rejection passed. No controller path.
+101000 host-only volume ramp samples; monotonic bounds, endpoints, no-flow hold, stage reset, rollback latch and invalid input rejection passed. No Gen3 equivalence, controller or hardware authorization.
+PASS: bounded native temporary draft (1280 host bytes), 234 truncated input checks, revision conflicts, immutable snapshots, temperature retention, explicit library copy, discard, simulated reboot and full-library recovery. No target wiring or journal commit.
+Community preview auth, origin, CSRF, content type, global admission, exact decimal tokens, 32-phase 16KiB boundary, 5 output boundary canaries, 156 truncated prefixes, 1000 malformed documents and no library/selection mutation passed.
+Four independently decoded compatibility reports verified against exact source tokens and feature flags.
+
+=== legacy_behavior_regressions (exit 0) ===
+PASS: 69600 whole-shadow-extraction command/phase comparisons against compiled legacy, 16777 matched counted activations, 4 75s unrestricted pressure pulls, 4 multi-phase pulls, 4 changing manual flow pulls, 4 bounded missed accounting slot cases, 4 transient transport recoveries, 12 unknown/integrity/stale pressure shutdowns; shared estimator inputs, not physical validation
+PASS: 31409 legacy steam demand comparisons, 641 hot-water demand comparisons, 1223 steady idle/brew heat comparisons against compiled original thermal source (no pulse trace parity)
+IUIUIU Classic / prefill=False: 5 original phases; unchanged native policy rejects; other fields diagnostic=True
+IUIUIU Classic / prefill=True: 6 original phases; unchanged native policy rejects; other fields diagnostic=True
+Londinium / prefill=False: 6 original phases; unchanged native policy rejects; other fields diagnostic=True
+Londinium / prefill=True: 7 original phases; unchanged native policy rejects; other fields diagnostic=True
+Adaptive / prefill=False: 4 original phases; unchanged native policy rejects; other fields diagnostic=True
+Adaptive / prefill=True: 5 original phases; unchanged native policy rejects; other fields diagnostic=True
+Filter 2.1 / prefill=False: 4 original phases; unchanged native policy rejects; other fields diagnostic=True
+Filter 2.1 / prefill=True: 5 original phases; unchanged native policy rejects; other fields diagnostic=True
+Blooming espresso / prefill=False: 6 original phases; unchanged native policy rejects; other fields diagnostic=True
+Blooming espresso / prefill=True: 7 original phases; unchanged native policy rejects; other fields diagnostic=True
+PASS: 10 original factory phase expansions, exact prefill insertion, preserved weight/water conditions; no executable migration.
+
+=== source integrity (exit 0) ===
+Verified 423 development files and audited legacy source. Extra development files: []
+
+=== isolated packaging fixtures (exit 0) ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+=== release-gate fixtures (exit 0) ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.

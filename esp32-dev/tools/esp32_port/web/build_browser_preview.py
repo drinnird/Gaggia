@@ -14,6 +14,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 def build():
     asset = (HERE.parent / 'target/DashboardAsset.h').read_text()
     html = asset.split('R"GAGGIAHTML(', 1)[1].split(')GAGGIAHTML"', 1)[0]
+    # Explicitly select the historical synthetic calibration fixture.
+    html = html.replace('data-delivery-capture="enabled"','data-delivery-capture="disabled"',1)
     csp = re.search(r'inline constexpr char DashboardCsp\[\]="([^"]+)";', asset)[1]
     tree = ast.parse((HERE / 'test_profile_dom.py').read_text())
     mock = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'MOCK' for t in n.targets))
@@ -24,7 +26,10 @@ def build():
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     csp = csp.replace("; frame-ancestors 'none'", '').replace("connect-src 'self'", "connect-src 'none'").replace("; style-src", " 'sha256-" + digest + "'; style-src", 1)
     html = html.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="'+csp+'">', 1)
-    banner = '''<aside aria-label="Offline simulator"><h2>OFFLINE WEB INTERFACE TEST</h2><p><strong>Simulation only</strong> No ESP32 or machine connection. All readings, authentication, storage and controller replies are synthetic. Use demo as the password; never enter real credentials. Refresh the file to reset all test data.</p><fieldset><legend>Test scenarios (not machine controls)</legend><div class="actions"><button id="simFresh" type="button">Toggle telemetry</button><button id="simBusy" type="button">Toggle busy / idle</button><button id="simOffline" type="button">Toggle connection failure</button><button id="simConflict" type="button">Simulate catalog change</button><button id="simLost" type="button">Lose next create reply</button><button id="simCal" type="button">Load calibration fixture</button><button id="simRevoke" type="button">Revoke demo session</button></div><p id="simStatus" role="status"></p></fieldset></aside>'''
+    banner = '''<aside data-shot-source="synthetic" aria-label="Offline simulator"><h2>OFFLINE WEB INTERFACE TEST</h2><p><strong>Simulation only</strong> No ESP32 or machine connection. All readings, authentication, storage and controller replies are synthetic. Use demo as the password; never enter real credentials. Refresh the file to reset all test data.</p><fieldset><legend>Test scenarios (not machine controls)</legend><div class="actions"><button id="simFresh" type="button">Toggle telemetry</button><button id="simBusy" type="button">Toggle busy / idle</button><button id="simOffline" type="button">Toggle connection failure</button><button id="simConflict" type="button">Simulate catalog change</button><button id="simLost" type="button">Lose next create reply</button><button id="simCal" type="button">Load calibration fixture</button><button id="simRevoke" type="button">Revoke demo session</button></div><p id="simStatus" role="status"></p></fieldset></aside>'''
+    html = html.replace('data-stop-service="disabled"','data-stop-service="enabled"',1)
+    html=html.replace('data-display-service="disabled"','data-display-service="enabled"',1)
+    html = html.replace('<h1>Machine monitor</h1>', '<h1>Machine monitor</h1><small>Simulated device clock (demo only)</small><br><small id="machineClock"></small>',1)
     html = html.replace('<main>', '<main>'+banner, 1).replace('<title>Gaggia | Local control panel</title>', '<title>Gaggia | OFFLINE web interface test</title>', 1)
     # Run fixture before the unmodified production script captures fetch.
     html = html.replace('<script>', '<script>'+script+'</script><script>', 1)

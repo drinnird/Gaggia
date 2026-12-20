@@ -7,6 +7,10 @@
 #include <esp_timer.h>
 #include "../../target/Acquisition.h"
 #include "../../target/SensorSchedule.h"
+#include "../../target/SensorDiagnostics.h"
+#if defined(ARDUINO_ARCH_ESP32)
+#include "sensor_calibration_nvs.h"
+#endif
 #include "../../control/NextionIntake.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
@@ -81,22 +85,64 @@ namespace gaggia::target {
 bool initRuntimeMailboxes();
 bool publishPressure(const SamplePublication&);
 bool publishTemperature(const SamplePublication&);
+bool publishPressureDiagnostic(const SensorDiagnostic&);
+bool publishTemperatureDiagnostic(const SensorDiagnostic&);
 // A step per independently scheduled worker. No actual tasks launched by probe.
 // Failed startup remains invalid; retry and bus recovery need qualification.
 class AcquisitionSteps {
 public:
+    // Only the prelaunch owner calls this, before any sensor task starts.
+    // Commissioning stays raw. Operational shadow startup requires both records.
+    bool restoreControllerCalibration(const control::Policy& policy){
+#if defined(ARDUINO_ARCH_ESP32)
+        if(calibrated_||!policy.valid())return false;
+        SensorCalibrationNvs store;SensorCalibrationCoefficients p{},t{};
+        if(!store.coefficients(RawSensorKind::Pressure1015,p)||!store.coefficients(RawSensorKind::Temperature31855,t))return false;
+        pressureCalibration_=p;temperatureCalibration_=t;policy_=policy;calibrated_=true;return true;
+#else
+        (void)policy;return false;
+#endif
+    }
     bool beginPressure(){pressureReady_=ads_.begin();return pSchedule_.start(ads_.now(),10000);}
     bool beginTemperature(){tempReady_=thermo_.begin();return tSchedule_.start(thermo_.now(),70000);}
     bool pressureStep(){return pSchedule_.poll(ads_.now(),[&](){
+        pReceipt_={};
         if(!pressureReady_)return Sample{};
         if(!worker_.configured()){worker_.configure(8000,2000);return Sample{};}
-        return worker_.sample(8000);
-    },publishPressure);}
+        return worker_.sample(8000,&pReceipt_);
+    },[&](const SamplePublication& p){const SensorDiagnostic raw{p,pReceipt_};if(!publishPressure(controllerSample(raw,RawSensorKind::Pressure1015,ads_.now())))return false;(void)publishPressureDiagnostic(raw);return true;});}
     bool pressureTransportReady()const{return pressureReady_;}
     bool temperatureTransportReady()const{return tempReady_;}
-    bool temperatureStep(){return tSchedule_.poll(thermo_.now(),[&](){return tempReady_?readTemperature(thermo_,5000):Sample{};},publishTemperature);}
+    bool temperatureStep(){return tSchedule_.poll(thermo_.now(),[&](){tReceipt_={};return tempReady_?readTemperature(thermo_,5000,&tReceipt_):Sample{};},[&](const SamplePublication& p){const SensorDiagnostic raw{p,tReceipt_};if(!publishTemperature(controllerSample(raw,RawSensorKind::Temperature31855,thermo_.now())))return false;(void)publishTemperatureDiagnostic(raw);return true;});}
 private:
+    SamplePublication controllerSample(const SensorDiagnostic& raw,RawSensorKind kind,uint64_t now)const{
+        auto pub=raw.publication;
+#if defined(ARDUINO_ARCH_ESP32)
+        if(!calibrated_||!pub.sample.valid)return pub; // preserve transport failure semantics
+        const bool pressure=kind==RawSensorKind::Pressure1015;
+        const auto age=pressure?policy_.maxPressureAge:policy_.maxTempAge;
+        const float low=pressure?policy_.minPressure:policy_.minTemperature;
+        const float high=pressure?policy_.maxPressure:policy_.maxTemperature;
+        const auto& c=pressure?pressureCalibration_:temperatureCalibration_;
+        double value=0;
+        // Preserve original decoded safety envelope AND check corrected value.
+        // No corrected reading can renew the raw acquisition timestamp or hide
+        // a raw range, transport, freshness or integrity violation.
+        if(!control::usable(pub.sample,now,age,low,high)||!c.convert(raw,now,age,value)||value<low||value>high){
+            pub.sample={0,pub.sample.time,false,control::SampleFailure::Integrity};return pub;
+        }
+        pub.sample.value=static_cast<float>(value);
+#else
+        (void)kind;(void)now;
+#endif
+        return pub;
+    }
+#if defined(ARDUINO_ARCH_ESP32)
+    SensorCalibrationCoefficients pressureCalibration_{},temperatureCalibration_{};
+    control::Policy policy_{};bool calibrated_=false;
+#endif
     EspAdsBus ads_;EspThermoBus thermo_;PressureWorker<EspAdsBus> worker_{ads_};
+    RawSensorReceipt pReceipt_{},tReceipt_{};
     SensorSchedule pSchedule_,tSchedule_;bool pressureReady_=false,tempReady_=false;
 };
 }
@@ -113,6 +159,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_workers_link_check(){
 #include "../../target/HmiSelectionBridge.h"
 #include "../../target/MonitorApi.h"
 #include "../../target/AdaptiveObservationInput.h"
+#include "native_nextion_link.h"
 // Compile-only UART TX adapter. UART FIFO writes are nonblocking; never call
 // this on the machine control task. No HMI command can authorize an actuator.
 namespace gaggia::target {
@@ -135,35 +182,26 @@ public:
         auto& selection=localHmiSelection();
         HmiSelectionStatus receipt{};if(selection.take(receipt)&&hmiCurrentContext(receipt,pageContext_,page_)){
             lastSelection_=receipt;noticeAt_=now;noticeReady_=true;
-            if(receipt.action==HmiAction::ReadMain||receipt.action==HmiAction::ReadTemperature||receipt.action==HmiAction::ReadPhase){
-                if(receipt.admission==ProfileResult::Ok){
-                    if(receipt.generation==selection.generation())mainPending_=true;
-                    else lastSelection_.admission=ProfileResult::Conflict;
-                    noticeReady_=!mainPending_;
-                }
-            }
-            if(receipt.action==HmiAction::EditMain||receipt.action==HmiAction::EditPhase||receipt.action==HmiAction::ProfileTemperature)mainShown_=false;
+
         }
         HmiFavoriteLabels incoming{};if(selection.takeLabels(incoming)){
             labels_=incoming;haveLabels_=true;labelsSent_=false;
-            if(mainGeneration_!=incoming.generation)mainShown_=false;
-            if(mainPending_&&lastSelection_.generation!=incoming.generation)mainPending_=false;
         }
         query_.generationChanged(selection.generation());
         query_.tick(now);
         for(unsigned i=0;i<64;++i){const int b=rx_.readByte();if(b<0)break;const auto e=input_.byte(now,static_cast<uint8_t>(b));
-            if(e.kind==HmiKind::Page){query_.pageChanged(int(e.value));if(page_!=int(e.value)){++pageContext_;labelsSent_=false;mainShown_=false;mainPending_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;noticeReady_=false;unsupported_=false;}page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
-            else if(e.kind==HmiKind::Reset){++pageContext_;labelsSent_=false;mainShown_=false;mainPending_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;noticeReady_=false;unsupported_=false;page_=-1;for(uint8_t v:{uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);if(e.value==0x88)query_.reset();else query_.invalidate();}
+            const bool wasNative=native_.active();native_.event(now,e);
+            if(native_.active()||wasNative){
+                if(!wasNative&&native_.active()){query_.invalidate();labelsSent_=false;noticeReady_=false;unsupported_=false;if(!auxOffset_)aux_={};}
+                if(native_.active()||e.kind!=HmiKind::Page)continue;
+            }
+            if(e.kind==HmiKind::Page){query_.pageChanged(int(e.value));if(page_!=int(e.value)){++pageContext_;labelsSent_=false;auxInvalid_=true;noticeReady_=false;unsupported_=false;}page_=int(e.value);pageAt_=now;for(uint8_t v:{uint8_t(0x66),uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}
+            else if(e.kind==HmiKind::Reset){++pageContext_;labelsSent_=false;auxInvalid_=true;noticeReady_=false;unsupported_=false;page_=-1;for(uint8_t v:{uint8_t(e.value),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);if(e.value==0x88)query_.reset();else query_.invalidate();}
             else if(e.kind==HmiKind::Trigger){
                 const auto route=hmiTriggerRoute(e.value,page_);
                 const bool idle=have&&view.committed&&displayFresh(now,view)&&view.view.mode==MachineMode::Idle&&!popupFrame(view.view).size;
-                if(idle&&!selection.pending()&&!mainPending_&&!aux_.size&&selection.generation()!=UINT32_MAX){
+                if(idle&&!selection.pending()&&!aux_.size&&selection.generation()!=UINT32_MAX){
                     if(route==HmiTriggerRoute::Select&&labelsSent_&&labels_.generation==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_);
-                    else if(route==HmiTriggerRoute::Temperature){if(mainShown_&&mainGeneration_==selection.generation()&&!aux_.size)query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ProfileTemperature);else {unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}}
-                    else if(route==HmiTriggerRoute::ReadMain){mainShown_=false;query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ReadMain);}
-                    else if(route==HmiTriggerRoute::ReadPhase){mainShown_=false;query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::ReadPhase);}
-                    else if(route==HmiTriggerRoute::EditPhase){if(mainShown_&&mainGeneration_==selection.generation())query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::EditPhase);else {unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}}
-                    else if(route==HmiTriggerRoute::EditMain){if(mainShown_&&mainGeneration_==selection.generation()&&!aux_.size)query_.trigger(now,selection.generation(),page_,pageAt_,HmiAction::EditMain);else {unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}}
                     else if(route==HmiTriggerRoute::SaveStatus&&!query_.outstanding()&&now>=pageAt_&&now-pageAt_<=HmiFavoriteQuery::MaxPageAge){
                         FavoriteIntent intent{selection.generation(),0,now,HmiAction::SaveStatus};intent.page=page_;intent.context=pageContext_;selection.submit(intent);
                     }
@@ -172,10 +210,9 @@ public:
             }
             else if(e.kind==HmiKind::Number){FavoriteIntent intent{};if(!have||!view.committed||!displayFresh(now,view)||view.view.mode!=MachineMode::Idle)query_.invalidate();else if(query_.number(now,e.value,intent)){
                 intent.context=pageContext_;
-                if((intent.action==HmiAction::EditMain||intent.action==HmiAction::EditPhase||intent.action==HmiAction::ProfileTemperature)&&(!mainShown_||intent.generation!=mainGeneration_||intent.slot!=mainSlot_)){unsupported_=true;unsupportedTrigger_=0;noticeAt_=now;}
-                else selection.submit(intent);
+                selection.submit(intent);
             }}
-            else if(e.kind==HmiKind::Error){query_.invalidate();mainShown_=false;mainPending_=false;auxInvalid_=true;if(e.value==0x00||e.value==0x24){++pageContext_;labelsSent_=false;mainRequested_=false;mainRequestPage_=0;auxInvalid_=true;page_=-1;for(uint8_t v:{uint8_t(0x00),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}}
+            else if(e.kind==HmiKind::Error){query_.invalidate();auxInvalid_=true;if(e.value==0x00||e.value==0x24){++pageContext_;labelsSent_=false;auxInvalid_=true;page_=-1;for(uint8_t v:{uint8_t(0x00),uint8_t(255),uint8_t(255),uint8_t(255)})output_.byte(now,v);}}
             // Unsupported legacy actions are reported, never simulated as successful.
         }
         unsigned total=0;
@@ -184,29 +221,23 @@ public:
             if(sent>0)total+=static_cast<unsigned>(sent);
             return sent>0?static_cast<size_t>(sent):size_t(0);
         };
-        // Never interleave a query with a partially transmitted display frame.
-        if((noticeReady_||unsupported_||mainPending_)&&(now<noticeAt_||now-noticeAt_>500000)){noticeReady_=false;unsupported_=false;mainPending_=false;}
-        const bool idle=have&&view.committed&&displayFresh(now,view)&&view.view.mode==MachineMode::Idle&&!popupFrame(view.view).size;
-        // Automatically request the page projection once on entry; never overwrite
-        // an already displayed edit form on ordinary repeated sendme replies.
-        if(idle&&(page_==3||page_==7||hmiPhaseFieldCount(page_))&&selection.generation()!=UINT32_MAX&&!mainShown_&&!mainPending_&&!noticeReady_&&!selection.pending()&&!aux_.size&&!query_.outstanding()&&mainRequestPage_!=pageAt_){
-            // Mark only after a successful query; explicit refresh is available.
-            if(!mainRequested_&&query_.trigger(now,selection.generation(),page_,pageAt_,page_==3?HmiAction::ReadMain:page_==7?HmiAction::ReadTemperature:HmiAction::ReadPhase)){mainRequested_=true;mainRequestPage_=pageAt_;}
+        if(native_.active()||native_.writing()){
+            // Finish any legacy frame that was already partly transmitted.
+            if(auxOffset_&&aux_.size){auxOffset_+=write(aux_.bytes.data()+auxOffset_,aux_.size-auxOffset_);if(auxOffset_==aux_.size){aux_={};auxOffset_=0;}return total;}
+            if(displayPartial_){output_.step(now,have?&view:nullptr,[&](const uint8_t* p,size_t n){const size_t sent=write(p,n);displayPartial_=sent<n;return sent;});return total;}
+            if(query_.sending()){query_.send(now,write);return total;}
+            native_.step(now,write);return total;
         }
+        // Never interleave a query with a partially transmitted display frame.
+        if((noticeReady_||unsupported_)&&(now<noticeAt_||now-noticeAt_>500000)){noticeReady_=false;unsupported_=false;}
+        const bool idle=have&&view.committed&&displayFresh(now,view)&&view.view.mode==MachineMode::Idle&&!popupFrame(view.view).size;
         if(!aux_.size&&!displayPartial_&&!query_.outstanding()&&idle&&page_>=0&&page_<=15&&now>=pageAt_&&now-pageAt_<=HmiFavoriteQuery::MaxPageAge){
-            auxMain_=false;
-            if((page_==3||page_==7||hmiPhaseFieldCount(page_))&&mainPending_&&lastSelection_.context==pageContext_&&lastSelection_.generation==selection.generation()){
-                if(page_==3&&lastSelection_.action==HmiAction::ReadMain)aux_=hmiMainBatch(lastSelection_.main);
-                else if(lastSelection_.action==HmiAction::ReadPhase&&lastSelection_.page==page_)aux_=hmiPhaseBatch(page_,lastSelection_.phase);
-                else if(page_==7&&lastSelection_.action==HmiAction::ReadTemperature)aux_.number("sT.setPoint.val",lastSelection_.deciC/10);
-                auxMain_=aux_.size>0;auxLabels_=false;auxInvalid_=false;mainGeneration_=lastSelection_.generation;mainSlot_=lastSelection_.slot;mainPending_=false;
-            }
-            else if(page_==0&&haveLabels_&&!labelsSent_&&labels_.generation==selection.generation()){aux_=hmiFavoriteBatch(labels_);auxLabels_=true;auxGeneration_=labels_.generation;auxInvalid_=false;}
+            if(page_==0&&haveLabels_&&!labelsSent_&&labels_.generation==selection.generation()){aux_=hmiFavoriteBatch(labels_);auxLabels_=true;auxGeneration_=labels_.generation;auxInvalid_=false;}
             else if(noticeReady_&&hmiCurrentContext(lastSelection_,pageContext_,page_)){if(lastSelection_.action==HmiAction::SaveStatus&&lastSelection_.generation!=selection.generation())lastSelection_.admission=ProfileResult::Conflict;aux_=hmiSelectionNotice(lastSelection_);auxLabels_=false;noticeReady_=false;}
-            else if(unsupported_){aux_.append(unsupportedTrigger_==9?"popupMSG.t0.txt=\"Factory reset unavailable\"":unsupportedTrigger_==10?"popupMSG.t0.txt=\"Default restore unavailable\"":(unsupportedTrigger_>=2&&unsupportedTrigger_<=4)?"popupMSG.t0.txt=\"Scale not available\"":"popupMSG.t0.txt=\"Not available yet\"");aux_.append("page popupMSG");auxLabels_=false;unsupported_=false;}
+            else if(unsupported_){aux_.append(unsupportedTrigger_==9?"popupMSG.t0.txt=\"Factory reset unavailable\"":unsupportedTrigger_==10?"popupMSG.t0.txt=\"Default restore unavailable\"":(unsupportedTrigger_>=2&&unsupportedTrigger_<=4)?"popupMSG.t0.txt=\"Scale not available\"":"popupMSG.t0.txt=\"Use web profile editor\"");aux_.append("page popupMSG");auxLabels_=false;unsupported_=false;}
         }
         if(aux_.size){const auto count=aux_.size-auxOffset_;const auto sent=write(aux_.bytes.data()+auxOffset_,count);auxOffset_+=sent;
-            if(auxOffset_==aux_.size){if(auxMain_&&!auxInvalid_&&(page_==3||page_==7||hmiPhaseFieldCount(page_))&&mainGeneration_==selection.generation())mainShown_=true;if(auxLabels_&&!auxInvalid_&&page_==0&&auxGeneration_==labels_.generation&&auxGeneration_==selection.generation())labelsSent_=true;aux_={};auxOffset_=0;}
+            if(auxOffset_==aux_.size){if(auxLabels_&&!auxInvalid_&&page_==0&&auxGeneration_==labels_.generation&&auxGeneration_==selection.generation())labelsSent_=true;aux_={};auxOffset_=0;}
             else if(!auxOffset_)aux_={};
         }
         else if(query_.sending()&&!displayPartial_)query_.send(now,write);
@@ -214,10 +245,10 @@ public:
         return total;
     }
 private: EspDisplayRx rx_;LiveDisplay output_;AdaptiveRuntimeObserver observer_{250000};
-    LegacyHmiInput input_;HmiFavoriteQuery query_;HmiSelectionStatus lastSelection_{};
+    LegacyHmiInput input_{true};NativePanelTransport native_;HmiFavoriteQuery query_;HmiSelectionStatus lastSelection_{};
     HmiFavoriteLabels labels_{};DisplayBatch aux_{};size_t auxOffset_=0;uint32_t auxGeneration_=0;uint64_t noticeAt_=0;uint32_t unsupportedTrigger_=0;
     bool haveLabels_=false,labelsSent_=false,auxLabels_=false,auxInvalid_=false,noticeReady_=false,unsupported_=false;
-    bool mainShown_=false,mainPending_=false,mainRequested_=false,auxMain_=false;uint32_t mainGeneration_=UINT32_MAX,mainSlot_=UINT32_MAX,pageContext_=0;uint64_t mainRequestPage_=0;
+    uint32_t pageContext_=0;
     uint64_t pageAt_=0;int page_=-1;bool ready_=false,displayPartial_=false;
 };
 }
@@ -229,6 +260,7 @@ extern "C" __attribute__((noinline)) unsigned gaggia_popup_link_check(){
 // Dedicated task owners, initialized only by the shadow launch candidate.
 namespace gaggia::target {
 static AcquisitionSteps ownedAcquisition;
+bool restoreControllerCalibration(const control::Policy& policy){return ownedAcquisition.restoreControllerCalibration(policy);}
 static DisplayStep ownedDisplay;
 // Single service-task owner, independent of UART initialization success.
 static SharedTrace<768> latestShot;

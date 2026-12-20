@@ -1,4 +1,7 @@
 #include "DeliveryCalibration.h"
+#include "DeliveryCalibrationJournal.h"
+#include "ProfileSlotIo.h"
+#include <string>
 #include <cassert>
 #include <iostream>
 #include <random>
@@ -48,6 +51,19 @@ static void modelRecovery(){
     }
     std::cout<<"1000 independent synthetic flow fits ("<<flowRuns<<" runs, "<<windows<<" distinct windows across 50/60/100/120 edge rates), 1000 predictive-weight fits ("<<weightRuns<<" paired reference runs) passed.\n";
 }
+static void mixedRates(){
+    FlowFixture a(50,.285f),b(120,.285f);auto config=b.baseline;
+    FlowEvidenceRun runs[DeliveryRuns]{};
+    for(size_t i=0;i<DeliveryRuns;++i)runs[i]=(i%2?a.runs[i]:b.runs[i]);
+    auto result=previewFlowDelivery(runs,DeliveryRuns,config,flowPolicy,permit);
+    assert(result.status==DeliveryStatus::AcceptedPreview&&std::fabs(result.candidate-.285f)<.000001);
+    result=previewFlowDelivery(a.runs,DeliveryRuns,config,flowPolicy,permit);
+    assert(result.status==DeliveryStatus::AcceptedPreview&&std::fabs(result.candidate-.285f)<.000001);
+    // A change within the same reference interval is still invalid.
+    a.windows[0][5].count.edgeRate=60;
+    assert(previewFlowDelivery(a.runs,DeliveryRuns,config,flowPolicy,permit).status==DeliveryStatus::InvalidEvidence);
+    std::cout<<"PASS: 60-Hz-normalized delivery fit with actual 50 Hz reference runs and mixed-rate sessions; intra-run rate change rejected.\n";
+}
 static void invalid(){
     FlowFixture f(100,.29f);WeightEvidenceRun mass[DeliveryRuns]{};massFixture(mass,1.1);
     for(unsigned mask=0;mask<31;++mask){DeliveryPermit denied{{bool(mask&1),bool(mask&2),bool(mask&4)},bool(mask&8),bool(mask&16)};
@@ -75,4 +91,23 @@ static void linked(){FlowFixture f(120,.285f);WeightEvidenceRun mass[DeliveryRun
     assert(gaggia_delivery_calibration_link_check(false,permit,f.baseline,flowPolicy,weightPolicy,f.runs,nullptr,DeliveryRuns-1,out)==unsigned(DeliveryStatus::InvalidEvidence)&&out.candidate==0);
     std::cout<<"Inert replay anchor: both model modes, null evidence, wrong run count and cleared rejected results passed.\n";
 }
-int main(){modelRecovery();invalid();linked();}
+static void durable(const std::string& dir){
+    const std::string a=dir+"/delivery-a",b=dir+"/delivery-b";ProfileSlotIo io(a.c_str(),b.c_str());
+    FlowFixture f(120,.285f);DeliveryBootReview review{flowPolicy,permit,true};DeliveryBootInput in{review,f.runs,DeliveryRuns};
+    const BootStoragePermit boot{true,true,true};DeliveryPreview result{};auto c=f.baseline;
+    assert(restoreDeliveryCalibration(io,c,in,{},result)==JournalResult::Busy&&c.zeroFlowPerClick==f.baseline.zeroFlowPerClick);
+    auto noEvidence=in;noEvidence.runs=nullptr;noEvidence.count=0;
+    assert(restoreDeliveryCalibration(io,c,noEvidence,boot,result)==JournalResult::Unavailable);
+    assert(restoreDeliveryCalibration(io,c,in,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.285f)<.000001f);
+    assert(c.minPressure==f.baseline.minPressure&&c.maxPressure==f.baseline.maxPressure&&c.mainsHz==f.baseline.mainsHz);
+    c=f.baseline;assert(restoreDeliveryCalibration(io,c,noEvidence,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.285f)<.000001f);
+    auto denied=noEvidence;denied.review.reviewedForController=false;c=f.baseline;assert(restoreDeliveryCalibration(io,c,denied,boot,result)==JournalResult::Busy);
+    auto narrower=noEvidence;narrower.review.policy.maxZeroFlowShift=.001;c=f.baseline;assert(restoreDeliveryCalibration(io,c,narrower,boot,result)==JournalResult::Corrupt);
+    c=f.baseline;c.maxPressure=11;assert(restoreDeliveryCalibration(io,c,noEvidence,boot,result)==JournalResult::Corrupt);
+    FlowFixture newFit(120,.29f);in.runs=newFit.runs;c=f.baseline;assert(restoreDeliveryCalibration(io,c,in,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.29f)<.000001f);
+    assert(::truncate(b.c_str(),8)==0);c=f.baseline;assert(restoreDeliveryCalibration(io,c,noEvidence,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.285f)<.000001f);
+    // Same configuration consumed by real native machine constructor, not a new engine.
+    PumpRegulation pump(c);assert(pump.bindDetectedRate(50)&&pump.perClick(2).valid&&pump.perClick(2).value>PumpRegulation(f.baseline).perClick(2).value);
+    std::cout<<"PASS: local reviewed delivery fit, verified A/B persistence, boot restore, incompatible baseline/policy rejection, interrupted record recovery and normalized pump-model application. Synthetic reference fixture only.\n";
+}
+int main(int argc,char** argv){assert(argc==2);modelRecovery();mixedRates();invalid();linked();durable(argv[1]);}

@@ -1,0 +1,38 @@
+RC9.6 actual focused host verification. No target compile, network packets or device testing.
+Baseline: all five RC9.5 companion checksum entries verified.
+
+--- rc96-tests.txt ---
+Embedded dashboard 127099 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+PASS: display preference validation and storage, temperature conversion, untouched canonical exports.
+PASS: clock schema, projection, connection expiry, holdover, stale status and malformed reply rejection.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+PASS: 10000 wall-clock projections, invalid epochs, offline holdover, stale sync, correction, overflow, reboot.
+
+--- rc96-community.txt ---
+Community browser report validation, exact raw file body, 16KiB UTF-8 bounds, unsupported/skip/missing-token presentation and 15 malformed reports passed.
+Community source workspace: metadata, volume, skip, manual, temperature, exact untouched tokens, optional section insertion, hostile edits and duplicate-key rejection passed. No native conversion.
+Volume/time candidate transition previews: 16 ascending/descending pressure/flow curve cases, matching normalized progress and ambiguous/automatic/skip/manual rejection passed. No controller path.
+101000 host-only volume ramp samples; monotonic bounds, endpoints, no-flow hold, stage reset, rollback latch and invalid input rejection passed. No Gen3 equivalence, controller or hardware authorization.
+PASS: bounded native temporary draft (1280 host bytes), 234 truncated input checks, revision conflicts, immutable snapshots, temperature retention, explicit library copy, discard, simulated reboot and full-library recovery. No target wiring or journal commit.
+PASS: five-source review, exact source digests, wrong names and missing files; synthetic fixtures only, not installed recipes.
+Community preview auth, origin, CSRF, content type, global admission, exact decimal tokens, 32-phase 16KiB boundary, 5 output boundary canaries, 156 truncated prefixes, 1000 malformed documents and no library/selection mutation passed.
+Four independently decoded compatibility reports verified against exact source tokens and feature flags.
+
+--- rc96-budget.txt ---
+Response budget 10240 bytes; native 5508, catalog 1017, trace 4716, maximal-token community 7982 bytes; unchanged full 16384-byte request and identical response through fragmented transport. Host connection sizeof=32560 bytes.
+
+--- rc96-pack.txt ---
+RC9.6 web source inspected: 65 allowlisted files; no target compile.
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+--- rc96-wifi.txt ---
+PASS: offline browser with mocked API; embedded network menu, scan/status/connect/forget, password field clearing and CSRF headers. Mock radio only.
+
+--- rc96-browser.txt ---
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+Verified 427 development files and audited legacy source. Extra development files: []

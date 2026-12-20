@@ -5,6 +5,7 @@
 #include <freertos/queue.h>
 #include <type_traits>
 #include "../../target/LocalInputs.h"
+#include "../../target/SensorDiagnostics.h"
 #include "../../target/LiveTelemetry.h"
 #include "../../target/AdaptiveObservationInput.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
@@ -29,6 +30,7 @@ private:
 };
 static StaticLatest<SamplePublication> pressure;
 static StaticLatest<SamplePublication> temperature;
+static StaticLatest<SensorDiagnostic> pressureDiagnostic,temperatureDiagnostic;
 static StaticLatest<LiveTelemetry> machineView;
 static StaticLatest<AdaptiveObservationPublication> observationEvidence;
 class EspSwitches {
@@ -57,9 +59,13 @@ static EspSwitches runtimeSwitches;
 // ALL shared queue handles are published before the task-creation barrier
 // opens. In particular display must not peek a telemetry queue while the
 // controller is writing its handle during startup.
-bool initRuntimeMailboxes(){return pressure.begin()&&temperature.begin()&&machineView.begin()&&observationEvidence.begin();}
+bool initRuntimeMailboxes(){return pressure.begin()&&temperature.begin()&&machineView.begin()&&observationEvidence.begin()&&pressureDiagnostic.begin()&&temperatureDiagnostic.begin();}
 bool publishPressure(const SamplePublication& p){return pressure.publish(p);}
 bool publishTemperature(const SamplePublication& p){return temperature.publish(p);}
+bool publishPressureDiagnostic(const SensorDiagnostic& d){return pressureDiagnostic.publish(d);}
+bool publishTemperatureDiagnostic(const SensorDiagnostic& d){return temperatureDiagnostic.publish(d);}
+bool readPressureDiagnostic(SensorDiagnostic& d){return pressureDiagnostic.peek(d);}
+bool readTemperatureDiagnostic(SensorDiagnostic& d){return temperatureDiagnostic.peek(d);}
 bool peekPressure(SamplePublication& p){return pressure.peek(p);}
 bool peekTemperature(SamplePublication& p){return temperature.peek(p);}
 bool initRuntimeInputs(){return runtimeSwitches.begin();}

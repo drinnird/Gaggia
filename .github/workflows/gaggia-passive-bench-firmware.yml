@@ -32,6 +32,7 @@ jobs:
       - name: Check cost guard and packaging/release rejection fixtures before lengthy diagnostics
         run: |
           python -B .github/scripts/test_diagnostic_cost_guard.py
+          python -B esp32-dev/tools/esp32_port/diagnostics/test_compile_sdk_targets.py
           python -B .github/scripts/test_verify_runtime_release.py
           python -B .github/scripts/test_package_runtime_bench.py --root esp32-dev/tools/esp32_port/runtime_bench --inspector esp32-dev/tools/esp32_port/diagnostics/inspect_runtime_bench.py
       - name: Verify full browser interface and build offline test preview
@@ -41,10 +42,12 @@ jobs:
           PORT=esp32-dev/tools/esp32_port
           python -B "$PORT/web/embed_dashboard.py" --check
           python -B "$PORT/web/test_profile_dom.py"
+          python -B "$PORT/web/test_delivery_wizard_dom.py"
           python -B "$PORT/diagnostics/build_isolated_web.py"
           python -B "$PORT/diagnostics/test_isolated_web.py"
           GAGGIA_NATIVE_DIRECT=1 python -u -B "$PORT/web/test_native_web.py"
           GAGGIA_PREVIEW_FILE=1 python -B "$PORT/web/test_browser_preview.py"
+          GAGGIA_WIFI_DIRECT=1 python -B "$PORT/web/test_wifi_panel.py"
           python -B "$PORT/web/build_browser_preview.py" --out "$RUNNER_TEMP/gaggia-web-preview/Gaggia-Web-Interface-Preview.html"
       - name: Upload standalone web interface test (not firmware)
         uses: actions/upload-artifact@v4
@@ -66,7 +69,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/gaggia-regression-cache
           key: ${{ steps.regression-key.outputs.key }}
-      - name: Run required fresh or exact-reuse diagnostics and compile both independent USB candidates
+      - name: Run required diagnostics and compile all SDK entry points plus both isolated USB candidates
         env:
           GAGGIA_CACHE_KEY: ${{ steps.regression-key.outputs.key }}
           GAGGIA_FULL_REGRESSION: ${{ inputs.full_regression }}
@@ -111,7 +114,7 @@ jobs:
           path: ${{ runner.temp }}/gaggia-runtime-bundle/
           if-no-files-found: error
           retention-days: 30
-      - name: Upload independently verified RC8.4.3 web USB candidate
+      - name: Upload independently verified RC10-integrated web USB candidate
         uses: actions/upload-artifact@v4
         with:
           name: gaggia-web-usb-candidate-${{ github.run_id }}-${{ github.run_attempt }}
@@ -158,6 +161,6 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/bundle"
           TAG="gaggia-wp54-validated-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" Gaggia-WP54-Runtime-USB-Bench.zip Gaggia-WP54-Runtime-USB-Bench.zip.sha256 Gaggia-WP54-release-gate.json "Gaggia-diagnostics-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip" "$RUNNER_TEMP/web-candidate/Gaggia-WP60-RC8.4.3-Web-USB-Candidate.zip" "$RUNNER_TEMP/web-candidate/Gaggia-WP60-RC8.4.3-Web-USB-Candidate.zip.sha256" --target "$GITHUB_SHA" --prerelease --latest=false --title "WP60 RC8.4.3 isolated web candidate and RC8.3 runtime bench ($GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT)" --notes 'Separate RC8.4.3 web USB candidate: synthetic inputs, passwordless HTTPS for synthetic test only, open fallback AP or USB-configured station, test-only A/B journal, optional unencrypted test Wi-Fi record, unchanged web partition layout and distinct protocol. Verify independent flasher compatibility; never attach to machine. Not hardware qualified. Legacy bench: WP60 RC8.3 (WP54 release asset protocol v1, three-task composition requires Windows flasher v1.3). All 71 diagnostic groups satisfied; unchanged eligible host results may be reused with exact-input provenance. All network/security, compilation and packaging checks run fresh. See diagnostics for fresh/reused counts. Read-only open isolated AP HTTP/TLS dashboard; synthetic controller inputs and logical outputs only; standalone original ESP32 powered by USB and physically disconnected from the machine and adapter. Not operational machine firmware. Download the flat firmware ZIP directly from Assets, not the Actions artifact wrapper. No automatic flash or erase.'
+          gh release create "$TAG" Gaggia-WP54-Runtime-USB-Bench.zip Gaggia-WP54-Runtime-USB-Bench.zip.sha256 Gaggia-WP54-release-gate.json "Gaggia-diagnostics-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip" "$RUNNER_TEMP/web-candidate/Gaggia-WP60-RC10-integrated-Web-USB-Candidate.zip" "$RUNNER_TEMP/web-candidate/Gaggia-WP60-RC10-integrated-Web-USB-Candidate.zip.sha256" --target "$GITHUB_SHA" --prerelease --latest=false --title "WP60 RC10-integrated isolated web candidate and RC8.3 runtime bench ($GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT)" --notes 'Separate RC10-integrated web USB candidate: synthetic inputs, passwordless HTTP and HTTPS for synthetic test only, open captive fallback AP or browser/USB-configured station, test-only A/B journal, optional unencrypted test Wi-Fi record, unchanged web partition layout and distinct protocol. Verify independent flasher compatibility; never attach to machine. Not hardware qualified. Legacy bench: WP60 RC8.3 (WP54 release asset protocol v1, three-task composition requires Windows flasher v1.3). All 71 diagnostic groups satisfied; unchanged eligible host results may be reused with exact-input provenance. All network/security, compilation and packaging checks run fresh. See diagnostics for fresh/reused counts. Read-only open isolated AP HTTP/TLS dashboard; synthetic controller inputs and logical outputs only; standalone original ESP32 powered by USB and physically disconnected from the machine and adapter. Not operational machine firmware. Download the flat firmware ZIP directly from Assets, not the Actions artifact wrapper. No automatic flash or erase.'
           echo "Prerelease: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
           echo "Direct flat firmware ZIP: https://github.com/$GH_REPO/releases/download/$TAG/Gaggia-WP54-Runtime-USB-Bench.zip" >> "$GITHUB_STEP_SUMMARY"

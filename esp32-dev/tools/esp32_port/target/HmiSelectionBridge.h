@@ -2,7 +2,7 @@
 // Bounded cross-owner join. UART owns intent production/result intake;
 // the existing profile service owns catalog, API and receipt collection.
 // Only the controller consumes ProfileSelection. No physical authority.
-#include "LegacyHmiInput.h"
+#include "HmiFavoriteInput.h"
 #include "ProfileApi.h"
 #include "LiveDisplay.h"
 #include "OperationalStatus.h"
@@ -16,7 +16,7 @@ private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free,"HMI requires lock-free mailbox");
     std::atomic<uint32_t> full_{0};T value_{};
 };
-struct HmiSelectionStatus {ProfileResult admission=ProfileResult::Invalid;SelectionReceipt receipt{};HmiAction action=HmiAction::SelectFavorite;uint32_t generation=UINT32_MAX,slot=UINT32_MAX;HmiMainFields main{};uint16_t deciC=0;uint32_t context=0;HmiPhaseFields phase{};int page=-1;DurabilityState storage=DurabilityState::Unavailable;};
+struct HmiSelectionStatus {ProfileResult admission=ProfileResult::Invalid;SelectionReceipt receipt{};HmiAction action=HmiAction::SelectFavorite;uint32_t generation=UINT32_MAX,slot=UINT32_MAX;uint32_t context=0;int page=-1;DurabilityState storage=DurabilityState::Unavailable;};
 // Only sanitized ASCII is allowed on the Nextion command channel. Even a
 // malformed local snapshot must not inject commands or 0xff terminators.
 inline DisplayBatch hmiFavoriteBatch(const HmiFavoriteLabels& labels){
@@ -28,8 +28,6 @@ inline DisplayBatch hmiFavoriteBatch(const HmiFavoriteLabels& labels){
         if(len<=0||size_t(len)>=sizeof cmd||!batch.append(cmd))return {};
     }return batch;
 }
-inline DisplayBatch hmiMainBatch(const HmiMainFields& f){DisplayBatch b;for(size_t i=0;i<f.value.size();++i){if(f.value[i]>10000||!b.number(HmiMainNames[i],int(f.value[i])))return {};}return b;}
-inline DisplayBatch hmiPhaseBatch(int page,const HmiPhaseFields& f){DisplayBatch b;for(size_t i=0;i<hmiPhaseFieldCount(page);++i){if(f.value[i]>10000||!b.number(hmiPhaseField(page,i),int(f.value[i])))return {};}return b;}
 inline DisplayBatch hmiSelectionNotice(const HmiSelectionStatus& s){
     DisplayBatch b;const char* text="Profile unavailable";
     if(s.action==HmiAction::SaveStatus&&s.admission==ProfileResult::Ok){
@@ -41,9 +39,6 @@ inline DisplayBatch hmiSelectionNotice(const HmiSelectionStatus& s){
         default:text="Save unavailable";break;
         }
     }
-    else if(s.action==HmiAction::ProfileTemperature&&s.admission==ProfileResult::Ok)text="Temp in RAM; reselect";
-    else if((s.action==HmiAction::EditMain||s.action==HmiAction::EditPhase)&&s.admission==ProfileResult::Ok)text="Profile in RAM; reselect";
-    else if((s.action==HmiAction::ReadMain||s.action==HmiAction::EditMain||s.action==HmiAction::ReadTemperature||s.action==HmiAction::ReadPhase||s.action==HmiAction::EditPhase)&&s.admission==ProfileResult::Invalid)text="Use web profile editor";
     else if(s.admission==ProfileResult::Ok&&s.receipt.ticket&&s.receipt.result==SelectionResult::Applied)text="Profile selected";
     else if(s.admission==ProfileResult::Busy||(s.admission==ProfileResult::Ok&&s.receipt.result==SelectionResult::Busy))text="Machine busy";
     else if(s.admission==ProfileResult::Conflict)text="Profile changed; retry";
@@ -84,12 +79,6 @@ public:
         }
         if(!hmiQueryPage(v.action,v.page)){publish(s);return;}
         switch(v.action){
-        case HmiAction::ProfileTemperature:s.admission=api.editLocalFavoriteTemperature(v.generation,v.slot,v.deciC);break;
-        case HmiAction::ReadMain:s.admission=api.readLocalMain(v.generation,v.slot,s.main);break;
-        case HmiAction::ReadTemperature:s.admission=api.readLocalFavoriteTemperature(v.generation,v.slot,s.deciC);break;
-        case HmiAction::ReadPhase:s.admission=api.readLocalPhase(v.generation,v.slot,v.page,s.phase);break;
-        case HmiAction::EditPhase:s.admission=api.editLocalPhase(v.generation,v.slot,v.page,v.phase);break;
-        case HmiAction::EditMain:s.admission=api.editLocalMain(v.generation,v.slot,v.main);break;
         case HmiAction::SelectFavorite:
             s.admission=api.submitLocalFavorite(v.generation,v.slot,serviceTicket_);
             if(s.admission==ProfileResult::Ok){serviceIntent_=v;return;}break;

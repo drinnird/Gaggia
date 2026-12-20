@@ -1,0 +1,19 @@
+# RC10-pre8: combined stop preferences, rinse lifecycle and Nextion touch contract
+
+Cumulative source checkpoint based on verified RC10-pre7. No SDK compile, GitHub dispatch, physical display or machine test. No flashable firmware. Embedded candidate identity remains RC9.9 and flasher v1.7 unchanged. Keep the captive portal and recovery AP until physical touchscreen provisioning is qualified. All 71 mandatory verification stages remain unchanged.
+
+## Implemented and tested
+
+- `StopTargetJournal.h`: separate A/B durable preference records for weight, estimated pumped-water volume and time, using the existing boot and maintenance permits, canonical little-endian fields, CRC, sequence and readback. Reject stale revisions, invalid values and uncertain writes; avoid unnecessary writes. No arming state is persisted. Host composition connects the existing Done-only UI callback to real POSIX file writes/fsync/readback and restores the last target on restart without arming. Off retains the saved value. Limits supplied by owner; test limits are not machine limits. Weight is a preference only, not a scale implementation. Target LittleFS paths, ownership scheduling, shared web revision and acknowledgement/arm ordering are not yet integrated.
+- `RinseIntent.h`: local lifecycle candidate, accepts only a retained successfully completed shot, current healthy released switches and a fresh context. A fresh debounced physical brew-switch selection is required to enter Active; raw release exits; conflicting steam/hot water, fault, changed shot or time rollback require release. Return Home disarms when released. No pump or heater command; no actual rinse volume, duration or pressure chosen. Retained shot ID tracked; actual trace recorder exclusion must be verified once a distinct rinse execution mode exists. No invented hydraulic parameters.
+- `HmiFavoriteInput.h`: optional native 0x65 touch frame event decoding; existing legacy mode remains default, old host decoder unchanged. `HmiTouchRoute.h` specifies proposed component IDs for Home (20), Profiles (21), Stop Edit (22), Summary (23), Rinse (24), Settings (25). Paired press/release, page/context confirmation, time limit, and online-only refresh; no direct machine command. Actual panel component IDs, touch events, reset/serial transport invalidation and request/receipt integration not yet bound. This is not an HMI file.
+- `run_wp40_persistence.py` retains original tests and adds combined tests under sanitizers. Existing profile API, display and synthetic packaging rejection suites rerun. No controller algorithm, firmware composition, radio service or release stage changes.
+
+## Outstanding combined milestones
+
+1. Generate and bind actual Nextion pages/fonts and physical UART events (exact display model and wiring remain unconfirmed). Integrate Wi-Fi requests and status, stop target journal under maintenance ownership, acknowledged controller arm, and shared web/UI settings. Add actual clock synchronization and remaining durable settings.
+2. Resolve factory profile phase/ramp semantics and verified conversion, install five native factory defaults; temporary online selection and explicit save. No silent clamping or weight-phase substitutions. See prior source audit.
+3. Qualify separate rinse hydraulic command and execution with fresh physical switch, fault/time/pressure bounds, and frozen shot trace. Verify controller and volume estimation on hardware only after electrical safeguards are qualified.
+4. Full local preflight, target compilation, reviewed flasher compatibility, isolated USB qualification (physically disconnected from machine wiring/mains/sensors/actuators), physical qualification and final release. Last documented actual target build RC8.4.2 run 50440995107-1. No new binaries or production authority here.
+
+Actual executed output: `WP60-RC10-PRE8-local-results.txt`. Full host preflight not run.

@@ -45,6 +45,14 @@ public:
         const auto v=cpsWithPerClick(target,per);
         return v.valid?quantize(v.value/static_cast<float>(c_.mainsHz)):PumpDemand{};
     }
+    // The legacy coefficient is normalized to 60 Hz. Change only the rate,
+    // never the calibrated coefficient or pressure envelope. BrewControl
+    // calls this at a fresh session boundary with a qualified line snapshot.
+    bool bindDetectedRate(unsigned edgeRate){
+        const unsigned hz=edgeRate==50||edgeRate==100?50:edgeRate==60||edgeRate==120?60:0;
+        if(!hz||!c_.valid())return false;
+        c_.mainsHz=hz;return true;
+    }
     unsigned mainsHz()const{return c_.mainsHz;}
 private:
     // Reuse only the exact validated polynomial value for this decision.
@@ -106,4 +114,14 @@ private:
     static unsigned physicalHz(unsigned rate){switch(rate){case 50:case 60:return rate;case 100:case 120:return rate/2;default:return 0;}}
     uint64_t max_;CountSnapshot prior_{};bool active_=false;
 };
+// The legacy quartic has one stationary point, a maximum at about -2.55 bar.
+// Its derivative has two complex roots and one real root; the minimum over
+// any closed interval therefore occurs at an endpoint. Reject a declared
+// model range if the actual runtime polynomial is nonpositive at either end.
+inline bool usablePumpDomain(const PumpCalibration& c){
+    if(!c.valid())return false;
+    const PumpRegulation pump(c);
+    return pump.perClick(c.minPressure).valid&&pump.perClick(c.maxPressure).valid;
+}
+
 }

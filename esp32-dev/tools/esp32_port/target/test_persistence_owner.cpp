@@ -1,7 +1,7 @@
 #include "PersistenceOwner.h"
 #include "ProfileSlotIo.h"
 #include "OperationalBoot.h"
-#include "HmiSelectionBridge.h"
+#include "../host/legacy_hmi/HmiSelectionBridge.h"
 #include "WebHeaders.h"
 #include <filesystem>
 #include <random>

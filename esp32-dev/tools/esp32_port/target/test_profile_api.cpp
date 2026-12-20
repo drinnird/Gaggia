@@ -1,5 +1,5 @@
 #include "ProfileApi.h"
-#include "HmiSelectionBridge.h"
+#include "../host/legacy_hmi/HmiSelectionBridge.h"
 #include "CommunityPreviewApi.h"
 #include "ShadowTransaction.h"
 #include <cassert>
@@ -139,18 +139,39 @@ static void integrated(){
         MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{rate==50||rate==100?50u:60u,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};
         MachineShadow m(settings);assert(m.selectManual(2,0));LineTiming t{};assert(timingFor(rate,t));ShadowPump pump;assert(pump.reset(0));uint64_t now=0;for(int i=0;i<33;++i){now+=t.nominalUs;pump.edge(now,[](uint64_t){return true;});}
         uint64_t edge=now+t.nominalUs,alarm=UINT64_MAX,ctl=now;bool brew=false;
-        auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}assert(pump.stats().fault==ShadowFault::None);f.now=now;f.api.pollSelection();};
+        auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in,now);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}assert(pump.stats().fault==ShadowFault::None);f.now=now;f.api.pollSelection();};
         auto until=[&](MachineMode mode,uint64_t span){uint64_t end=now+span;while(m.view().mode!=mode&&now<end)step();assert(m.view().mode==mode);};
         until(MachineMode::Idle,100000);
         assert(f.call(M::Put,"/api/v1/favorites/1/0/1")==200);HmiSelectionBridge hmi;hmi.poll(now,f.api,f.bank.generation());assert(hmi.submit({hmi.generation(),0,now,HmiAction::SelectFavorite,0,{},0,{},0}));hmi.poll(now,f.api,f.bank.generation());for(int i=0;i<20;++i)step();hmi.poll(now,f.api,f.bank.generation());HmiSelectionStatus hr{};assert(hmi.take(hr)&&hr.receipt.result==SelectionResult::Applied&&hr.receipt.recipe.id==1);assert(f.call(M::Get,"/api/v1/selection/1")==404);
         brew=true;until(MachineMode::Brew,100000);auto start=now;
         v.program.phases[0].stop.timeMs=1500;assert(NativeProfileJson::encode(v,limits,text.data(),text.size(),n)==NativeJsonResult::Ok);assert(f.call(M::Put,"/api/v1/profiles/2/1/1",{text.data(),n})==200);
-        assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/2")==200&&f.result.find("busy")!=std::string::npos);
+        assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/2")==200&&f.result.find("busy")!=std::string::npos);
         until(MachineMode::ShotComplete,2000000);assert(now-start>=500000&&now-start<550000);
-        brew=false;until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/3")==200&&f.result.find("applied")!=std::string::npos);
+        brew=false;until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/3/1/2")==202);for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/3")==200&&f.result.find("applied")!=std::string::npos);
         brew=true;until(MachineMode::Brew,100000);start=now;until(MachineMode::ShotComplete,2000000);assert(now-start>=1500000&&now-start<1550000);
+        brew=false;until(MachineMode::Idle,100000);
+        // Manual modes are selections only: no demand before local switch activation.
+        assert(f.call(M::Post,"/api/v1/manual/1/60/20",{},readOnly)==403);
+        for(auto path:{"/api/v1/manual/2/60/20","/api/v1/manual/1/0/20","/api/v1/manual/0/121/60","/api/v1/stop-arm/3/40","/api/v1/stop-arm/1/181","/api/v1/stop-arm/2/201"})assert(f.call(M::Post,path)==400);
+        assert(f.call(M::Post,"/api/v1/manual/1/60/20")==202);
+        assert(f.call(M::Post,"/api/v1/stop-arm/1/2")==409);
+        for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/4")==200&&f.result.find("applied")!=std::string::npos&&m.manualSelected());
+        assert(m.view().mode==MachineMode::Idle&&m.view().grant.demand.pump==0);
+        assert(f.call(M::Post,"/api/v1/stop-arm/1/2")==202);
+        for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/5")==200&&f.result.find("applied")!=std::string::npos);
+        brew=true;until(MachineMode::Brew,100000);start=now;until(MachineMode::ShotComplete,3000000);assert(now-start>=2000000&&now-start<2050000);
+        for(int i=0;i<50;++i){step();}assert(m.view().mode==MachineMode::ShotComplete&&m.view().grant.demand.pump==0);
+        brew=false;until(MachineMode::Idle,100000);
+        assert(f.call(M::Post,"/api/v1/manual/0/20/60")==202);for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/6")==200&&f.result.find("applied")!=std::string::npos);
+        assert(f.call(M::Post,"/api/v1/stop-arm/2/5")==202);for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/7")==200&&f.result.find("applied")!=std::string::npos);
+        brew=true;until(MachineMode::Brew,100000);until(MachineMode::ShotComplete,10000000);assert(m.view().grant.demand.pump==0);
+        brew=false;until(MachineMode::Idle,100000);
+        // A stale request is rejected even when the controller is idle.
+        assert(f.call(M::Post,"/api/v1/stop-arm/1/2")==202);assert(f.selection.consume(m,{},now+500001));
+        assert(f.call(M::Get,"/api/v1/selection/8")==200&&f.result.find("invalid")!=std::string::npos);
     }
     std::cout<<"4 end-to-end API selection and active-shot edit-isolation extraction pairs passed across all four zero-cross rates.\n";
+    std::cout<<"4 manual-pressure/time-stop and 4 manual-flow/volume-stop API/controller workflows passed; no remote start, held-switch restart or stale stop arm.\n";
 }
 
 // Virtual workload isolation: compare complete logical output sequences with
@@ -164,7 +185,7 @@ static std::vector<WorkObservation> workload(unsigned rate,bool busy){
     MachineSettings settings{{1,170,-.2f,12,150000,30000,20000,20000,180000000},{rate==50||rate==100?50u:60u,.27f,-.2f,12},50000,120000,limits,{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};
     MachineShadow m(settings);assert(m.selectManual(2,0));LineTiming t{};assert(timingFor(rate,t));ShadowPump pump;assert(pump.reset(0));uint64_t now=0;for(int i=0;i<33;++i){now+=t.nominalUs;pump.edge(now,[](uint64_t){return true;});}
     uint64_t edge=now+t.nominalUs,alarm=UINT64_MAX,ctl=now,nextWork=0;bool brew=false;std::vector<WorkObservation> trace;unsigned work=0;uint32_t ticket=1;bool pending=false;
-    auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}const auto stats=pump.stats();const auto view=m.view();assert(stats.fault==ShadowFault::None);f.now=now;f.api.pollSelection();
+    auto step=[&](){now=std::min({edge,alarm,ctl});if(now==alarm){pump.expired(now);alarm=UINT64_MAX;}if(now==edge){pump.edge(now,[](uint64_t){return true;});if(pump.stats().pending)alarm=now+t.gateUs;edge+=t.nominalUs;}if(now==ctl){MachineInput in{{93,now,true},{3,now,true},brew?Selection::Brew:Selection::None,brew,false};f.selection.consume(m,in,now);ShadowTransaction plan(now,pump.stats());m.tick(now,in,plan);assert(plan.commit(now,20000,pump));ctl+=5000;}const auto stats=pump.stats();const auto view=m.view();assert(stats.fault==ShadowFault::None);f.now=now;f.api.pollSelection();
         if(pending){assert(f.call(M::Get,"/api/v1/selection/"+std::to_string(ticket),{},readOnly)==200);if(f.result.find("pending")==std::string::npos){assert(f.result.find("busy")!=std::string::npos);pending=false;}}
         if(busy&&brew&&view.mode==MachineMode::Brew&&now>=nextWork){nextWork=now+100000;const auto gen=f.bank.generation(),rev=f.bank.find(1)->revision;const std::string base=std::to_string(gen)+"/1/"+std::to_string(rev);
             assert(f.call(M::Get,"/api/v1/catalog/"+std::to_string(gen)+"/0",{},readOnly)==200);assert(f.call(M::Get,"/api/v1/profiles/"+base,{},readOnly)==200);
@@ -177,7 +198,7 @@ static std::vector<WorkObservation> workload(unsigned rate,bool busy){
         trace.emplace_back(now,unsigned(view.mode),unsigned(view.fault),view.grant.demand.pump,view.grant.demand.heat,view.grant.demand.valve,view.grant.allowed,stats.logicalGate,view.grant.expires,stats.activations,stats.arms,stats.callbacks);
     };
     auto until=[&](MachineMode mode,uint64_t span){uint64_t end=now+span;while(m.view().mode!=mode&&now<end)step();assert(m.view().mode==mode);};
-    until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/1/1/1")==202);for(int i=0;i<20;++i)step();assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("applied")!=std::string::npos);
+    until(MachineMode::Idle,100000);assert(f.call(M::Post,"/api/v1/select/1/1/1")==202);for(int i=0;i<20;++i){step();}assert(f.call(M::Get,"/api/v1/selection/1")==200&&f.result.find("applied")!=std::string::npos);
     brew=true;until(MachineMode::Brew,100000);const auto start=now;until(MachineMode::ShotComplete,31000000);assert(now-start>=30000000&&now-start<30100000);if(busy)assert(work>=290&&previews>=29);brew=false;until(MachineMode::Idle,100000);return trace;
 }
 static void isolation(){size_t compared=0;for(unsigned rate:{50u,60u,100u,120u}){const auto clean=workload(rate,false),loaded=workload(rate,true);assert(clean==loaded);compared+=clean.size();}std::cout<<compared<<" identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs including at least 116 maximum-size community previews; not physical scheduling evidence.\n";}
@@ -187,9 +208,9 @@ static void hmiTemperature(){
     HmiFavoriteQuery query;FavoriteIntent intent{};uint64_t now=1000000;assert(hmiTriggerRoute(1,7)==HmiTriggerRoute::Temperature&&hmiTriggerRoute(1,8)==HmiTriggerRoute::Unsupported&&hmiTriggerRoute(9,7)==HmiTriggerRoute::Unsupported);
     auto send=[&](const uint8_t*,size_t n){return n;};assert(query.trigger(now,2,7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));assert(query.sending()&&query.send(++now,send));assert(query.number(++now,95,intent)&&intent.action==HmiAction::ProfileTemperature&&intent.deciC==950);
     HmiSelectionBridge bridge;assert(bridge.submit(intent));bridge.poll(now,api,bank.generation());HmiSelectionStatus result{};assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&bank.find(id)->program.temperatureC==95&&bank.find(id)->program.phases[0].end==2);
-    uint16_t current=0;assert(api.readLocalFavoriteTemperature(bank.generation(),0,current)==ProfileResult::Ok&&current==950);
+    uint16_t current=0;assert(LegacyHmiProfileAccess::readLocalFavoriteTemperature(api,bank.generation(),0,current)==ProfileResult::Ok&&current==950);
     FavoriteIntent read{bank.generation(),0,now,HmiAction::ReadTemperature};read.context=17;read.page=7;assert(bridge.submit(read));bridge.poll(now,api,bank.generation());assert(bridge.take(result)&&result.admission==ProfileResult::Ok&&result.context==17&&result.deciC==950);
-    assert(api.editLocalFavoriteTemperature(2,0,930)==ProfileResult::Conflict);assert(api.editLocalFavoriteTemperature(bank.generation(),0,990)==ProfileResult::Invalid);
+    assert(LegacyHmiProfileAccess::editLocalFavoriteTemperature(api,2,0,930)==ProfileResult::Conflict);assert(LegacyHmiProfileAccess::editLocalFavoriteTemperature(api,bank.generation(),0,990)==ProfileResult::Invalid);
     query.reset();assert(query.trigger(now,bank.generation(),7,now,HmiAction::ProfileTemperature));assert(query.send(++now,send));assert(!query.number(++now,1,intent));query.pageChanged(0);assert(!query.send(++now,send));assert(!query.number(++now,95,intent));
     std::cout<<"Nextion profile temperature: two numeric reads, shared bank edit, stale generation, range and page-change rejection passed.\n";
 }
@@ -209,7 +230,7 @@ static void hmiMain(){
     for(size_t i=0;i<7;++i){std::string wire;while(q.sending()){assert(q.send(++now,[&](const uint8_t* p,size_t size){auto k=std::min<size_t>(3,size);wire.append(reinterpret_cast<const char*>(p),k);return k;}));}assert(wire==std::string("get ")+HmiMainNames[i]+std::string(3,char(255)));assert(q.number(++now,projection.value[i],intent)==(i==6));}
     assert(bridge.submit(intent));bridge.poll(now,f.api,2);assert(bridge.take(reply)&&reply.admission==ProfileResult::Ok);const auto* record=f.bank.find(1);assert(record&&record->revision==2&&record->program.phases[0].end==3.5f&&record->program.phases[0].transitionMs==7000&&record->program.phases[0].stop.timeMs==30000&&record->program.stop.weight==36);
     assert(f.call(M::Get,"/api/v1/profiles/3/1/2")==200);NativeRecipe fromWeb{};assert(NativeProfileJson::decode(f.result.data(),f.result.size(),limits,fromWeb)==NativeJsonResult::Ok&&fromWeb.program.phases[0].end==3.5f);
-    assert(f.api.editLocalMain(2,0,projection)==ProfileResult::Conflict);auto bad=projection;bad.value[1]=0;assert(f.api.editLocalMain(3,0,bad)==ProfileResult::Invalid);bad=projection;bad.value[3]=999;assert(f.api.editLocalMain(3,0,bad)==ProfileResult::Invalid);assert(f.bank.generation()==3);
+    assert(LegacyHmiProfileAccess::editLocalMain(f.api,2,0,projection)==ProfileResult::Conflict);auto bad=projection;bad.value[1]=0;assert(LegacyHmiProfileAccess::editLocalMain(f.api,3,0,bad)==ProfileResult::Invalid);bad=projection;bad.value[3]=999;assert(LegacyHmiProfileAccess::editLocalMain(f.api,3,0,bad)==ProfileResult::Invalid);assert(f.bank.generation()==3);
     Program incompatible=record->program;incompatible.phases[0].start=-1;assert(!projectHmiMain(incompatible,bad));incompatible=record->program;incompatible.count=2;assert(!projectHmiMain(incompatible,bad));incompatible=record->program;incompatible.adaptive.learning=0;assert(!projectHmiMain(incompatible,bad));
     assert(q.trigger(now,3,3,now,HmiAction::EditMain)&&q.send(++now,send)&&!q.number(++now,1,intent));q.pageChanged(7);assert(!q.send(++now,send)&&!q.number(++now,1,intent));
     std::cout<<"Nextion main profile: exact projection, eight fragmented reads, native roundtrip, web readback, revision/units/page rejection and untouched stop rules passed.\n";
@@ -229,15 +250,15 @@ static void hmiPhases(){
             const auto gen=f.bank.generation();FavoriteIntent intent{};HmiSelectionStatus receipt{};assert(hmiTriggerRoute(1,page)==HmiTriggerRoute::EditPhase);
             assert(q.trigger(now,gen,page,now,HmiAction::ReadPhase)&&q.send(++now,send)&&q.number(++now,1,intent));intent.context=42;
             assert(bridge.submit(intent));bridge.poll(now,f.api,gen);assert(bridge.take(receipt)&&receipt.admission==ProfileResult::Ok&&receipt.context==42&&receipt.page==page);
-            auto values=receipt.phase;assert(hmiPhaseBatch(page,values).size>0);auto bad=values;bad.value[0]=0;assert(f.api.editLocalPhase(gen,0,page,bad)==ProfileResult::Invalid);
+            auto values=receipt.phase;assert(hmiPhaseBatch(page,values).size>0);auto bad=values;bad.value[0]=0;assert(LegacyHmiProfileAccess::editLocalPhase(f.api,gen,0,page,bad)==ProfileResult::Invalid);
             if(page==1){values.value[2]=6;values.value[4]=35;}else if(page==2){values.value[1]=4;values.value[2]=25;}else {values.value[2]=35;values.value[6]=5;}
             assert(q.trigger(now,gen,page,now,HmiAction::EditPhase)&&q.send(++now,send)&&!q.number(++now,1,intent));
             for(size_t i=0;i<hmiPhaseFieldCount(page);++i){std::string wire;while(q.sending())assert(q.send(++now,[&](const uint8_t* b,size_t n){auto k=std::min<size_t>(n,2);wire.append(reinterpret_cast<const char*>(b),k);return k;}));assert(wire==std::string("get ")+hmiPhaseField(page,i)+std::string(3,char(255)));assert(q.number(++now,values.value[i],intent)==(i+1==hmiPhaseFieldCount(page)));}
-            assert(bridge.submit(intent));bridge.poll(now,f.api,gen);assert(bridge.take(receipt)&&receipt.admission==ProfileResult::Ok);assert(f.api.editLocalPhase(gen,0,page,values)==ProfileResult::Conflict);
-            HmiPhaseFields projected{};assert(f.api.readLocalPhase(gen+1,0,page,projected)==ProfileResult::Ok&&projected.value==values.value);
+            assert(bridge.submit(intent));bridge.poll(now,f.api,gen);assert(bridge.take(receipt)&&receipt.admission==ProfileResult::Ok);assert(LegacyHmiProfileAccess::editLocalPhase(f.api,gen,0,page,values)==ProfileResult::Conflict);
+            HmiPhaseFields projected{};assert(LegacyHmiProfileAccess::readLocalPhase(f.api,gen+1,0,page,projected)==ProfileResult::Ok&&projected.value==values.value);
         }
         const auto gen=f.bank.generation();const auto* saved=f.bank.find(id);assert(saved->program.phases[0].stop.timeMs==6000&&saved->program.phases[0].stop.pressureAbove==3.5f&&saved->program.phases[1].end==2.5f&&saved->program.phases[2].end==3.5f&&saved->program.phases[3].stop.timeMs==5000&&saved->program.phases[4].stop.timeMs==30000&&saved->program.stop.weight==36);
-        HmiMainFields m{};assert(f.api.readLocalMain(gen,0,m)==ProfileResult::Ok);m.value[3]=40;assert(f.api.editLocalMain(gen,0,m)==ProfileResult::Ok);
+        HmiMainFields m{};assert(LegacyHmiProfileAccess::readLocalMain(f.api,gen,0,m)==ProfileResult::Ok);m.value[3]=40;assert(LegacyHmiProfileAccess::editLocalMain(f.api,gen,0,m)==ProfileResult::Ok);
         assert(f.call(M::Get,"/api/v1/profiles/6/1/5")==200);NativeRecipe web{};assert(NativeProfileJson::decode(f.result.data(),f.result.size(),limits,web)==NativeJsonResult::Ok&&web.program.phases[4].end==4&&web.program.phases[2].end==3.5f&&web.program.stop.weight==36);
         HmiPhaseFields no{};auto unsafe=web.program;unsafe.phases[0].meta.preinfusionTarget=3;assert(!projectHmiPhase(unsafe,1,no));unsafe=web.program;unsafe.phases[3].stop.weight=1;assert(!projectHmiPhase(unsafe,12,no));unsafe=web.program;unsafe.phases[1].stop.pressureAbove=.123f;assert(!projectHmiPhase(unsafe,2,no));
         FavoriteIntent intent{};assert(q.trigger(now,6,12,now,HmiAction::EditPhase)&&q.send(++now,send)&&!q.number(++now,1,intent));q.pageChanged(3);assert(!q.send(++now,send)&&!q.number(++now,1,intent));

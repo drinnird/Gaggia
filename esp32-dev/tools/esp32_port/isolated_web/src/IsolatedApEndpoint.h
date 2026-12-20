@@ -52,38 +52,45 @@ public:
         int reuse=1;if(lwip_setsockopt(listener_,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof reuse)!=0){shutdown();return false;}
         sockaddr_in local{};local.sin_family=AF_INET;local.sin_port=htons(443);local.sin_addr.s_addr=address;
         if(!nonblocking(listener_)||lwip_bind(listener_,reinterpret_cast<const sockaddr*>(&local),sizeof(local))!=0||lwip_listen(listener_,1)!=0){shutdown();return false;}
+        plainListener_=lwip_socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);local.sin_port=htons(80);
+        if(plainListener_<0||lwip_setsockopt(plainListener_,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof reuse)!=0||!nonblocking(plainListener_)||lwip_bind(plainListener_,reinterpret_cast<const sockaddr*>(&local),sizeof(local))!=0||lwip_listen(plainListener_,1)!=0){shutdown();return false;}
         bound_=address;return true;
     }
     AcceptState accept(){
         if(listener_<0||peer_>=0)return AcceptState::Error;
-        peer_=lwip_accept(listener_,nullptr,nullptr);
-        if(peer_<0)return wouldWait()?AcceptState::Wait:AcceptState::Error;
-        if(!nonblocking(peer_)||mbedtls_ssl_setup(&ssl_,&conf_)!=0){drop();return AcceptState::Error;}
-        mbedtls_ssl_set_bio(&ssl_,this,sendBytes,receiveBytes,nullptr);return AcceptState::Accepted;
+        for(unsigned i=0;i<2;++i){tls_=i==0?preferTls_:!preferTls_;peer_=lwip_accept(tls_?listener_:plainListener_,nullptr,nullptr);if(peer_>=0)break;if(!wouldWait())return AcceptState::Error;}
+        if(peer_<0)return AcceptState::Wait;
+        preferTls_=!tls_;
+        if(!nonblocking(peer_)||(tls_&&mbedtls_ssl_setup(&ssl_,&conf_)!=0)){drop();return AcceptState::Error;}
+        if(tls_)mbedtls_ssl_set_bio(&ssl_,this,sendBytes,receiveBytes,nullptr);
+        return AcceptState::Accepted;
     }
     HandshakeState handshake(){
         if(peer_<0||established_)return HandshakeState::Error;
+        if(!tls_){established_=true;return HandshakeState::Established;}
         const int r=mbedtls_ssl_handshake_step(&ssl_);
         if(r==0){if(ssl_.state==MBEDTLS_SSL_HANDSHAKE_OVER){established_=true;return HandshakeState::Established;}return HandshakeState::Progress;}
         return isWait(r)?HandshakeState::Wait:HandshakeState::Error;
     }
-    HandshakeState closeNotify(){if(!established_)return HandshakeState::Error;const int r=mbedtls_ssl_close_notify(&ssl_);return r==0?HandshakeState::Established:isWait(r)?HandshakeState::Wait:HandshakeState::Error;}
-    TransportIo read(char* p,size_t n){return established_?ioResult(mbedtls_ssl_read(&ssl_,reinterpret_cast<unsigned char*>(p),n)):TransportIo{};}
-    TransportIo write(const char* p,size_t n){return established_?ioResult(mbedtls_ssl_write(&ssl_,reinterpret_cast<const unsigned char*>(p),n)):TransportIo{};}
+    bool verifiedTls()const{return established_&&tls_;}
+    HandshakeState closeNotify(){if(!established_)return HandshakeState::Error;if(!tls_)return HandshakeState::Established;const int r=mbedtls_ssl_close_notify(&ssl_);return r==0?HandshakeState::Established:isWait(r)?HandshakeState::Wait:HandshakeState::Error;}
+    TransportIo read(char* p,size_t n){return established_?(tls_?ioResult(mbedtls_ssl_read(&ssl_,reinterpret_cast<unsigned char*>(p),n)):plainIo(lwip_recv(peer_,p,n,0))):TransportIo{};}
+    TransportIo write(const char* p,size_t n){return established_?(tls_?ioResult(mbedtls_ssl_write(&ssl_,reinterpret_cast<const unsigned char*>(p),n)):plainIo(lwip_send(peer_,p,n,0))):TransportIo{};}
     void drop(){established_=false;mbedtls_ssl_free(&ssl_);mbedtls_ssl_init(&ssl_);if(peer_>=0){lwip_close(peer_);peer_=-1;}}
-    void shutdown(){drop();if(listener_>=0){lwip_close(listener_);listener_=-1;}bound_=0;}
+    void shutdown(){drop();if(listener_>=0){lwip_close(listener_);listener_=-1;}if(plainListener_>=0){lwip_close(plainListener_);plainListener_=-1;}bound_=0;}
     void clear(){shutdown();clearConfig();}
 private:
     inline static const int suites_[]={MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,0};
-    static uint32_t apAddress(){const auto mode=WiFi.getMode();if(mode!=WIFI_AP&&mode!=WIFI_STA)return 0;if(mode==WIFI_STA&&WiFi.status()!=WL_CONNECTED)return 0;auto* netif=esp_netif_get_handle_from_ifkey(mode==WIFI_AP?"WIFI_AP_DEF":"WIFI_STA_DEF");esp_netif_ip_info_t info{};if(!netif||esp_netif_get_ip_info(netif,&info)!=ESP_OK||!info.ip.addr||(mode==WIFI_AP&&info.ip.addr!=inet_addr("192.168.4.1")))return 0;return info.ip.addr;}
+    static uint32_t apAddress(){const auto mode=WiFi.getMode();if(mode!=WIFI_AP&&mode!=WIFI_AP_STA&&mode!=WIFI_STA)return 0;if(mode==WIFI_STA&&WiFi.status()!=WL_CONNECTED)return 0;auto* netif=esp_netif_get_handle_from_ifkey(mode!=WIFI_STA?"WIFI_AP_DEF":"WIFI_STA_DEF");esp_netif_ip_info_t info{};if(!netif||esp_netif_get_ip_info(netif,&info)!=ESP_OK||!info.ip.addr||(mode!=WIFI_STA&&info.ip.addr!=inet_addr("192.168.4.1")))return 0;return info.ip.addr;}
     static bool nonblocking(int fd){return fcntl(fd,F_SETFL,O_NONBLOCK)==0;}
     static bool wouldWait(){return errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR;}
     static bool isWait(int r){return r==MBEDTLS_ERR_SSL_WANT_READ||r==MBEDTLS_ERR_SSL_WANT_WRITE;}
     static int random(void* ctx,unsigned char* p,size_t n){auto& e=*static_cast<IsolatedApEndpoint*>(ctx);return e.linkReady()&&e.rng_(e.ctx_,p,n)?0:MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;}
     static int sendBytes(void* ctx,const unsigned char* p,size_t n){auto& e=*static_cast<IsolatedApEndpoint*>(ctx);const int r=lwip_send(e.peer_,p,n,0);return r>=0?r:wouldWait()?MBEDTLS_ERR_SSL_WANT_WRITE:MBEDTLS_ERR_SSL_INTERNAL_ERROR;}
     static int receiveBytes(void* ctx,unsigned char* p,size_t n){auto& e=*static_cast<IsolatedApEndpoint*>(ctx);const int r=lwip_recv(e.peer_,p,n,0);return r>=0?r:wouldWait()?MBEDTLS_ERR_SSL_WANT_READ:MBEDTLS_ERR_SSL_INTERNAL_ERROR;}
+    static TransportIo plainIo(int r){if(r>0)return {TransportIoState::Progress,size_t(r)};if(r==0)return {TransportIoState::End,0};if(wouldWait())return {TransportIoState::Wait,0};return {};}
     static TransportIo ioResult(int r){if(r>0)return {TransportIoState::Progress,size_t(r)};if(isWait(r))return {TransportIoState::Wait,0};if(r==0||r==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)return {TransportIoState::End,0};return {};}
     void clearConfig(){configured_=false;mbedtls_ssl_config_free(&conf_);mbedtls_x509_crt_free(&cert_);mbedtls_pk_free(&key_);mbedtls_ssl_config_init(&conf_);mbedtls_x509_crt_init(&cert_);mbedtls_pk_init(&key_);}
-    WebEntropy rng_;void* ctx_;mbedtls_ssl_config conf_{};mbedtls_x509_crt cert_{};mbedtls_pk_context key_{};mbedtls_ssl_context ssl_{};int listener_=-1,peer_=-1;uint32_t bound_=0;bool configured_=false,established_=false;
+    WebEntropy rng_;void* ctx_;mbedtls_ssl_config conf_{};mbedtls_x509_crt cert_{};mbedtls_pk_context key_{};mbedtls_ssl_context ssl_{};int listener_=-1,plainListener_=-1,peer_=-1;uint32_t bound_=0;bool configured_=false,established_=false,tls_=true,preferTls_=false;
 };
 }

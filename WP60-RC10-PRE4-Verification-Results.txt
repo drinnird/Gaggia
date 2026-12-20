@@ -1,0 +1,10 @@
+Live display: 131 partial-write interleavings; 1201 legacy pressure encoding checks; snapshot, stale-data, page framing, fault and consecutive-shot tests passed
+Host-only LCD 320x240 projection: 115200 timestamp/validity combinations, bounds, gaps, missing/nonfinite samples and page rollover passed. No controller or HMI execution.
+Wi-Fi provisioning gate: credential bounds/bytes, idle gate, queue rejection, duplicate/stale completion, cancellation, timeout/drain, clock rollback passed (host only).
+Wi-Fi scan catalog: 65536 frequency cases, bounded scan rows, unsupported auth, byte-safe labels, stale/cancelled selection, exact SSID dispatch passed (host only).
+Station join: 8192 evidence combinations, DHCP delay, deadline, duplicate begin, cancellation, clock rollback and overflow passed (host policy only).
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+Final isolated source/packaging fixture rerun after listener readiness reporting adjustment: PASS.
+Verified 451 development files and audited legacy source. Extra development files: [].
+71 stage definitions byte-identical to pre3. No full preflight, SDK build, physical Nextion, actual Wi-Fi or machine testing.

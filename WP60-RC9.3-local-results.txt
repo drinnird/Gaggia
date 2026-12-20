@@ -1,0 +1,61 @@
+WP60 RC9.3 focused host verification
+No ESP32 target compilation, full 71-stage CI run, physical ESP32/machine testing or paid GitHub build.
+The native HTTPS, adaptive and budget tests ran before final UI-only undo/shading changes. The final DOM, dashboard, preview, package and source tests ran after those changes.
+An initial direct node test_adaptive_guide.js invocation omitted the mandatory output path and exited with ERR_INVALID_ARG_TYPE. The proper runner and native decoder tests then passed; no assertion was relaxed.
+
+=== Native JS serializer and new stage fixture: exit 0 ===
+Native browser editor: full field round trip, exact decimal and raw import preservation, new/edit/copy identities, generation conflict, receipt validation, invalid numeric/name/schema inputs and 1000 malformed catalog pages passed.
+Native v2 browser round trip, phase reordering, inheritance and invalid temperature schema passed.
+Native v3 browser round trip, exact token, raw import, explicit disable and invalid learning policy rejection passed.
+Profile Studio: eight stage types, exact timing and temperature alignment, disabled-stage filtering, unchanged schema, restore, all-off and adaptive dependency rejection passed.
+
+=== Existing adaptive guide + native decoder: exit 0 ===
+400 guided v3 drafts, exact second-to-ms conversion, invalid guide inputs, native editor reopen and no global time cap passed.
+400 browser-generated recipes accepted by actual native decoder; 1000 full-ring, phase rollback, invalid evidence, repeated boundary and timestamp rollback cases passed. Observer=200 B.
+
+=== Response budget: exit 0 ===
+Response budget 10240 bytes; native 5508, catalog 1017, trace 4716, maximal-token community 7982 bytes; unchanged full 16384-byte request and identical response through fragmented transport. Host connection sizeof=32560 bytes.
+
+=== Final dashboard C++/JS/CSP: exit 0 ===
+Embedded dashboard 113287 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+PASS: display preference validation and storage, temperature conversion, untouched canonical exports.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+
+=== Final Chromium integrated profile editor: exit 0 ===
+Profile Studio DOM: named stage insertion, actual pointer drag, keyboard ramp edit, toggles remove all handles and restore values, filtered save passed.
+Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. Guided adaptive draft validation and explicit save/reopen also passed. Calibration frozen/actual units, both errors, uncertainty, one measurement and malformed-report clearing also passed. No actual target network.
+
+=== Final standalone offline preview: exit 0 ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+
+=== Earlier integrated revision: Chromium + native C++ HTTPS: exit 0 ===
+PASS: real Chromium + loopback HTTPS + native C++ authentication, telemetry and trace, profile creation/edit/deletion, v2 phase reorder and JSON round-trip, v3 adaptive export, unsaved draft logout guard, community inspection, selection/favorite, settings, calibration unavailable, local POSIX persistence/reboot, revocation, CSRF and remote-start rejection. Host-only; no ESP32 or physical authority.
+
+=== Final isolated package fixture: exit 0 ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+=== 71-stage synthetic release gate rejection fixture: exit 0 ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+=== Original preset threshold audit: exit 0 ===
+"IUIUIU Classic" preinfusionFilled=600 preinfusionFlowVol=3.f preinfusionFlowTime=20 setpoint=93
+"Londinium" preinfusionFilled=650 preinfusionFlowVol=9.f preinfusionFlowTime=10 setpoint=92
+"Adaptive" preinfusionFilled=600 preinfusionFlowVol=7.f preinfusionFlowTime=20 setpoint=95
+"Filter 2.1" preinfusionFilled=600 preinfusionFlowVol=4.f preinfusionFlowTime=15 setpoint=89
+"Blooming espresso" preinfusionFilled=650 preinfusionFlowVol=4.f preinfusionFlowTime=20 setpoint=93
+Original threshold 600: rejected; 200 control accepted (synthetic policy only).
+Original threshold 650: rejected; 200 control accepted (synthetic policy only).
+Original threshold 600: rejected; 200 control accepted (synthetic policy only).
+Original threshold 600: rejected; 200 control accepted (synthetic policy only).
+Original threshold 650: rejected; 200 control accepted (synthetic policy only).
+PASS: isolated field-rejection audit, not full recipe translation or equivalence.
+
+=== Final source integrity: exit 0 ===
+Verified 418 development files and audited legacy source. Extra development files: []
+
+11/11 selected final/representative host checks passed. Source lock: 418 development files. 71 mandatory gate definitions unchanged. Package test is a synthetic fixture, not an actual target build.

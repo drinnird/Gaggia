@@ -8,7 +8,10 @@ namespace gaggia::target {
 // Core-0 service-owner only. Bounded RAM, no flash, locks or controller calls.
 // Sample slots select the newest real observation: never interpolate, replay,
 // or force an espresso to stop when history capacity is exceeded.
-enum TraceFlag : uint8_t { TracePressure=1, TraceTemp=2, TraceEstimate=4, TraceDemand=8, TraceGap=16 };
+enum TraceFlag : uint8_t { TracePressure=1, TraceTemp=2, TraceEstimate=4, TraceDemand=8, TraceGap=16, TraceHeatKnown=32, TraceHeatOn=64 };
+// Read-only logical heater request, never measured heater current or duty cycle.
+// An expired/future grant is unknown, not off. A committed denied grant is off.
+inline bool logicalHeatKnown(const control::Grant& g,uint64_t at){return !g.allowed||(g.issued<=at&&at<g.expires);}
 struct TracePoint {
     uint64_t elapsedUs=0;
     float pressure=0,temp=0,flow=0,weight=0,water=0;
@@ -50,6 +53,7 @@ public:
         if(s.shotAvailable&&s.shot.valid&&std::isfinite(s.shot.flow)&&s.shot.flow>=0&&std::isfinite(s.shot.weight)&&std::isfinite(s.shot.water)&&s.shot.water>=0){p.flags|=TraceEstimate;p.flow=s.shot.flow;p.weight=s.shot.weight;p.water=s.shot.water;}
         // Logical demand only, not a measured physical activation.
         const auto& grant=s.view.grant;
+        if(logicalHeatKnown(grant,s.captured)){p.flags|=TraceHeatKnown;if(grant.allowed&&grant.demand.heat)p.flags|=TraceHeatOn;}
         if(!grant.allowed){p.flags|=TraceDemand;p.pump=0;}
         else if(grant.issued<=s.captured&&s.captured<grant.expires&&std::isfinite(grant.demand.pump)&&grant.demand.pump>=0&&grant.demand.pump<=100){p.flags|=TraceDemand;p.pump=static_cast<uint8_t>(grant.demand.pump);}
         if(summary_.count==Capacity){points_[head_]=p;head_=wrap(head_+1);++summary_.discarded;}

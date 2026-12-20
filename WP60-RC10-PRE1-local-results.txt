@@ -1,0 +1,16 @@
+RC10-pre1 verification - development host only
+RC9.9 companion SHA256 verification:
+Gaggia-WP60-RC9.9-Development-Source.zip: OK
+Gaggia-RC9.9-Web-Preview.html: OK
+Gaggia-RC9.9-Development-Notes.md: OK
+Gaggia-RC9.9-Release-Roadmap.md: OK
+Gaggia-RC9.9-Verification-Results.txt: OK
+
+Live display: 131 partial-write interleavings; 1201 legacy pressure encoding checks; snapshot, stale-data, page framing, fault and consecutive-shot tests passed
+Host-only LCD 320x240 projection: 115200 timestamp/validity combinations, bounds, gaps, missing/nonfinite samples and page rollover passed. No controller or HMI execution.
+Offline Chromium preview: 320x240 bounds, disabled weight, simulated manual/time/volume, switch reset, power cycle, 30-second graph paging passed; no physical operation.
+Verified 443 development files and audited legacy source. Extra development files: []
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+No target compilation, physical testing or full 71-stage CI execution performed. Release fixture is synthetic.

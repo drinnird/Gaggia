@@ -31,7 +31,7 @@ public:
         if(state_.load(std::memory_order_acquire)!=State::Pending)return;
         auto outcome=SettingsOutcome::Busy;
         if(!current_.revision||request_.revision!=current_.revision)outcome=SettingsOutcome::Conflict;
-        else if(machine.view().mode==MachineMode::Idle&&!input.brew&&!input.steam&&input.selection==Selection::None&&!input.stop&&!input.inputFault){
+        else if(input.rinse==RinseState::Disarmed&&machine.view().mode==MachineMode::Idle&&!input.brew&&!input.steam&&input.selection==Selection::None&&!input.stop&&!input.inputFault){
             if(current_.revision==MaxRevision&&current_.deciC!=request_.deci)outcome=SettingsOutcome::Exhausted;
             else if(machine.applyDefaultBrewTemperature(float(request_.deci)/10,input)){
                 if(current_.deciC!=request_.deci){++current_.revision;current_.deciC=request_.deci;publish();}

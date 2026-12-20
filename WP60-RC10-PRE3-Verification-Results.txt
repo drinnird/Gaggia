@@ -1,0 +1,8 @@
+Live display: 131 partial-write interleavings; 1201 legacy pressure encoding checks; snapshot, stale-data, page framing, fault and consecutive-shot tests passed
+Host-only LCD 320x240 projection: 115200 timestamp/validity combinations, bounds, gaps, missing/nonfinite samples and page rollover passed. No controller or HMI execution.
+Wi-Fi provisioning gate: credential bounds/bytes, idle gate, queue rejection, duplicate/stale completion, cancellation, timeout/drain, clock rollback passed (host only).
+Wi-Fi scan catalog: 65536 frequency cases, bounded scan rows, unsupported auth, byte-safe labels, stale/cancelled selection, exact SSID dispatch passed (host only).
+PASS: 320x240, scan, 2.4 GHz label/filter, unsupported networks, pagination, masked password/reveal, failure, successful join, prior-network preservation, hidden SSID, simulated reboot, forget confirmation, scan cancellation, stop target Done-only, no browser errors.
+Verified 449 development files and audited legacy source. Extra development files: []
+
+71 mandatory stage definitions unchanged (byte-identical). No full local preflight, SDK compilation, physical Nextion or radio testing.

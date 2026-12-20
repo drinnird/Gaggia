@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Generate reviewed_local_config.h from explicit local engineering review.
+
+The supplied JSON template is deliberately incomplete. No fixture values,
+calibration evidence or output authorization are inferred by this tool.
+The firmware revalidates all cross-field limits, records and approvals at boot.
+"""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+# The legacy baseline is applied by legacyStartupDefaults() in the target.
+# All fields here are independent reviewed overrides, not test fixtures.
+FIELDS = {
+    'machine': {
+        'policy.minTemperature': 'f', 'policy.maxTemperature': 'f',
+        'policy.minPressure': 'f', 'policy.maxPressure': 'f',
+        'policy.maxTempAge': 'u', 'policy.maxPressureAge': 'u',
+        'policy.maxControlGap': 'u', 'policy.maxLease': 'u', 'policy.maxSession': 'u',
+        'calibration.minPressure': 'f', 'calibration.maxPressure': 'f',
+        'flowPeriod': 'u', 'maxFlowInterval': 'u', 'recoveryUs': 'u',
+        'phaseLimits.pressure': 'f', 'phaseLimits.flow': 'f',
+        'phaseLimits.weight': 'f', 'phaseLimits.water': 'f',
+        'phaseLimits.timeMs': 'u32', 'phaseLimits.temperatureMin': 'f',
+        'phaseLimits.temperatureMax': 'f', 'fill.maxPressure': 'f',
+        'thermal.maxSteamPressure': 'f', 'thermal.activeSteamPressure': 'f',
+        'thermal.passiveSteamPressure': 'f', 'thermal.steamTimeoutUs': 'u',
+    },
+    'delivery': {
+        'fit.minReference': 'd', 'fit.maxReference': 'd', 'fit.minSpan': 'd',
+        'fit.maxAbsoluteError': 'd', 'fit.maxRelativeError': 'd',
+        'maxIntervalUs': 'u', 'maxPressureAgeUs': 'u', 'minClicks': 'u',
+        'minPressureSpan': 'd', 'maxZeroFlowShift': 'd',
+    },
+}
+EVIDENCE = (
+    'nativeProtectionReviewed', 'resetAndElectricalVerified',
+    'timerAndCacheOffVerified', 'independentThermalPressureVerified',
+    'controllerCalibrationVerified', 'localAuthorized', 'exclusiveCapture',
+    'outputsInhibited', 'independentReference', 'matchedIntervals',
+    'reviewedForController',
+)
+
+
+def template():
+    return {'schema': 1, **{k: dict.fromkeys(v) for k, v in FIELDS.items()},
+            'deliverySource': None, 'reviewConfirmed': False, 'reviewEvidence': dict.fromkeys(EVIDENCE)}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def literal(value, kind, name):
+    if kind in ('u', 'u32'):
+        require(type(value) is int and 0 < value <= (2**32-1 if kind == 'u32' else 2**64-1),
+                f'{name}: reviewed positive integer required')
+        return str(value) + ('u' if kind == 'u32' else 'ULL')
+    require(type(value) in (int, float) and math.isfinite(value) and abs(value) <= 1e9,
+            f'{name}: reviewed finite numeric value required')
+    text = format(float(value), '.17g')
+    if not any(c in text for c in '.eE'):
+        text += '.0'
+    return text + ('f' if kind == 'f' else '')
+
+
+def generate(doc):
+    require(type(doc) is dict and doc.get('schema') == 1 and set(doc) == set(template()), 'Invalid reviewed configuration schema')
+    lines = ['#pragma once', '// Generated from explicit local review. Not a qualification certificate.',
+             'inline bool loadReviewedLocalConfig(gaggia::target::MachineSettings& c,',
+             '    gaggia::target::Pcbv3aOutputApproval& output, gaggia::target::DeliveryBootInput& delivery){']
+    for section, fields in FIELDS.items():
+        values = doc[section]
+        require(type(values) is dict and set(values) == set(fields), f'{section}: missing or unknown field')
+        for field, kind in fields.items():
+            target = ('c.' if section == 'machine' else 'delivery.review.policy.') + field
+            lines.append(f'    {target}={literal(values[field], kind, section+"."+field)};')
+    require(doc['reviewConfirmed'] is True, 'Explicit local reviewer confirmation required')
+    refs = doc['reviewEvidence']
+    require(type(refs) is dict and set(refs) == set(EVIDENCE), 'Missing or unknown review evidence field')
+    for key in EVIDENCE:
+        ref = refs[key]
+        require(isinstance(ref, str) and 1 <= len(ref.strip()) <= 256 and not any(ord(c)<32 for c in ref),
+                f'{key}: actual review/evidence reference required')
+        # Do not insert untrusted text into C++ source. Bind review manifest by hash.
+    require(doc['deliverySource'] in ('stored', 'local-import'), 'Select stored or local-import')
+    lines += [f'    output.{name}=true;' for name in EVIDENCE[:5]]
+    lines += [f'    delivery.review.evidencePermit.local.{name}=true;' for name in EVIDENCE[5:8]]
+    lines += [f'    delivery.review.evidencePermit.{name}=true;' for name in EVIDENCE[8:10]]
+    lines += ['    delivery.review.reviewedForController=true;',
+              '    delivery.review.requireUsableDomain=true;',
+              '    delivery.useLocalImport=' + ('true;' if doc['deliverySource']=='local-import' else 'false;'),
+              '    return gaggia::target::reviewedStartupConsistent(c)&&output.allowed()&&delivery.review.allowed();', '}', '']
+    # Review references are explicit inputs, not verified by this generator.
+    digest = hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(',',':')).encode()).hexdigest()
+    lines.insert(2, '// Review manifest SHA256: ' + digest)
+    return '\n'.join(lines)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest='action', required=True)
+    t = sub.add_parser('template'); t.add_argument('output', type=Path)
+    g = sub.add_parser('generate'); g.add_argument('review', type=Path); g.add_argument('output', type=Path)
+    a = p.parse_args()
+    try:
+        text = json.dumps(template(), indent=2)+'\n' if a.action=='template' else generate(json.loads(a.review.read_text()))
+        with a.output.open('x', encoding='utf-8') as f:
+            f.write(text)
+        print('Created', a.output, '(not a hardware qualification; review and source-lock before building).')
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as e:
+        p.exit(1, 'Configuration rejected: '+str(e)+'\n')
+
+if __name__ == '__main__':
+    main()

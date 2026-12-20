@@ -1,6 +1,6 @@
 #pragma once
-// Read-only compatibility analysis. No Program output, library mutation,
-// GPIO, storage or execution authorization. Reparse immutable input.
+// Compatibility analysis and explicit native conversion for user review.
+// No library mutation, GPIO, storage or execution authorization.
 #include "Gen3ProfilePreview.h"
 namespace gaggia::target {
 enum class Gen3Gap:uint32_t {
@@ -67,6 +67,45 @@ public:
             for(size_t j=1;j<p.stops.size();++j)if(!fitsFloat(bytes,p.stops[j]))f|=gap(Gen3Gap::FloatRepresentation);
         }
         return out;
+    }
+    // Explicit native translation for review/editing. Global stop suggestions
+    // remain in the original source; none are armed by importing. Phase weight
+    // exits cannot be represented without a qualified scale and are rejected.
+    // No equivalence claim: the result uses the native engine's curve and
+    // restriction definitions, with predictive metadata deliberately unset.
+    static bool convert(const char* bytes,size_t n,const Gen3ScreenPolicy& policy,
+                        const PhaseLimits& limits,Gen3Preview& preview,NativeRecipe& out){
+        if(Gen3ProfilePreview::screen(bytes,n,policy,preview)!=Gen3ScreenResult::PreviewOnly)return false;
+        NativeRecipe v{};NativeProfileJson::Reader r{bytes+preview.name.offset,preview.name.length};
+        char name[ProfileName::Capacity];size_t length=0;
+        if(!r.string(name,sizeof name,length)||!r.done()||!v.name.assign(name,length))return false;
+        auto scalar=[&](const Gen3Number& field,float& dest,float absent){
+            if(!field.positive){dest=absent;return true;}
+            double d=0;if(!numeric(bytes,field,d)||!fitsFloat(bytes,field))return false;
+            dest=static_cast<float>(d);return std::isfinite(dest)&&dest>0;
+        };
+        auto time=[&](const Gen3Number& field,uint32_t& dest){
+            double d=0;if(!numeric(bytes,field,d)||d>INT32_MAX||std::floor(d)!=d)return false;
+            dest=static_cast<uint32_t>(d);return true;
+        };
+        if(!scalar(preview.temperature,v.program.temperatureC,-1))return false;
+        for(size_t i=0;i<preview.count;++i){
+            const auto& src=preview.phases[i];if(src.skip==1)continue;
+            if(v.program.count>=Program::Capacity||!src.targetPresent||!src.target[1].wire.present()||src.type==Gen3Type::Manual||src.target[3].positive||src.stops[5].positive)return false;
+            auto& p=v.program.phases[v.program.count++];p.meta.pressureMode=src.type==Gen3Type::Pressure;
+            if(!scalar(src.target[0],p.start,-1)||!scalar(src.target[1],p.end,0)||
+               !scalar(src.restriction,p.restriction,-1)||!scalar(src.temperature,p.temperatureC,-1))return false;
+            switch(src.curve){case Gen3Curve::Instant:p.curve=Curve::Instant;break;case Gen3Curve::Linear:p.curve=Curve::Linear;break;case Gen3Curve::EaseIn:p.curve=Curve::EaseIn;break;case Gen3Curve::EaseOut:p.curve=Curve::EaseOut;break;case Gen3Curve::EaseInOut:p.curve=Curve::EaseInOut;break;}
+            if(!time(src.target[2],p.transitionMs)||(p.curve!=Curve::Instant&&!p.transitionMs))return false;
+            if(p.curve==Curve::Instant)p.transitionMs=0;
+            uint32_t ms=0;if(!time(src.stops[0],ms))return false;
+            p.stop.timeMs=ms?static_cast<int32_t>(ms):-1;
+            if(!scalar(src.stops[1],p.stop.pressureAbove,-1)||!scalar(src.stops[2],p.stop.pressureBelow,-1)||
+               !scalar(src.stops[3],p.stop.flowAbove,-1)||!scalar(src.stops[4],p.stop.flowBelow,-1)||
+               !scalar(src.stops[6],p.stop.water,-1))return false;
+        }
+        if(!LegacyProgram::validate(v.program,limits))return false;
+        out=v;return true;
     }
 private:
     static bool fitsName(const char* bytes,Gen3Text t){

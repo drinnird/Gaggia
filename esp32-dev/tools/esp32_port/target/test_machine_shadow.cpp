@@ -1,4 +1,6 @@
 #include "MachineShadow.h"
+#include "RuntimeStorageHandoff.h"
+#include "HmiAutoStopBridge.h"
 #include "DisplayOutput.h"
 #include "ShadowTransaction.h"
 #include <cassert>
@@ -81,7 +83,73 @@ static void phaseProvenanceRecovery(){
     }
     std::cout<<oldBoundary<<" exact transition samples; "<<mixed<<" mixed-phase exclusions; "<<whole<<" restored whole-phase intervals; "<<retained<<" canonical recipe recovery and repeat extraction checks; "<<heldIntervals<<" held-pressure intervals excluded even after transport recovery.\n";
 }
-int main(){phaseProvenanceRecovery();reliefIntegration();adaptiveIntegration();uint64_t cycles=0;unsigned cold=0,shots=0,transitions=0,recoveries=0,storage=0,manual=0,interruptions=0;
+static void manualPressureIntegration(){
+    for(unsigned rate:{50u,60u,100u,120u}){
+        Rig r(rate);r.temperature=93;r.pressure=2;r.until(MachineMode::Idle);
+        assert(!r.machine.selectManualPressure(0,2));assert(!r.machine.selectManualPressure(12,2));assert(!r.machine.selectManualPressure(6,13));assert(!r.machine.selectManualPressure(6,0));
+        assert(r.machine.selectManualPressure(6,3));r.run(20000);assert(!r.demand().pump);
+        r.brew=true;r.until(MachineMode::Brew);r.run(100000);assert(r.demand().pump>0);
+        assert(!r.machine.adjustManual(2,0));assert(!r.machine.selectManualPressure(7,3));
+        r.pressure=7;r.run(100000);assert(!r.demand().pump);
+        r.brew=false;r.until(MachineMode::Idle);r.run(50000);assert(!r.demand().pump);
+        assert(r.machine.selectManual(2,0));r.brew=true;r.until(MachineMode::Brew);r.run(100000);assert(r.demand().pump>0);
+        r.invalid=true;r.run(10000);assert(r.view().mode==MachineMode::Recover&&!r.demand().pump);
+    }
+    std::cout<<"Manual pressure: 4 line rates, pressure regulation, release, mode switch and sensor fault shutdown passed (shadow).\n";
+}
+static void autoStopIntegration(){
+    for(unsigned rate:{50u,60u,100u,120u}){
+        Rig r(rate);r.temperature=93;r.pressure=2;r.until(MachineMode::Idle);r.run(30000);
+        assert(r.machine.selectManual(3,9));
+        MachineInput released{};
+        assert(!r.machine.armAutomaticStop(AutoStopMode::Weight,40,released));
+        assert(!r.machine.armAutomaticStop(AutoStopMode::Time,180,released));
+        assert(!r.machine.armAutomaticStop(AutoStopMode::Volume,201,released));
+        HmiAutoStopBridge bridge;HmiStopReceipt receipt{};uint32_t ticket=0,other=0;
+        assert(bridge.submit({1,AutoStopMode::Time,1,r.now},ticket));
+        assert(!bridge.submit({1,AutoStopMode::Time,2,r.now},other));
+        bridge.consume(r.now+500001,r.machine,released);assert(bridge.take(receipt)&&receipt.ticket==ticket&&receipt.context==1&&receipt.outcome==HmiStopOutcome::Expired);
+        assert(bridge.submit({2,AutoStopMode::Weight,40,r.now},ticket));bridge.consume(r.now,r.machine,released);assert(bridge.take(receipt)&&receipt.outcome==HmiStopOutcome::Rejected);
+        assert(bridge.submit({3,AutoStopMode::Time,1,r.now},ticket));bridge.consume(r.now,r.machine,released);assert(bridge.take(receipt)&&receipt.ticket==ticket&&receipt.context==3&&receipt.outcome==HmiStopOutcome::Applied);
+        r.run(100000);assert(!r.demand().pump);
+        r.brew=true;r.until(MachineMode::Brew);auto start=r.now;
+        assert(!r.machine.armAutomaticStop(AutoStopMode::Time,2,released));
+        r.until(MachineMode::ShotComplete,1100000);assert(r.now-start>=1000000&&r.now-start<=1005000&&!r.demand().pump);
+        auto clicks=r.pump.stats().activations;r.run(200000);assert(r.pump.stats().activations==clicks);
+        r.brew=false;r.until(MachineMode::Idle);r.run(30000);
+        r.brew=true;r.until(MachineMode::Brew);r.run(1100000);assert(r.view().mode==MachineMode::Brew); // one shot only
+        r.brew=false;r.until(MachineMode::Idle);r.run(30000);
+        assert(r.machine.armAutomaticStop(AutoStopMode::Volume,1,released));
+        r.brew=true;r.until(MachineMode::Brew);r.until(MachineMode::ShotComplete,4000000);assert(r.machine.estimate().water>=1&&!r.demand().pump);
+        r.brew=false;r.until(MachineMode::Idle);r.run(30000);
+        assert(r.machine.armAutomaticStop(AutoStopMode::Time,2,released));
+        r.brew=true;r.until(MachineMode::Brew);r.run(50000);r.brew=false;r.until(MachineMode::Idle);r.run(30000);assert(!r.demand().pump);
+        assert(r.machine.armAutomaticStop(AutoStopMode::Time,1,released));
+        r.brew=true;r.until(MachineMode::Brew);r.invalid=true;r.run(10000);assert(r.view().mode==MachineMode::Recover&&!r.demand().pump);
+        Rig prof(rate);prof.temperature=93;prof.pressure=2;prof.until(MachineMode::Idle);prof.run(30000);
+        assert(prof.machine.armAutomaticStop(AutoStopMode::Time,1,released));
+        prof.brew=true;prof.until(MachineMode::Brew);start=prof.now;
+        prof.until(MachineMode::ShotComplete,1100000);assert(prof.now-start>=1000000&&prof.now-start<=1005000&&!prof.demand().pump);
+        prof.brew=false;prof.until(MachineMode::Idle);prof.run(30000);
+        assert(prof.machine.armAutomaticStop(AutoStopMode::Time,5,released));
+        prof.brew=true;prof.until(MachineMode::Brew);start=prof.now;
+        prof.until(MachineMode::ShotComplete,1600000);assert(prof.now-start<5000000&&!prof.demand().pump); // native completion wins
+    }
+    std::cout<<"Auto-stop shadow integration: 4 line rates, time/volume completion, held-switch nonrestart, one-shot arming, local Done bridge receipts/expiry, physical release, profile precedence and sensor shutdown passed.\n";
+}
+static void storageHandoffIntegration(){
+    for(unsigned rate:{50u,60u,100u,120u}){
+        Rig r(rate);r.temperature=93;r.until(MachineMode::Idle);RuntimeStorageHandoff h;
+        assert(!h.entered()&&!h.complete(true)&&!h.acknowledge(true));assert(h.request()&&!h.request());
+        r.machine.requestSave();r.saveWindow=true;r.run(30000);assert(r.machine.beginStorage(r.now,r.pump,true)&&h.entered());
+        assert(!h.cancel()&&!h.acknowledge(true));r.brew=true;r.run(50000);assert(r.view().mode==MachineMode::Storage&&!r.view().grant.allowed);
+        assert(h.complete(true)&&!h.complete(true));assert(r.machine.endStorage(true,true));r.run(50000);assert(h.acknowledge(true)&&h.state()==StorageHandoffState::FinishedOk&&r.view().mode==MachineMode::WaitRelease&&!r.demand().pump);assert(h.clear());
+        r.brew=false;r.until(MachineMode::Idle);assert(h.request()&&h.cancel()&&!h.entered());assert(h.acknowledge(false)&&h.state()==StorageHandoffState::FinishedFailed&&h.clear());
+        assert(h.request());r.machine.requestSave();r.run(30000);assert(r.machine.beginStorage(r.now,r.pump,true)&&h.entered());assert(h.complete(false));assert(r.machine.endStorage(true,false));r.run(30000);assert(h.acknowledge(true)&&h.state()==StorageHandoffState::FinishedFailed&&r.view().savePending);assert(h.clear());
+    }
+    std::cout<<"PASS: storage handoff admission, cancellation, I/O completion, failure and held-switch release interlock across four line rates. No physical inhibit asserted.\n";
+}
+int main(){storageHandoffIntegration();autoStopIntegration();manualPressureIntegration();phaseProvenanceRecovery();reliefIntegration();adaptiveIntegration();uint64_t cycles=0;unsigned cold=0,shots=0,transitions=0,recoveries=0,storage=0,manual=0,interruptions=0;
     for(unsigned rate:{50u,60u,100u,120u}){
         Rig r(rate);r.brew=true;r.run(400000);assert(r.view().mode==MachineMode::Startup&&r.view().notice==ReleaseNotice::Brew&&!r.demand().pump);
         r.brew=false;r.run(20000);r.run(3000000);assert(r.view().mode==MachineMode::Startup&&r.demand().pump==35&&r.demand().valve&&!r.demand().heat);

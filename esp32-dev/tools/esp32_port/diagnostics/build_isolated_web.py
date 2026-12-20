@@ -19,19 +19,28 @@ from inspect_partition_budget import binary_layout, check_layout, csv_layout, im
 
 PORT=Path(__file__).resolve().parent.parent
 ENV='esp32-wroom-web-usb'
-NAME='Gaggia-WP60-RC8.4.3-Web-USB-Candidate.zip'
-MARKER=b'GAGGIA WP60 RC8.4.3 WEB USB CANDIDATE - MACHINE DISCONNECTED'
+NAME='Gaggia-WP60-RC10-integrated-Web-USB-Candidate.zip'
+MARKER=b'GAGGIA WP60 RC10-integrated WEB USB CANDIDATE - MACHINE DISCONNECTED'
 BANNER=b'USB-ONLY SYNTHETIC WEB TEST'
 WARNING='USB-ISOLATED SYNTHETIC WEB CANDIDATE ONLY. Original 4 MiB ESP32 module, powered solely by USB, physically disconnected from the machine, adapter, mains, sensors and actuators. No operational firmware or physical qualification. This is a distinct partition layout; overwrites bootloader, partition table, OTA selection and application. Do not erase or flash automatically. Existing WP54-protocol flasher compatibility is not established.'
 # Frozen reviewed dependency closure. Never copy arbitrary checkout sources.
 ALLOWED=set('''
 control/ControlPrimitives.h
 control/ServicePrimitives.h
+control/NextionIntake.h
 isolated_web/partitions_web_4mb.csv
 isolated_web/platformio.ini
 isolated_web/src/IsolatedApEndpoint.h
 isolated_web/src/IsolatedHmac.h
+isolated_web/src/NetworkClock.h
+isolated_web/src/TestPreferenceNvs.h
+isolated_web/src/StationJoin.h
+isolated_web/src/ScanSession.h
+host/lcd_preview/WifiScanCatalog.h
+host/lcd_preview/WifiProvisioningGate.h
 isolated_web/src/SyntheticWebInputs.h
+isolated_web/src/SyntheticBrewRuntime.h
+target/RinseIntent.h
 isolated_web/src/main.cpp
 psm/PsmCore.h
 psm/PumpTimingModel.h
@@ -42,19 +51,34 @@ target/AdaptiveRelief.h
 target/AdaptiveRuntimeObserver.h
 target/BoundedTextWriter.h
 target/BrewControl.h
+target/AutoStopPolicy.h
 target/CalibrationEvidence.h
 target/CommunityPreviewApi.h
 target/DashboardAsset.h
 target/DeliveryCalibration.h
 target/Gen3Compatibility.h
 target/Gen3ProfilePreview.h
-target/HmiMainProfile.h
 target/HttpRequestFrame.h
 target/HttpsLifecycle.h
 target/IdleRelief.h
 target/IsolatedDashboardAsset.h
 target/PasswordlessDashboardAsset.h
 target/PersistenceOwner.h
+target/StopTargetJournal.h
+target/StopPreferenceService.h
+target/DisplayPreferenceJournal.h
+target/DisplayPreferenceService.h
+target/DeviceTimeZone.h
+target/HmiClockText.h
+target/HmiLocalCatalog.h
+target/HmiPageWire.h
+target/HmiBenchSession.h
+target/HmiGraphWire.h
+target/HmiDisplayEdit.h
+target/HmiManualSelection.h
+host/lcd_preview/GraphProjection.h
+host/lcd_preview/BrewScreenState.h
+target/LocalCatalogCommand.h
 target/ProfileJournal.h
 target/LegacyProgram.h
 target/LinePhase.h
@@ -66,9 +90,12 @@ target/MonitorApi.h
 target/NativeProfileJson.h
 target/OperationalStatus.h
 target/ProfileApi.h
+target/TemporaryProfileApi.h
+profile_security/temporary_native_draft.h
 target/ProfileCatalog.h
 target/ProfileEditor.h
 target/ProfileLibrary.h
+target/FactoryProfiles.h
 target/ProfileSelection.h
 target/PumpRegulation.h
 target/PumpWizardEvidence.h
@@ -120,20 +147,20 @@ def inspect_source(root, exact=False):
         text=(root/n).read_text()
         # Generated HTML is not executable C++ machine-driver source.
         if not n.endswith('DashboardAsset.h'):
-            require(not any(x in text for x in FORBIDDEN if not (n in ('isolated_web/src/main.cpp','isolated_web/src/IsolatedApEndpoint.h') and x=='WIFI_STA') and not (n=='isolated_web/src/main.cpp' and x=='WiFi.begin(')),'Forbidden project source: '+n)
+            require(not any(x in text for x in FORBIDDEN if not (n in ('isolated_web/src/main.cpp','isolated_web/src/IsolatedApEndpoint.h') and x in ('WIFI_STA','WIFI_AP_STA')) and not (n=='isolated_web/src/main.cpp' and x=='WiFi.begin(')),'Forbidden project source: '+n)
         for inc in re.findall(r'^\s*#\s*include\s*"([^"\n]+)"',text,re.M):
             p=(root/n).parent/inc
             require(p.resolve().is_relative_to(root.resolve()) and p.resolve().relative_to(root.resolve()).as_posix() in ALLOWED,'Unreviewed include '+n+': '+inc)
     main=(candidate/'src/main.cpp').read_text(); tls=(candidate/'src/IsolatedApEndpoint.h').read_text()
     require(MARKER.decode() in main and BANNER.decode() in (root/'target/PasswordlessDashboardAsset.h').read_text(),'Missing isolated identity')
     require(main.count('xTaskCreatePinnedToCore(')==1 and 'webWorker,"web_usb",32768' in main,'Unexpected project task composition')
-    require('WiFi.persistent(false)' in main and 'WIFI_STORAGE_RAM' in main and 'WiFi.softAP("Gaggia-RC843-Web-USB",nullptr' in main and 'sessions.revokeAll()' in main and 'GAGGIA_USB_PASSWORDLESS' in main and 'local.sin_port=htons(443)' in tls,'Unexpected AP/lifecycle policy')
+    require('WiFi.persistent(false)' in main and 'WIFI_STORAGE_RAM' in main and 'WiFi.softAP("Gaggia-RC844-Web-USB",nullptr' in main and 'sessions.revokeAll()' in main and 'GAGGIA_USB_PASSWORDLESS' in main and 'local.sin_port=htons(443)' in tls and 'local.sin_port=htons(80)' in tls and 'web->conn.setCaptivePortal(!station)' in main,'Unexpected AP/lifecycle policy')
     require('nvs_open("gaggia-test"' in main and 'esp_partition_erase_range(p,at,Span)' in main and 'WiFi.begin(wanted->ssid,wanted->pass)' in main,'Unexpected test storage or station policy')
     return manifest
 
 def check_symbols(text):
     symbols=[line for line in text.splitlines() if re.search(r'\s[TtWw]\s',line)]
-    for bad in ('gaggia_', 'launchShadowTasks', 'EspDisplayRx', 'EspAcquisition', 'zeroEdge(', 'alarmExpired(', 'gaggia::target::physical', 'gpio_isr_handler_add'):
+    for bad in ('LegacyHmiProfileAccess', 'HmiSelectionBridge', 'editLocalMain', 'editLocalPhase', 'gaggia_', 'launchShadowTasks', 'EspDisplayRx', 'EspAcquisition', 'zeroEdge(', 'alarmExpired(', 'gaggia::target::physical', 'gpio_isr_handler_add'):
         require(not any(bad in s for s in symbols),'Unexpected machine/anchor symbol '+bad)
     for required in ('webWorker(void*)','mbedtls_ssl_handshake_step','WiFiAPClass::softAP','esp_wifi_set_storage'):
         require(any(required in s for s in symbols),'Missing native runtime symbol '+required)
@@ -180,16 +207,16 @@ def build(source,pio,core,nm,out,logs,env):
         commit=os.environ['GITHUB_SHA'];run=os.environ['GITHUB_RUN_ID'];attempt=os.environ['GITHUB_RUN_ATTEMPT']
         require(re.fullmatch('[0-9a-f]{40}',commit) and run.isdecimal() and attempt.isdecimal(),'Missing run provenance')
         evidence=dict(schema_version=1,source_sha256=manifest,elf_sha256=digest(elf.read_bytes()),firmware_sha256=digest(data[0x10000]),partition_budget=budget,project_translation_units=['isolated_web/src/main.cpp'],physical_authority=False,hardware_qualified=False,source_commit=commit,run_id=run,run_attempt=attempt)
-        meta=dict(schema_version=1,kind='isolated-web-usb-candidate',firmware_version='WP60 RC8.4.3',release_protocol='wp60-web-usb-candidate-v1',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,machine_firmware=False,synthetic_only=True,hardware_qualified=False,requires_isolated_usb_module=True,automatic_erase=False,warning=WARNING,source_commit=commit,github_run_id=run,github_run_attempt=attempt,parts=parts,partitions=[dict(name=n,type=t,subtype=s,offset=o,size=z,flags=f) for n,t,s,o,z,f in layout])
+        meta=dict(schema_version=1,kind='isolated-web-usb-candidate',firmware_version='WP60 RC10-integrated',release_protocol='wp60-web-usb-candidate-v1',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,machine_firmware=False,synthetic_only=True,hardware_qualified=False,requires_isolated_usb_module=True,automatic_erase=False,warning=WARNING,source_commit=commit,github_run_id=run,github_run_attempt=attempt,parts=parts,partitions=[dict(name=n,type=t,subtype=s,offset=o,size=z,flags=f) for n,t,s,o,z,f in layout])
         out.mkdir(); package=out/NAME
         with zipfile.ZipFile(package,'x',zipfile.ZIP_DEFLATED) as z:
             for off,blob in data.items():z.writestr(paths[off].name,blob)
             z.writestr('manifest.json',json.dumps(meta,indent=2)+'\n');z.writestr('composition-evidence.json',json.dumps(evidence,indent=2)+'\n')
-            z.writestr('README.txt',WARNING+'\n\nOpen AP or USB-configured test-network station. No web login password. Verify the certificate fingerprint on USB serial before connecting. Explicit opt-in test Wi-Fi storage is unencrypted. Test-only profile and brew-setting A/B storage. No calibration authority or machine driver. No physical qualification.\n')
+            z.writestr('README.txt',WARNING+'\n\nOpen captive fallback AP or browser/USB-configured test-network station. Both HTTP and HTTPS support the synthetic dashboard and all test API routes. No web login password. HTTP exposes passwords in plaintext; prefer HTTPS and verify the certificate fingerprint on USB serial. Explicit opt-in test Wi-Fi storage is unencrypted. Test-only profile and brew-setting A/B storage. No calibration authority or machine driver. No physical qualification.\n')
         (out/(NAME+'.sha256')).write_text(digest(package.read_bytes())+'  '+NAME+'\n')
         verify(out,source,commit,run,attempt)
         (logs/'sdk_web_candidate_evidence.json').write_text(json.dumps(evidence,indent=2)+'\n')
-        print('Separate RC8.4.3 USB web candidate compiled and inspected; no hardware testing.')
+        print('Separate RC10-integrated USB web candidate compiled and inspected; no hardware testing.')
 
 
 def verify(out,source,commit,run,attempt,diagnostics=None):
@@ -200,7 +227,7 @@ def verify(out,source,commit,run,attempt,diagnostics=None):
         names={'bootloader.bin','partitions.bin','boot_app0.bin','firmware.bin','manifest.json','composition-evidence.json','README.txt'}
         require(len(z.namelist())==7 and set(z.namelist())==names and z.testzip() is None,'Invalid candidate ZIP')
         m=json.loads(z.read('manifest.json'));e=json.loads(z.read('composition-evidence.json'))
-        for key,value in dict(schema_version=1,firmware_version='WP60 RC8.4.3',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=WARNING).items(): require(m.get(key)==value,'Candidate metadata mismatch '+key)
+        for key,value in dict(schema_version=1,firmware_version='WP60 RC10-integrated',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=WARNING).items(): require(m.get(key)==value,'Candidate metadata mismatch '+key)
         for key,value in dict(machine_firmware=False,hardware_qualified=False,synthetic_only=True,requires_isolated_usb_module=True,automatic_erase=False).items():require(m.get(key) is value,'Candidate authority mismatch '+key)
         require(e.get('source_sha256')==inspect_source(source) and e.get('source_commit')==commit and e.get('run_id')==run and e.get('run_attempt')==attempt,'Candidate provenance mismatch')
         require(e.get('physical_authority') is False and e.get('hardware_qualified') is False and e.get('project_translation_units')==['isolated_web/src/main.cpp'] and re.fullmatch('[0-9a-f]{64}',e.get('elf_sha256','')),'Invalid inspection evidence')
@@ -224,6 +251,6 @@ def verify(out,source,commit,run,attempt,diagnostics=None):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=PORT);p.add_argument('--verify',type=Path);p.add_argument('--diagnostics',type=Path);a=p.parse_args()
-    if a.verify:verify(a.verify,a.source,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],os.environ['GITHUB_RUN_ATTEMPT'],a.diagnostics);print('RC8.4.3 independent web candidate package verified.')
-    else:print(f'RC8.4.3 web source inspected: {len(inspect_source(a.source))} allowlisted files; no target compile.')
+    if a.verify:verify(a.verify,a.source,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],os.environ['GITHUB_RUN_ATTEMPT'],a.diagnostics);print('RC10-integrated independent web candidate package verified.')
+    else:print(f'RC10-integrated web source inspected: {len(inspect_source(a.source))} allowlisted files; no target compile.')
 if __name__=='__main__':main()

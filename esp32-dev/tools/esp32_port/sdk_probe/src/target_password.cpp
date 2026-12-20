@@ -29,6 +29,7 @@ namespace gaggia::target {
 bool enrollmentBeginKdf(std::string_view password){return provision.begin(password,PasswordRecord::MinRounds,associatedEntropy,nullptr);}
 PasswordWork enrollmentStepKdf(){return provision.step(PasswordJob<EspHmac>::MaxSlice);}
 bool enrollmentInstallKdf(){PasswordRecord record{};const bool ok=provision.take(record)&&localOwnerLogin().installLocal(record)&&localOwnerLogin().ready();wipePasswordBytes(record.digest);wipePasswordBytes(record.salt);return ok;}
+bool enrollmentInstallStoredVerifier(const PasswordRecord& verifier){return localOwnerLogin().installLocal(verifier)&&localOwnerLogin().ready();}
 void enrollmentClearLogin(){provision.cancel();localOwnerLogin().clear();}
 }
 extern "C" __attribute__((noinline)) unsigned gaggia_password_link_check(unsigned op,uint64_t now,bool tls,std::string_view authority,std::string_view origin,std::string_view password,uint32_t& ticket,gaggia::target::PasswordRecord& record,gaggia::target::PasswordImage& image,gaggia::target::WebCredentials& credentials){

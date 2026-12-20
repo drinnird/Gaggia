@@ -13,3 +13,14 @@ with tempfile.TemporaryDirectory(prefix='gaggia-wp36-') as tmp:
     assert c['screening']=='outside_preview_envelope' and d['phase_count']==32 and len(d['phases'])==32
     print('\n'.join(line for line in output.splitlines() if not line.startswith('{')))
     print('Four independently decoded compatibility reports verified against exact source tokens and feature flags.')
+# Host-only volume-clock model; never linked into target or profile API.
+with tempfile.TemporaryDirectory(prefix='gaggia-volume-ramp-') as tmp:
+    exe=pathlib.Path(tmp)/'volume-ramp-model'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'profile_security/test_volume_ramp_model.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=60)
+# Shared draft component regression; isolated web API tested in WP27.
+with tempfile.TemporaryDirectory(prefix='gaggia-temporary-draft-') as tmp:
+    exe=pathlib.Path(tmp)/'temporary-native-draft'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'profile_security/test_temporary_native_draft.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=60)
+subprocess.run(['python3','-B',str(HERE/'profile_security/test_factory_source_review.py')],check=True,timeout=30)

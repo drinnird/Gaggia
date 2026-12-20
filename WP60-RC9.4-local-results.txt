@@ -1,0 +1,50 @@
+WP60 RC9.4 focused host verification
+No ESP32 target compilation, full 71-stage CI execution, physical testing or paid GitHub build.
+Community endpoint tests use actual native C++; Chromium uses a synthetic API. All controller, native decoder and legacy source unchanged. Offline simulator is a conservative fixture, not actual device screening.
+
+=== isolated_package — exit 0 ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+=== offline_source_sample — exit 0 ===
+PASS: standalone synthetic sample import, dynamic three-phase fixture and volume-axis graph; no browser errors.
+
+=== release_gate — exit 0 ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+=== run_wp34_dashboard — exit 0 ===
+Embedded dashboard 124954 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+PASS: display preference validation and storage, temperature conversion, untouched canonical exports.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+
+=== run_wp36_community_preview — exit 0 ===
+Community browser report validation, exact raw file body, 16KiB UTF-8 bounds, unsupported/skip/missing-token presentation and 15 malformed reports passed.
+Community source workspace: metadata, volume, skip, manual, temperature, exact untouched tokens, optional section insertion, hostile edits and duplicate-key rejection passed. No native conversion.
+Volume/time candidate transition previews: 16 ascending/descending pressure/flow curve cases, matching normalized progress and ambiguous/automatic/skip/manual rejection passed. No controller path.
+101000 host-only volume ramp samples; monotonic bounds, endpoints, no-flow hold, stage reset, rollback latch and invalid input rejection passed. No Gen3 equivalence, controller or hardware authorization.
+Community preview auth, origin, CSRF, content type, global admission, exact decimal tokens, 32-phase 16KiB boundary, 5 output boundary canaries, 156 truncated prefixes, 1000 malformed documents and no library/selection mutation passed.
+Four independently decoded compatibility reports verified against exact source tokens and feature flags.
+
+=== run_wp38_temperature — exit 0 ===
+1000 v2 native round trips, 8468 phases, 435 truncated JSON prefixes, 483 mixed-version journal cut prefixes, 3864 image bit flips, full v2 image and v1 downgrade after explicit removal of overrides passed.
+Four complete temperature-aware extraction traces (50/60/100/120 Hz), phase inheritance, selected-revision isolation, active selection rejection, manual fallback, machine envelope rejection and 10000 default-target thermal decisions passed.
+Authenticated API v2 create/read/update and invalid/unauthorized write rejection passed.
+
+=== run_wp46_response_budget — exit 0 ===
+Response budget 10240 bytes; native 5508, catalog 1017, trace 4716, maximal-token community 7982 bytes; unchanged full 16384-byte request and identical response through fragmented transport. Host connection sizeof=32560 bytes.
+
+=== source_lock — exit 0 ===
+Verified 420 development files and audited legacy source. Extra development files: []
+
+=== test_browser_preview — exit 0 ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+
+=== test_profile_dom — exit 0 ===
+Profile Studio DOM: named stage insertion, actual pointer drag, keyboard ramp edit, toggles remove all handles and restore values, filtered save passed.
+Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. Guided adaptive draft validation and explicit save/reopen also passed. Calibration frozen/actual units, both errors, uncertainty, one measurement and malformed-report clearing also passed. No actual target network.
+
+10/10 focused checks passed. 420 locked development files and audited legacy source verified; all 71 mandatory definitions preserved.

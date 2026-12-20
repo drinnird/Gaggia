@@ -1,0 +1,14 @@
+RC10 PCBv3a peripheral startup - actual local verification
+Host only; no target compilation, no physical test.
+2592 operational boot permission/storage/enrollment/launch combinations passed; no physical authority.
+110 task startup and watchdog policy scenarios passed
+PASS: actual peripheral boot adapter, one-shot launch, report cadence, real receipt projection, mismatched/stale/failed/exited suppression and clock rollback
+PASS: actual boot adapter rejects unexpected flash capacity and task launch failure
+4096 ADS1015 codes and 16384 MAX31855 codes: identical timestamp, value, validity and bus operation counts with/without optional raw evidence; failed reads clear receipts.
+1000 synthetic three-reference pressure fits and 1000 thermocouple offset fits passed independent reference calculations (48000 captured samples).
+7 denied permission masks, 12 invalid receipt cases, duplicate/stale/early receipts, noise, clock rollback, invalid policies, overlapping evidence, span, slope, offset and residual rejection passed.
+Compile-only replay entry: exact receipt count, successful replay, stale evidence and null buffer checks passed.
+PASS: sensor diagnostic endpoint access, method, capacity, freshness and 256 integrity combinations
+Verified 495 development files and audited legacy source. Extra development files: []
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.

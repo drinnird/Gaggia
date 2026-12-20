@@ -21,14 +21,14 @@ struct ConnectionPolicy {uint64_t receiveUs=0,loginUs=0,sendUs=0;};
 enum class ConnectionState:uint8_t {Closed,Receiving,Authenticating,Sending};
 inline void eraseWebMemory(char* p,size_t n){volatile char* v=p;while(n--)*v++=0;}
 inline const char* httpReason(unsigned status){
-    switch(status){case 200:return "OK";case 201:return "Created";case 202:return "Accepted";case 204:return "No Content";case 400:return "Bad Request";case 401:return "Unauthorized";case 403:return "Forbidden";case 404:return "Not Found";case 405:return "Method Not Allowed";case 408:return "Request Timeout";case 409:return "Conflict";case 413:return "Content Too Large";case 414:return "URI Too Long";case 415:return "Unsupported Media Type";case 429:return "Too Many Requests";case 431:return "Request Header Fields Too Large";case 500:return "Internal Server Error";case 503:return "Service Unavailable";case 505:return "HTTP Version Not Supported";case 507:return "Insufficient Storage";default:return nullptr;}
+    switch(status){case 200:return "OK";case 201:return "Created";case 202:return "Accepted";case 204:return "No Content";case 302:return "Found";case 400:return "Bad Request";case 401:return "Unauthorized";case 403:return "Forbidden";case 404:return "Not Found";case 405:return "Method Not Allowed";case 408:return "Request Timeout";case 409:return "Conflict";case 413:return "Content Too Large";case 414:return "URI Too Long";case 415:return "Unsupported Media Type";case 422:return "Unprocessable Content";case 429:return "Too Many Requests";case 431:return "Request Header Fields Too Large";case 500:return "Internal Server Error";case 503:return "Service Unavailable";case 505:return "HTTP Version Not Supported";case 507:return "Insufficient Storage";default:return nullptr;}
 }
 template<class Hmac> class WebConnection {
 public:
-    static constexpr size_t Chunk=1024,ResponseCapacity=10240;
+    static constexpr size_t Chunk=1024,ResponseCapacity=9600;
     // Request and response sizes are independent. Dashboard is streamed from
     // immutable flash. Future routes must review worst-case encoded lengths.
-    static_assert(ResponseCapacity>=NativeProfileJson::MaxEncodedBytes&&
+    static_assert(ResponseCapacity>=NativeProfileJson::MaxEncodedBytes+256&&
         ResponseCapacity>=CommunityPreviewApi::MaxReplyBytes&&
         ResponseCapacity>=MonitorApi::MaxReplyBytes&&
         ResponseCapacity>=wizard::WizardUiApi::MaxReplyBytes&&
@@ -37,9 +37,14 @@ public:
     WebConnection(OwnerLogin<Hmac>& login,WebSessions& sessions,HeaderAuthenticatedProfileApi& api,ConnectionPolicy policy,WebEntropy entropy,void* ctx):login_(login),sessions_(sessions),api_(api),policy_(policy),entropy_(entropy),ctx_(ctx){}
     WebConnection(const WebConnection&)=delete;WebConnection& operator=(const WebConnection&)=delete;
     ~WebConnection(){disconnect();}
+#if defined(GAGGIA_ISOLATED_WEB_USB) && defined(GAGGIA_USB_PASSWORDLESS)
+    using TestRoute=ProfileApiReply(*)(const FramedRequest&,bool,WebSessions&,uint64_t,char*,size_t);
+    void setTestRoute(TestRoute route){testRoute_=route;}
+    void setCaptivePortal(bool enabled){captive_=enabled;}
+#endif
     bool begin(bool verifiedTls,uint64_t now){
-        if(state_!=ConnectionState::Closed||!verifiedTls||!policy_.receiveUs||!policy_.loginUs||!policy_.sendUs||!entropy_||(started_&&now<last_))return false;
-        started_=true;last_=since_=now;state_=ConnectionState::Receiving;return true;
+        if(state_!=ConnectionState::Closed||(!verifiedTls&&!sessions_.allowsSyntheticHttp())||!policy_.receiveUs||!policy_.loginUs||!policy_.sendUs||!entropy_||(started_&&now<last_))return false;
+        tls_=verifiedTls;started_=true;last_=since_=now;state_=ConnectionState::Receiving;return true;
     }
     ConnectionState state()const{return state_;}
     bool receive(std::string_view bytes,uint64_t now){
@@ -51,18 +56,23 @@ public:
         if(r.state==FrameState::Rejected){respond(r.status,0,now);return false;}
         if(r.state==FrameState::NeedMore)return true;
         FramedRequest req{};if(!frame_.take(req)){respond(400,0,now);return false;}
+        #if defined(GAGGIA_ISOLATED_WEB_USB) && defined(GAGGIA_USB_PASSWORDLESS)
+        if(captive_&&!tls_&&req.method==ApiMethod::Get){std::string_view host{};for(size_t i=0;i<req.count;++i)if(HttpRequestFrame::equalName(req.headers[i].name,"host"))host=req.headers[i].value;
+            if(!sessions_.allowsDashboard(host,{},true)||req.path=="/generate_204"||req.path=="/gen_204"||req.path=="/hotspot-detect.html"||req.path=="/library/test/success.html"||req.path=="/connecttest.txt"||req.path=="/ncsi.txt"||req.path=="/redirect"){respond(302,0,now);return true;}}
+        if(testRoute_){const auto reply=testRoute_(req,tls_,sessions_,now,body_.data(),body_.size());if(reply.status){respond(reply.status,reply.length,now);return true;}}
+#endif
         if(req.path=="/"){
             std::string_view host{},origin{};
             for(size_t i=0;i<req.count;++i){const auto& h=req.headers[i];if(HttpRequestFrame::equalName(h.name,"host"))host=h.value;else if(HttpRequestFrame::equalName(h.name,"origin"))origin=h.value;}
             if(req.method!=ApiMethod::Get){respond(405,0,now);return true;}
-            if(!sessions_.allowsDashboard(host,origin)){respond(403,0,now);return true;}
+            if(!sessions_.allowsDashboard(host,origin,!tls_)){respond(403,0,now);return true;}
             respond(200,sizeof(DashboardHtml)-1,now,true);return true;
         }
         if(req.path=="/api/v1/login"){
 #if defined(GAGGIA_USB_PASSWORDLESS)
             std::string_view host{},origin{},type{};unsigned seen=0;for(size_t i=0;i<req.count;++i){const auto& h=req.headers[i];unsigned bit=0;if(HttpRequestFrame::equalName(h.name,"host")){host=h.value;bit=1;}else if(HttpRequestFrame::equalName(h.name,"origin")){origin=h.value;bit=2;}else if(HttpRequestFrame::equalName(h.name,"content-type")){type=h.value;bit=4;}if(bit&&(seen&bit)){respond(400,0,now);return true;}seen|=bit;}
-            if(req.method!=ApiMethod::Post||!req.body.empty()||type!="application/octet-stream"||origin.empty()||!sessions_.allowsDashboard(host,origin)){respond(403,0,now);return true;}
-            WebCredentials c{};if(!sessions_.issueAfterAuthentication(now,true,entropy_,ctx_,c)){respond(503,0,now);return true;}
+            if(req.method!=ApiMethod::Post||!req.body.empty()||type!="application/octet-stream"||origin.empty()||!sessions_.allowsDashboard(host,origin,!tls_)){respond(403,0,now);return true;}
+            WebCredentials c{};if(!sessions_.issueAfterAuthentication(now,true,entropy_,ctx_,c,!tls_)){respond(503,0,now);return true;}
             issued_=c.session;uncommitted_=true;const int n=std::snprintf(body_.data(),body_.size(),"{\"session\":\"%.*s\",\"csrf\":\"%.*s\"}",64,c.session.text.data(),64,c.csrf.text.data());eraseWebMemory(c.session.text.data(),c.session.text.size());eraseWebMemory(c.csrf.text.data(),c.csrf.text.size());if(n<0||size_t(n)>=body_.size()){disconnect();return false;}respond(201,size_t(n),now);return true;
 #else
             auto result=startFramedLogin(login_,true,req,now);clearInput();
@@ -72,11 +82,11 @@ public:
         }
         if(req.path=="/api/v1/logout"){
             WebRequestSecurity sec{};std::string_view type{};
-            unsigned status=req.method!=ApiMethod::Post?405:!req.body.empty()?400:WebHeaders::extract(true,req.headers.data(),req.count,sec,type);
+            unsigned status=req.method!=ApiMethod::Post?405:!req.body.empty()?400:WebHeaders::extract(tls_,req.headers.data(),req.count,sec,type,!tls_);
             if(!status)status=sessions_.logout(sec,now);
             respond(status,0,now);return true;
         }
-        const auto reply=handleFramedProfile(api_,true,req,now,body_.data(),body_.size());respond(reply.status,reply.length,now);return true;
+        const auto reply=handleFramedProfile(api_,tls_,req,now,body_.data(),body_.size(),!tls_);respond(reply.status,reply.length,now);return true;
     }
     void poll(uint64_t now){
         if(!check(now)||state_!=ConnectionState::Authenticating)return;
@@ -122,12 +132,16 @@ private:
     void respond(unsigned status,size_t n,uint64_t now,bool dashboard=false){
         clearInput();const char* reason=httpReason(status);if(!reason||(!dashboard&&n>body_.size())||(status==204&&n)||(dashboard&&(status!=200||n!=sizeof(DashboardHtml)-1))){disconnect();return;}
         char content[96]{};if(status!=204){const int k=std::snprintf(content,sizeof(content),"Content-Length: %u\r\nContent-Type: %s\r\n",unsigned(n),dashboard?"text/html; charset=utf-8":"application/json");if(k<0||size_t(k)>=sizeof(content)){disconnect();return;}}
-        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":"");
+        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":status==302?"Location: http://192.168.4.1/\r\n":"");
         if(length<0||size_t(length)>=header_.size()){disconnect();return;}
         dashboard_=dashboard;headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
     }
     OwnerLogin<Hmac>& login_;WebSessions& sessions_;HeaderAuthenticatedProfileApi& api_;const ConnectionPolicy policy_;WebEntropy entropy_;void* ctx_;
     std::array<char,HttpRequestFrame::MaxWire> input_{};std::array<char,ResponseCapacity> body_{};std::array<char,512> header_{};
-    HttpRequestFrame frame_{};WebToken issued_{};bool uncommitted_=false,started_=false,dashboard_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
+    HttpRequestFrame frame_{};
+#if defined(GAGGIA_ISOLATED_WEB_USB) && defined(GAGGIA_USB_PASSWORDLESS)
+    TestRoute testRoute_=nullptr;bool captive_=false;
+#endif
+    WebToken issued_{};bool tls_=true,uncommitted_=false,started_=false,dashboard_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
 };
 }

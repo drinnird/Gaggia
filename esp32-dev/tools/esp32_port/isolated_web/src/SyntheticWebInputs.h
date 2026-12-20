@@ -23,7 +23,7 @@ inline bool enterIdle(MachineShadow& machine){
 }
 inline bool seedTrace(uint64_t base,SharedTrace<64>& trace,LiveTelemetry& latest){
     if(base>UINT64_MAX-6000000)return false;
-    for(unsigned i=0;i<=30;++i){LiveTelemetry v{};v.captured=base+i*200000;v.shotUs=i*200000;v.shotId=1;v.committed=true;v.shotRunning=i<30;v.shotEnd=i<30?ShotEnd::Running:ShotEnd::ProfileComplete;v.phase=0;v.view.mode=i<30?MachineMode::Brew:MachineMode::ShotComplete;v.pressureAge=500000;v.tempAge=500000;v.pressure={8.5f,v.captured,true};v.temperature={93.2f,v.captured,true};v.shotAvailable=true;v.shot.valid=true;v.shot.flow=2.5f;v.shot.water=float(i);v.shot.weight=float(i)*.6f;if(!trace.consume(v.captured,v))return false;latest=v;}
+    for(unsigned i=0;i<=30;++i){LiveTelemetry v{};v.captured=base+i*200000;v.shotUs=i*200000;v.shotId=1;v.committed=true;v.shotRunning=i<30;v.shotEnd=i<30?ShotEnd::Running:ShotEnd::ProfileComplete;v.phase=0;v.view.mode=i<30?MachineMode::Brew:MachineMode::ShotComplete;v.view.grant={{0,i<30&&i%5==0,false},v.captured,v.captured+5000,true};v.pressureAge=500000;v.tempAge=500000;v.pressure={8.5f,v.captured,true};v.temperature={93.2f,v.captured,true};v.shotAvailable=true;v.shot.valid=true;v.shot.flow=2.5f;v.shot.water=float(i);v.shot.weight=float(i)*.6f;if(!trace.consume(v.captured,v))return false;latest=v;}
     return true;
 }
 inline void refreshSample(uint64_t now,LiveTelemetry& latest){latest.captured=now;latest.pressure.time=latest.temperature.time=now;}

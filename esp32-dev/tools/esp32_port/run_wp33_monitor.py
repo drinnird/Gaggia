@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix='gaggia-wp33-') as tmp:
     assert len(points)==150
     for i,v in enumerate(points):
         assert v['elapsed_us']==i*200000 and v['phase_index']==2 and not v['gap_before']
-        assert v['temperature_c']==93.2 and v['logical_pump_pct']==45
+        assert v['temperature_c']==93.2 and v['logical_pump_pct']==45 and v['logical_heater_request']==0
         if i==5:assert v['pressure_bar'] is None and v['estimated_flow_ml_s'] is None and v['estimated_weight_g'] is None
         else:assert v['pressure_bar']==8.5 and v['estimated_flow_ml_s']==2.5 and v['estimated_weight_g']==18.1
     print('\n'.join(line for line in output.splitlines() if not line.startswith('{')))

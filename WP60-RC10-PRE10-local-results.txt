@@ -1,0 +1,44 @@
+RC10-pre10 executed checks (host and synthetic only)
+
+=== persistence ===
+7 denied boot masks, 31 denied maintenance masks, nine non-idle machine modes, invalid settings, no-op wear avoidance, independent partial commit and boot-local revision verified.
+16 interrupted settings writes, 128 single-bit corruptions, corrupt/missing distinction, uncertain acknowledgement recovery, readback failure, identical duplicate and equal-sequence conflict, sequence exhaustion, changed safety envelope passed.
+Real POSIX two-journal fsync/readback and independently recovered settings slot passed.
+Host service integration: boot ordering, authenticated web create/favorite, Nextion temperature edit, stale web revision rejection, denied local/remote save, dirty status, old-record reboot, explicit save, new-record reboot and session revocation passed. No physical authority.
+Stop target journal: 24 interrupted writes, 192 single-bit corruptions, 38 denied permits, revision conflict, readback uncertainty, POSIX Done-only persistence, Off and boot-unarmed passed.
+Rinse lifecycle: 256 terminal-state combinations, fresh physical switch, raw release, mode conflict, stale context, trace ID and rollback passed; no pump command.
+Nextion touch contract: 65,536 page/component routes, opt-in framing, paired press/release, duplicate rejection, page context, refresh tab and expiry passed. Proposed IDs only.
+RC10-pre9: shared stop preference edits, all 31 denied access masks, stale revisions, strict parsing, bounded reply, POSIX reboot, local catalog command parsing, 14400 clock format projections passed.
+NVS adapter against host fake: separate keys, reboot, failed commit, read failure and invalid slot/length passed. Not SDK or physical flash evidence.
+
+=== dashboard ===
+Embedded dashboard 158978 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+PASS: display preference validation and storage, temperature conversion, untouched canonical exports.
+PASS: clock schema, projection, connection expiry, holdover, stale status and malformed reply rejection.
+PASS: clock preferences, storage denial, 12/24 hour display, Pacific daylight saving and cached formatter equivalence.
+PASS: bounded stop-target web values and revision encoding.
+PASS: 769 overlay comparison cases; identical scales, independent segments, no redundant live/reference reconstruction.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+PASS: 10000 wall-clock projections, invalid epochs, offline/reconnect holdover, invalid resync, stale sync, correction, overflow, reboot.
+
+=== nextion ===
+PASS: 320x240, scan, 2.4 GHz label/filter, unsupported networks, pagination, masked password/reveal, failure, successful join, prior-network preservation, hidden SSID, simulated reboot, forget confirmation, scan cancellation, stop target Done-only, no browser errors.
+
+=== targeted-browser ===
+PASS: blank initial and signed-out clock, authenticated target read, Done-only write, conflict rejection, explicit refresh, invalid target rejection, no network or browser errors.
+
+=== isolated ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+=== release ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+=== broad offline web regression ===
+First attempt hit CSP-blocked test polling helper; corrected. Second attempt exceeded 200-second execution limit, no complete pass claimed. Focused browser test passed.
+Verified 473 development files and audited legacy source. Extra development files: []
+71 mandatory stage definitions byte-identical to pre9.

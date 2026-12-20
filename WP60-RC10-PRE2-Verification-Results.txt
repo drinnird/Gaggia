@@ -1,0 +1,7 @@
+RC10-pre2 focused local tests; no ESP32 compilation or physical hardware.
+PASS Chromium: 320x240, scan, unsupported network, pagination, masked password/reveal, failed/successful join, prior network preservation, hidden SSID input, simulated reboot, forget confirmation, scan cancellation, Done-only stop target, no browser errors.
+PASS Node JavaScript syntax (initial preview; final preview also parsed in Chromium).
+PASS WP19 live display: 131 partial writes, 1201 legacy pressure encodings, snapshot/stale/frame/fault/consecutive shots.
+PASS host graph: 115200 timestamp/validity combinations.
+PASS host gate with ASan/UBSan: credential bounds and all byte values, idle gate, queue rejection, stale completion, cancellation, timeout/drain, clock rollback.
+Not run: full local preflight, target compilation, 71-stage CI, actual radio, Nextion, storage or operational machine qualification.

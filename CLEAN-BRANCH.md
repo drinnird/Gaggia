@@ -1,7 +1,3 @@
-# WP60 RC8.4.2 cumulative firmware source
+# WP60 RC9.9 cumulative development source
 
-This archive contains source, not flashable firmware. Use your existing GitHub upload/commit process on `esp32-firmware` only. Include the complete source tree and hidden `.github` and `.gitattributes` files. Preserve repository history, do not force push or replace the default branch.
-
-Use one intentional head commit with the message `[release-build] WP60 RC8.4.2 Combined Extraction Dashboard` (or manual dispatch if available on that branch, not both). Normal pushes do not allocate the hosted build job. No local PlatformIO or other new tools are required. GitHub Actions runs all required checks and compiles the USB-only images. If an RC8.4 build was already run, inspect its results before initiating a second build.
-
-See `WP60-RC8.4.2.md` for the exact release assets and isolated USB test instructions. A failed gate must block release. The separate web candidate has a different flash layout and protocol from the legacy runtime bench; independent flasher compatibility must be established before using it. Never flash a source archive or attach the isolated candidate to the espresso machine.
+Source-only intermediate checkpoint; NOT flashable firmware and NOT ready for release build. Use existing `esp32-firmware` branch. Preserve history and hidden files; no force push or default-branch replacement. See WP60-RC9.9-DEVELOPMENT.md and WP60-RELEASE-ROADMAP.md. Do not use `[release-build]` until outstanding integration is completed/dispositioned, full preflight passes and matching flasher identity is reviewed. Windows flasher v1.7 unchanged. Physically isolated USB synthetic target only; no machine connection authorized.

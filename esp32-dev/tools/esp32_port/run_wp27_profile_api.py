@@ -9,3 +9,18 @@ with tempfile.TemporaryDirectory(prefix='gaggia-wp27-') as tmp:
     catalog=json.loads(next(x[8:] for x in run.stdout.splitlines() if x.startswith('CATALOG ')))
     assert catalog['entries'][0]['name']=='Café "double" \\ <script>' and catalog['total']==1
     print('Independent Python JSON decoding of escaped catalog name passed.')
+    exe=pathlib.Path(tmp)/'selection-only-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_hmi_selection_only.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=30)
+    exe=pathlib.Path(tmp)/'temporary-profile-api-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_temporary_profile_api.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=30)
+    exe=pathlib.Path(tmp)/'local-catalog-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_hmi_local_catalog.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=30)
+    exe=pathlib.Path(tmp)/'native-wifi-panel-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_native_wifi_panel.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=30)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-fsyntax-only','-idirafter',str(HERE/'runtime_bench_tests/sdk_stubs'),str(HERE/'sdk_probe/src/target_profiles.cpp')],check=True)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DGAGGIA_LOCAL_COMMISSIONED_RUNTIME=1','-fsyntax-only','-idirafter',str(HERE/'runtime_bench_tests/sdk_stubs'),str(HERE/'sdk_probe/src/target_profiles.cpp')],check=True)
+    print('PASS: actual target profile service host syntax audit, probe and native branches (SDK declarations only).')

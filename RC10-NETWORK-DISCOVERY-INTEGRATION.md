@@ -1,0 +1,18 @@
+# RC10 - Network discovery and authenticated online profile integration
+
+Base: Gaggia-RC10-Five-Factory-Variants-Source.zip, extracted into a separate working tree. Confirmed PCBv3a / Rev-B / Classic Pro / NX3224F028 hardware. Source implementation only; no firmware tests, target compile or device operation performed.
+
+## Implemented paths
+- `sdk_probe/src/target_station.cpp`: same operational station/enrollment/service owner starts an explicit asynchronous 2.4 GHz scan on an already enrolled and connected station, only with fresh committed idle telemetry. Reuses the existing bounded ScanSession and WifiScanCatalog; filters by channel, labels unsupported security, retains exact SSID bytes separately from safe panel display aliases. Cancels on busy machine, timeout or changed link epoch, and does not change credentials or install a competing radio owner.
+- `sdk_probe/src/native_nextion_service.h`, `target/HmiPageWire.h`, `sdk_probe/native-nextion-runtime-contract.json`: display settings Wi-Fi entry, scan refresh, previous/next, back, three rows and status. The scan token resets paging on new results. The existing panel transport handles paired touch events and page context. No selection/credential entry in this revision. Page 27 requires an already authorized connection to scan, not first-time provisioning. Actual HMI/TFT/fonts remain unbuilt.
+- `sdk_probe/src/target_profiles.cpp`: authenticated GET status/results and explicit POST scan; write access, same origin and CSRF required. Exact SSIDs hex encoded; no credentials exposed. Both panel and web use the same scan snapshot and service owner. No connect or forget endpoints enabled for the hardware-facing target.
+- `web/dashboard.js`, `web/embed_dashboard.py`, generated dashboard assets: authenticated hardware dashboard now has a scan-only Network view, explicit online community browsing through the existing fixed public GitHub origin (credentials omitted), reviewed native conversion, RAM draft upload and separate one-shot selection UI, plus access to existing stop/display preference and clock APIs. No direct remote brew start. Saved preference changes still require a real maintenance storage permit; no false commit receipts. The isolated credential setup UI remains separate; the normal dashboard does not expose its synthetic provisioning route.
+
+## Decisions and limitations
+Radio discovery is deliberately attached to the existing authorized station rather than adding a competing network stack. Initial enrollment is still not available from the touchscreen. Full provisioning (masked keyboard, hidden SSID, verified connection, persistent credentials, reconnect, failure rollback, forget and captive portal) needs a unified protected credential/enrollment owner. Online catalog access is implemented in the web UI, not Nextion Online browsing yet. All five factory variants from the base remain unchanged. Operational startup remains incomplete, and physical actuator installation is disabled. The current SDK probe remains compile-only; no claim of device behavior or release readiness.
+
+## Next steps
+1. Finish startup composition, protected enrollment and real storage admission; connect actual settings commits to controller owners.
+2. Complete panel keyboard, Wi-Fi enrollment/reconnect and online selection; retain AP until physically qualified.
+3. Finish delivery calibration and remaining settings; create actual NX3224F028 HMI/TFT/fonts.
+4. Compile the integrated target, preserve all 71 required stages and qualify physical hardware independently. Flasher v1.7 is unchanged. No paid build dispatched or new binary produced. Do not use on a connected machine.

@@ -86,12 +86,30 @@ public:
         if(!backend_.startRadio(now,ssid,wifi))return fail(EnrollmentFailure::Radio);
         restored_=true;state_=EnrollmentState::WaitingForLink;return true;
     }
+    // Identity-only protected restore for first-time panel enrollment or
+    // after Forget. No listener before association; scan radio only.
+    bool restoreOffline(uint64_t now,bool trustedLocal,bool allowNetwork,bool authenticated,
+                        const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen,const PasswordRecord& verifier){
+        if(state_!=EnrollmentState::Off)return false;
+        if(!trustedLocal||!allowNetwork||!authenticated){failure_=EnrollmentFailure::Permission;return false;}
+        if(seen_&&now<last_){failure_=EnrollmentFailure::Clock;return false;}
+        if(!cert||!certLen||certLen>4096||!key||!keyLen||keyLen>1024||!verifier.valid()){failure_=EnrollmentFailure::InvalidInput;return false;}
+        if(!backend_.acquire()){failure_=EnrollmentFailure::Unavailable;return false;}
+        owned_=true;seen_=true;last_=since_=now;failure_=EnrollmentFailure::None;
+        if(!backend_.configureTls(cert,certLen,key,keyLen))return fail(EnrollmentFailure::Certificate);
+        if(!backend_.installStoredVerifier(verifier))return fail(EnrollmentFailure::Install);
+        if(!backend_.startDiscovery())return fail(EnrollmentFailure::Radio);
+        restored_=true;state_=EnrollmentState::Configured;return true;
+    }
     bool step(uint64_t now,bool trustedLocal,bool allowNetwork,bool allowService){
         if(state_==EnrollmentState::Off||state_==EnrollmentState::Failed)return false;
         if(now<last_)return fail(EnrollmentFailure::Clock);
         last_=now;
         if(!allowNetwork||(state_!=EnrollmentState::Configured&&!trustedLocal))return fail(EnrollmentFailure::Permission);
-        if(state_==EnrollmentState::WaitingForLink&&now-since_>=policy_.linkTimeoutUs)return fail(EnrollmentFailure::LinkTimeout);
+        if(state_==EnrollmentState::WaitingForLink&&now-since_>=policy_.linkTimeoutUs){
+            if(restored_&&backend_.recoverDiscovery()){state_=EnrollmentState::Configured;failure_=EnrollmentFailure::LinkTimeout;return true;}
+            return fail(EnrollmentFailure::LinkTimeout);
+        }
         if(state_==EnrollmentState::Deriving&&now-since_>=policy_.kdfTimeoutUs)return fail(EnrollmentFailure::KdfTimeout);
         // The radio may associate to obtain qualified entropy, but the
         // listener is never permitted while enrollment is incomplete.

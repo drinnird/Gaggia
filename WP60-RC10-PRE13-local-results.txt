@@ -1,0 +1,27 @@
+RC10-pre13 local verification (host only; no SDK or hardware)
+Live display: 131 partial-write interleavings; 1201 legacy pressure encoding checks; snapshot, stale-data, page framing, fault and consecutive-shot tests passed
+Host-only LCD 320x240 projection: 115200 timestamp/validity combinations, bounds, gaps, missing/nonfinite samples and page rollover passed. No controller or HMI execution.
+Wi-Fi provisioning gate: credential bounds/bytes, idle gate, queue rejection, duplicate/stale completion, cancellation, timeout/drain, clock rollback passed (host only).
+Wi-Fi scan catalog: 65536 frequency cases, bounded scan rows, unsupported auth, byte-safe labels, stale/cancelled selection, exact SSID dispatch passed (host only).
+Station join: 8192 evidence combinations, DHCP delay, deadline, duplicate begin, cancellation, clock rollback and overflow passed (host policy only).
+Shared scan session: bounded snapshot, generations, invalidation, expiry and USB selection parser passed (host only).
+Brew UI state: 416 readiness combinations; Done-only save, failure, Off, unsupported weight, manual selection, latched shot, reset, rinse retention and reboot defaults passed (host only).
+Auto-stop candidate: 120 time and 200 volume thresholds; stale/missing evidence, replay, regression, unsupported weight and manual default passed. No control authority.
+HMI wire: 256 byte cases (93 accepted), bounded fail-closed batches, blank clock and stale telemetry, readiness, C/F, saved targets, catalog tokens, display preferences, retained summary, Wi-Fi scan projection passed.
+Bench HMI: local row submission, stale profile revision, context replay, paired touch, expiration, denied admission, bounded target adjustment, Done-only saving and conflict rejection passed.
+Nextion component contract: 6 proposed pages, 34 fixed text destinations, geometry and existing touch-route IDs verified.
+Bench HMI: local row submission, stale profile revision, context replay, paired touch, expiration, denied admission, bounded target adjustment, Done-only saving, actual preference journal reload and conflict rejection passed.
+7 denied boot masks, 31 denied maintenance masks, nine non-idle machine modes, invalid settings, no-op wear avoidance, independent partial commit and boot-local revision verified.
+16 interrupted settings writes, 128 single-bit corruptions, corrupt/missing distinction, uncertain acknowledgement recovery, readback failure, identical duplicate and equal-sequence conflict, sequence exhaustion, changed safety envelope passed.
+Real POSIX two-journal fsync/readback and independently recovered settings slot passed.
+Host service integration: boot ordering, authenticated web create/favorite, Nextion temperature edit, stale web revision rejection, denied local/remote save, dirty status, old-record reboot, explicit save, new-record reboot and session revocation passed. No physical authority.
+Stop target journal: 24 interrupted writes, 192 single-bit corruptions, 38 denied permits, revision conflict, readback uncertainty, POSIX Done-only persistence, Off and boot-unarmed passed.
+Rinse lifecycle: 256 terminal-state combinations, fresh physical switch, raw release, mode conflict, stale context, trace ID and rollback passed; no pump command.
+Nextion touch contract: 65,536 page/component routes, opt-in framing, paired press/release, duplicate rejection, page context, refresh tab and expiry passed. Proposed IDs only.
+RC10-pre9: shared stop preference edits, all 31 denied access masks, stale revisions, strict parsing, bounded reply, POSIX reboot, local catalog command parsing, 14400 clock format projections passed.
+NVS adapter against host fake: separate keys, reboot, failed commit, read failure and invalid slot/length passed. Not SDK or physical flash evidence.
+PASS: display preferences, 31 denied access masks, revision checks, 288 corruption bits, failed commit/reboot, 182 timezone transitions, blank clock.
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+Verified 485 development files and audited legacy source. Extra development files: []
+Mandatory stage manifest byte-identical to RC10-pre12.

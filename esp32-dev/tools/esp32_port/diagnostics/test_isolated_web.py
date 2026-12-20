@@ -17,6 +17,7 @@ def reject(fn):
 
 def main():
     source=b.PORT; baseline=b.inspect_source(source)
+    assert not any("legacy_hmi/" in n or n.endswith("HmiMainProfile.h") for n in baseline)
     with tempfile.TemporaryDirectory() as tmp:
         tmp=Path(tmp); staged=tmp/'staged'; staged.mkdir()
         for n in b.ALLOWED:
@@ -28,14 +29,14 @@ def main():
             main.write_text(original+addition);reject(lambda:b.inspect_source(staged,True))
         main.unlink();main.symlink_to(source/'isolated_web/src/main.cpp');reject(lambda:b.inspect_source(staged,True));main.unlink();main.write_text(original)
         symbols='\n'.join('00001000 T '+x for x in ('webWorker(void*)','mbedtls_ssl_handshake_step','WiFiAPClass::softAP','mbedtls_md_hmac_update','esp_wifi_set_storage'))
-        b.check_symbols(symbols);reject(lambda:b.check_symbols(symbols+'\n00001000 T gpio_isr_handler_add'));reject(lambda:b.check_symbols(''))
+        b.check_symbols(symbols);reject(lambda:b.check_symbols(symbols+'\n00001000 T gpio_isr_handler_add'));reject(lambda:b.check_symbols(symbols+'\n00001000 T LegacyHmiProfileAccess::editLocalMain')); reject(lambda:b.check_symbols(''))
         b.package_helpers();from flasher_v11_fixtures import fixed
         table=b''.join(ENTRY.pack(0x50aa,t,s,o,z,n.encode(),f) for n,t,s,o,z,f in EXPECTED)
         table+=b'\xeb\xeb'+b'\xff'*14+hashlib.md5(table).digest();table=table.ljust(0xc00,b'\xff')
         header=bytes([0xe9,1,2,0x20])+bytes(20);fw=header+b.MARKER+b.BANNER+b'SYNTHETIC TEST FIXTURE ONLY'
         files={'bootloader.bin':header+b'fixture','partitions.bin':table,'boot_app0.bin':fixed('boot_app0.bin'),'firmware.bin':fw}
         commit='1'*40;run='123';attempt='1';out=tmp/'package';out.mkdir()
-        meta=dict(schema_version=1,firmware_version='WP60 RC8.4.3',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=b.WARNING,machine_firmware=False,hardware_qualified=False,synthetic_only=True,requires_isolated_usb_module=True,automatic_erase=False)
+        meta=dict(schema_version=1,firmware_version='WP60 RC10-integrated',release_protocol='wp60-web-usb-candidate-v1',kind='isolated-web-usb-candidate',chip='esp32',flash_size_bytes=4194304,flash_mode='dio',flash_frequency_hz=40000000,monitor_baud=115200,source_commit=commit,github_run_id=run,github_run_attempt=attempt,warning=b.WARNING,machine_firmware=False,hardware_qualified=False,synthetic_only=True,requires_isolated_usb_module=True,automatic_erase=False)
         meta['parts']=[dict(path=n,offset=o,bytes=len(files[n]),sha256=b.digest(files[n])) for n,o in zip(files,(0x1000,0x8000,0xe000,0x10000))]
         meta['partitions']=[dict(name=n,type=t,subtype=s,offset=o,size=z,flags=f) for n,t,s,o,z,f in EXPECTED]
         size_log='RAM: [=] (used 10000 bytes from 327680 bytes)\nFlash: [=] (used 10000 bytes from 1835008 bytes)\n'

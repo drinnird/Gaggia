@@ -9,9 +9,17 @@ struct WebHeader {std::string_view name{},value{};};
 class WebHeaders {
 public:
     static constexpr size_t MaxHeaders=32,MaxHeaderValue=1024,MaxTotal=4096;
-    static unsigned extract(bool verifiedTls,const WebHeader* headers,size_t count,WebRequestSecurity& sec,std::string_view& contentType){
-        sec={};contentType={};if(!verifiedTls)return 403;if(count>MaxHeaders)return 431;if(count&&!headers)return 400;
-        unsigned seen=0;size_t total=0;WebRequestSecurity parsed{};parsed.verifiedTls=true;std::string_view type{};
+    static unsigned extract(bool verifiedTls,const WebHeader* headers,size_t count,WebRequestSecurity& sec,std::string_view& contentType,bool syntheticHttp=false){
+        sec={};contentType={};
+#if defined(GAGGIA_ISOLATED_WEB_USB) && defined(GAGGIA_USB_PASSWORDLESS)
+        if(!verifiedTls&&!syntheticHttp)return 403;
+#else
+        if(!verifiedTls||syntheticHttp)return 403;
+#endif
+        if(verifiedTls&&syntheticHttp)return 403;
+        if(count>MaxHeaders)return 431;
+        if(count&&!headers)return 400;
+        unsigned seen=0;size_t total=0;WebRequestSecurity parsed{};parsed.verifiedTls=verifiedTls;parsed.syntheticHttp=syntheticHttp;std::string_view type{};
         for(size_t i=0;i<count;++i){auto n=headers[i].name,v=headers[i].value;if(n.empty()||n.size()>64||v.size()>MaxHeaderValue)return 431;
             total+=n.size()+v.size();if(total>MaxTotal)return 431;
             for(char c:n)if(!tokenChar(c))return 400;
@@ -37,8 +45,8 @@ private:
 class HeaderAuthenticatedProfileApi {
 public:
     explicit HeaderAuthenticatedProfileApi(AuthenticatedProfileApi& api):api_(api){}
-    ProfileApiReply handle(bool tls,const WebHeader* headers,size_t count,ApiMethod method,std::string_view path,std::string_view body,uint64_t now,char* output,size_t capacity){
-        WebRequestSecurity sec{};std::string_view type{};const auto status=WebHeaders::extract(tls,headers,count,sec,type);if(status)return {status,0};return api_.handle(sec,{method,path,type,body},now,output,capacity);
+    ProfileApiReply handle(bool tls,const WebHeader* headers,size_t count,ApiMethod method,std::string_view path,std::string_view body,uint64_t now,char* output,size_t capacity,bool syntheticHttp=false){
+        WebRequestSecurity sec{};std::string_view type{};const auto status=WebHeaders::extract(tls,headers,count,sec,type,syntheticHttp);if(status)return {status,0};return api_.handle(sec,{method,path,type,body},now,output,capacity);
     }
 private: AuthenticatedProfileApi& api_;
 };

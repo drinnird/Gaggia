@@ -1,0 +1,115 @@
+RC10 Provisioning Startup Audit - actual local verification
+No ESP32 toolchain, physical device, or paid CI dispatch. Host regressions and declaration-only syntax checks.
+
+===== 18.log =====
+2592 operational boot permission/storage/enrollment/launch combinations passed; no physical authority.
+110 task startup and watchdog policy scenarios passed
+PASS: actual peripheral boot adapter, one-shot launch, report cadence, real receipt projection, mismatched/stale/failed/exited suppression and clock rollback
+PASS: actual commissioning USB command path with host receipts, six reference points, pressure and temperature fits, no apply, switch interlock, timeout and bounded input
+PASS: actual boot adapter rejects unexpected flash capacity and task launch failure
+
+===== 21_profiles.log =====
+26584 single-bit corruptions, 3323 truncations, 3323 power-cut prefixes, 1000 recipe image round trips; max image=8405, bank bytes=10072.
+4 active-shot edit isolation and 4 subsequent revision selection cases passed across 50/60/100/120 Hz.
+
+===== 26_compat_editor.log =====
+Gen3 compatibility: native capacity and decoded-name boundaries, all feature-gap categories, exact time and positive underflow checks, 137 truncated prefixes; preview-only.
+Native editor: 1000 edit/delete/create transaction cycles, 1000 stale-delete rejections, malformed/oversize/stale input, full library, export capacity, favorite idempotence and dirty generation checks. No storage or actuator calls.
+
+===== 27_profile_api.log =====
+PASS: 4608 selection-only route checks, fragmented favorite query, page/generation/timeout invalidation, invalid action, read-only status, stale and missing selection, native favorite receipt and busy denial. Host query/bridge bytes 40/280.
+PASS: isolated RAM draft routes, 31 denied access masks, malformed path rejection, write throttle, revision conflicts, canonical temperature roundtrip, explicit non-durable copy, discard and simulated reboot; no selection or flash. Host service bytes 1344.
+Local catalog: 3-page selection, alias disambiguation, stale/replayed token, changed revision, busy receipt and manual selection admission passed.
+PASS: actual native panel service, exact SSID versus display alias, masked key entry, mode mapping, one-shot join, reset/release/timeout wiping.
+5 read-only HMI save states, stale/invalid page rejection and no catalog mutation passed.
+HMI context regression: expired reads, unknown action rejection, delayed selection context, temperature page and catalog-generation invalidation passed.
+Nextion profile temperature: two numeric reads, shared bank edit, stale generation, range and page-change rejection passed.
+Nextion main profile: exact projection, eight fragmented reads, native roundtrip, web readback, revision/units/page rejection and untouched stop rules passed.
+Nextion PI, soak, transition and final extraction: pressure/flow roles, fragmented fields, exact roundtrip, preserved stops, shared web revision and invalid edit rejection passed.
+CATALOG {"generation":1,"offset":0,"total":1,"favorites":[0,0,0,0,0],"entries":[{"id":1,"revision":1,"name":"Café \"double\" \\ <script>","phases":1}]}
+31 authorization combinations, CRUD/export/favorites/pagination, stale generations, body/path/capacity checks, 10000 invalid route tests passed.
+Write-budget exhaustion, monotonic clock and disabled policy tests passed.
+1000 selection receipt exchanges, concurrent-revision isolation, pending-request rejection, startup rejection and implicit authenticated receipt collection passed.
+4608 HMI action/page combinations and unavailable generation rejected or admitted as expected.
+Legacy HMI 16 page reports, nine trigger IDs, fragmented numeric replies, stale and malformed replies, safe favorite label projection and receipt framing, page-change invalidation, service ownership, web/local conflict and independent receipts passed.
+4 end-to-end API selection and active-shot edit-isolation extraction pairs passed across all four zero-cross rates.
+4 manual-pressure/time-stop and 4 manual-flow/volume-stop API/controller workflows passed; no remote start, held-switch restart or stale stop arm.
+31583 identical virtual machine/grant/pump observations across four 30-second baseline-versus-profile-service workload pairs including at least 116 maximum-size community previews; not physical scheduling evidence.
+Independent Python JSON decoding of escaped catalog name passed.
+PASS: actual target profile service host syntax audit (SDK declarations only).
+
+===== 32_station.log =====
+Station owner: 1000 capped retry sequences, 1000 link-identity changes, DHCP wait, same-IP reconnect, address change, service retry, permission withdrawal, clock regression and independent radio/service shutdown and optional discovery passed.
+PASS: session join verification, service withdrawal, exact association, rollback, timeout, busy-machine cancellation, permission revocation, full printable ASCII keyboard, five factory records admitted.
+PASS: actual station service host syntax audit (SDK declarations only).
+
+===== 36_community_preview.log =====
+Community browser report validation, exact raw file body, 16KiB UTF-8 bounds, unsupported/skip/missing-token presentation and 15 malformed reports passed.
+Community source workspace: metadata, volume, skip, manual, temperature, exact untouched tokens, optional section insertion, hostile edits and duplicate-key rejection passed. No native conversion.
+Volume/time candidate transition previews: 16 ascending/descending pressure/flow curve cases, matching normalized progress and ambiguous/automatic/skip/manual rejection passed. No controller path.
+101000 host-only volume ramp samples; monotonic bounds, endpoints, no-flow hold, stage reset, rollback latch and invalid input rejection passed. No Gen3 equivalence, controller or hardware authorization.
+PASS: bounded native temporary draft (1280 host bytes), 234 truncated input checks, revision conflicts, immutable snapshots, temperature retention, explicit library copy, discard, simulated reboot and full-library recovery. No target wiring or journal commit.
+PASS: five-source review, exact source digests, wrong names and missing files; synthetic fixtures only, not installed recipes.
+PASS: five upstream rendered JSON transcriptions, all positive global weight stops and no global time/water stop; not executable.
+PASS: factory migration reports suggested stops without arming, separate phase-weight dependencies and exact screening blockers.
+Community preview auth, origin, CSRF, content type, global admission, exact decimal tokens, 32-phase 16KiB boundary, 5 output boundary canaries, 156 truncated prefixes, 1000 malformed documents and no library/selection mutation passed.
+Four independently decoded compatibility reports verified against exact source tokens and feature flags.
+
+===== 37.log =====
+Stored credential payload canonical validation, authenticated admission, failure cleanup, link-gated restore and real owner login passed. No protected store or target boot path exercised.
+Maximum-bound credential handoff, duplicate rejection, caller-buffer independence, explicit wipe and enrollment after handoff passed.
+Real PBKDF2 verifier, independent OpenSSL reference, 4688 bounded derivation slices, real owner login, same-address reconnection revocation and explicit teardown passed.
+Permission and input bounds, unavailable owner, certificate/radio/entropy/KDF/install failure, link changes, deadline and clock regression, 1000 partial enrollment cancellations and no premature service admission passed.
+Strict credential staging and 240 coherent secret-free enrollment status combinations passed.
+PASS: protected commissioning transaction: offline identity, inhibited save, failed publication recovery, no active-slot overwrite, never reused generation, first connection, reconnect, forget, authenticated full reset, missing record rejection. Host authority fixture only.
+PASS: encrypted enrollment POSIX write/readback, AES-GCM tag authentication, exact device/generation, wrong key and modified record rejection, plaintext wipe. Host OpenSSL; no hardware key/counter evidence.
+PASS: empty, identity import, network save, failed write rollback, identity-preserving forget, denied write
+
+===== 40_persistence.log =====
+7 denied boot masks, 31 denied maintenance masks, nine non-idle machine modes, invalid settings, no-op wear avoidance, independent partial commit and boot-local revision verified.
+16 interrupted settings writes, 128 single-bit corruptions, corrupt/missing distinction, uncertain acknowledgement recovery, readback failure, identical duplicate and equal-sequence conflict, sequence exhaustion, changed safety envelope passed.
+Real POSIX two-journal fsync/readback and independently recovered settings slot passed.
+Host service integration: boot ordering, authenticated web create/favorite, Nextion temperature edit, stale web revision rejection, denied local/remote save, dirty status, old-record reboot, explicit save, new-record reboot and session revocation passed. No physical authority.
+Stop target journal: 24 interrupted writes, 192 single-bit corruptions, 38 denied permits, revision conflict, readback uncertainty, POSIX Done-only persistence, Off and boot-unarmed passed.
+Rinse lifecycle: 256 terminal-state combinations, fresh physical switch, raw release, mode conflict, stale context, trace ID and rollback passed; no pump command.
+Nextion touch contract: 65,536 page/component routes, opt-in framing, paired press/release, duplicate rejection, page context, refresh tab and expiry passed. Proposed IDs only.
+RC10-pre9: shared stop preference edits, all 31 denied access masks, stale revisions, strict parsing, bounded reply, POSIX reboot, local catalog command parsing, 14400 clock format projections passed.
+NVS adapter against host fake: separate keys, reboot, failed commit, read failure and invalid slot/length passed. Not SDK or physical flash evidence.
+PASS: display preferences, 31 denied access masks, revision checks, 288 corruption bits, failed commit/reboot, 182 timezone transitions, blank clock.
+PASS: deferred web and local display/stop requests, stale edit rejection, no write without maintenance permit, cancellation, verified commit, reboot recovery.
+PASS: authenticated machine display/discovery name, invalid input and stale revision rejection, maintenance-only commit, canceled draft and reboot restoration. No DNS or TLS identity changes.
+
+===== 41_calibration.log =====
+4096 ADS1015 codes and 16384 MAX31855 codes: identical timestamp, value, validity and bus operation counts with/without optional raw evidence; failed reads clear receipts.
+1000 synthetic three-reference pressure fits and 1000 thermocouple offset fits passed independent reference calculations (48000 captured samples).
+7 denied permission masks, 12 invalid receipt cases, duplicate/stale/early receipts, noise, clock rollback, invalid policies, overlapping evidence, span, slope, offset and residual rejection passed.
+Compile-only replay entry: exact receipt count, successful replay, stale evidence and null buffer checks passed.
+PASS: sensor diagnostic endpoint access, method, capacity, freshness and 256 integrity combinations
+
+===== 42_delivery.log =====
+1000 independent synthetic flow fits (6000 runs, 3600000 distinct windows across 50/60/100/120 edge rates), 1000 predictive-weight fits (6000 paired reference runs) passed.
+PASS: 60-Hz-normalized delivery fit with actual 50 Hz reference runs and mixed-rate sessions; intra-run rate change rejected.
+31 denied authorization combinations, 36 invalid/insufficient/model/residual cases, and two degraded-holdout rejection checks passed.
+Inert replay anchor: both model modes, null evidence, wrong run count and cleared rejected results passed.
+PASS: local reviewed delivery fit, verified A/B persistence, boot restore, incompatible baseline/policy rejection, interrupted record recovery and normalized pump-model application. Synthetic reference fixture only.
+PASS: live delivery capture timestamp markers, exact count/pressure samples, duplicate suppression, gap, changed shot/rate, invalid sensor, switch release and buffer limit rejection. Synthetic telemetry only.
+48300 bytes prepared for local review; no approval or calibration applied.
+PASS: dashboard JSON interchange -> binary parser -> reviewed fit -> durable journal -> reboot pump model, corruption/truncation and denied permit. Synthetic reference data only.
+
+===== defaults.log =====
+PASS: source defaults, incomplete review refusal, five factory profile admission, pressure/temperature/timing cross-validation (host only)
+
+===== identity.log =====
+PASS: real P-256 certificate generation, unique identities, DER pair/SAN validation, mismatched-key rejection and canonical owner verifier payload
+
+===== integrity.log =====
+Verified 546 development files and audited legacy source. Extra development files: []
+
+===== legacy.log =====
+PASS: six reference files match the separately uploaded Black Pill source ZIP byte-for-byte.
+
+===== local-config-syntax.log =====
+PASS: local boot adapter declaration-only syntax (no reviewed header present)
+
+===== sensor-tool.log =====
+PASS: host mock USB sequence ignores asynchronous projections, validates three point receipts, retains fit without implicit save

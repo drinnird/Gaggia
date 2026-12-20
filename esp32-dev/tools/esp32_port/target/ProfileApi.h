@@ -4,7 +4,6 @@
 // trusted transport authenticator, never from request headers/body fields.
 #include "ProfileEditor.h"
 #include "ProfileSelection.h"
-#include "HmiMainProfile.h"
 #include <string_view>
 namespace gaggia::target {
 enum class ApiMethod:uint8_t {Get,Post,Put,Delete};
@@ -17,7 +16,8 @@ class ProfileApi {
 public:
     static constexpr size_t MaxPath=128,MutationReplyCapacity=256;
     static constexpr size_t MaxCatalogReplyBytes=256+CatalogPage::Capacity*(2*ProfileName::Capacity+96);
-    ProfileApi(ProfileLibrary& bank,ProfileSelection& selection,PhaseLimits limits,ProfileApiBudget budget):bank_(bank),editor_(bank,limits),selection_(selection),budget_(budget){}
+    ProfileApi(ProfileLibrary& bank,ProfileSelection& selection,PhaseLimits limits,ProfileApiBudget budget):bank_(bank),editor_(bank,limits),selection_(selection),budget_(budget),limits_(limits){}
+    void configureLimits(PhaseLimits limits){limits_=limits;editor_.configureLimits(limits);} // prelaunch owner only
     // Service-owner periodic call, independent of client connections. The API
     // is the sole submitter/receipt collector for this mailbox while in use.
     void pollSelection(){
@@ -50,48 +50,35 @@ public:
         if(r==ProfileResult::Ok)localPending_=ticket;
         return r;
     }
-    ProfileResult editLocalFavoriteTemperature(uint32_t generation,size_t slot,uint16_t deciC){
-        pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
-        if(generation!=bank_.generation())return ProfileResult::Conflict;
-        if(slot>=ProfileLibrary::FavoriteCount||deciC<850||deciC>980)return ProfileResult::Invalid;
-        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
-        Program proposed=r->program;proposed.temperatureC=float(deciC)/10;
-        return bank_.replace(generation,r->id,r->revision,r->name,proposed);
+    // Full local catalog, rather than favorite slots. No mutation or start.
+    uint32_t localGeneration()const{return bank_.generation();}
+    ProfileResult localCatalog(uint32_t generation,size_t offset,CatalogPage& out)const{return catalogPage(bank_,generation,offset,out);}
+    ProfileResult submitLocalProfile(uint32_t generation,uint32_t id,uint32_t revision,uint32_t& ticket){
+        ticket=0;pollSelection();
+        if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        const auto r=selection_.submit(bank_,generation,id,revision,ticket);
+        if(r==ProfileResult::Ok)localPending_=ticket;
+        return r;
     }
-    ProfileResult readLocalFavoriteTemperature(uint32_t generation,size_t slot,uint16_t& deciC)const{
-        if(generation!=bank_.generation())return ProfileResult::Conflict;
-        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
-        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
-        const float t=r->program.temperatureC;if(t<85||t>98||!std::isfinite(t)||std::floor(t)!=t)return ProfileResult::Invalid;
-        deciC=uint16_t(t*10);return ProfileResult::Ok;
+    ProfileResult submitLocalManual(bool pressure,float target,float restriction,uint32_t& ticket){
+        ticket=0;pollSelection();
+        if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        const auto r=pressure?selection_.submitManualPressure(target,restriction,ticket):selection_.submitManual(target,restriction,ticket);
+        if(r==ProfileResult::Ok)localPending_=ticket;
+        return r;
     }
-    ProfileResult readLocalMain(uint32_t generation,size_t slot,HmiMainFields& out)const{
-        if(generation!=bank_.generation())return ProfileResult::Conflict;
-        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
-        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
-        return projectHmiMain(r->program,out)?ProfileResult::Ok:ProfileResult::Invalid;
+    // Caller must have authenticated and validated the immutable RAM draft.
+    ProfileResult submitTemporary(const Program& program,uint32_t revision,uint32_t& ticket){
+        ticket=0;pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        const auto r=selection_.submitTemporary(program,revision,ticket);if(r==ProfileResult::Ok){pending_=ticket;last_={};}return r;
     }
-    ProfileResult editLocalMain(uint32_t generation,size_t slot,const HmiMainFields& values){
-        pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
-        if(generation!=bank_.generation())return ProfileResult::Conflict;
-        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
-        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
-        Program proposed=r->program;if(!editHmiMain(proposed,values))return ProfileResult::Invalid;
-        return bank_.replace(generation,r->id,r->revision,r->name,proposed);
+    ProfileResult submitLocalTemporary(const Program& program,uint32_t revision,uint32_t& ticket){
+        ticket=0;pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        const auto r=selection_.submitTemporary(program,revision,ticket);if(r==ProfileResult::Ok)localPending_=ticket;return r;
     }
-    ProfileResult readLocalPhase(uint32_t generation,size_t slot,int page,HmiPhaseFields& out)const{
-        if(generation!=bank_.generation())return ProfileResult::Conflict;
-        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
-        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
-        return projectHmiPhase(r->program,page,out)?ProfileResult::Ok:ProfileResult::Invalid;
-    }
-    ProfileResult editLocalPhase(uint32_t generation,size_t slot,int page,const HmiPhaseFields& values){
-        pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
-        if(generation!=bank_.generation())return ProfileResult::Conflict;
-        if(slot>=ProfileLibrary::FavoriteCount)return ProfileResult::Invalid;
-        const auto* r=bank_.find(bank_.favorite(slot));if(!r)return ProfileResult::Missing;
-        Program proposed=r->program;if(!editHmiPhase(proposed,page,values))return ProfileResult::Invalid;
-        return bank_.replace(generation,r->id,r->revision,r->name,proposed);
+    ProfileResult submitLocalStop(AutoStopMode mode,uint32_t value,uint64_t now,uint32_t& ticket){
+        ticket=0;pollSelection();if(pending_||localPending_||localReceipt_.ticket)return ProfileResult::Busy;
+        const auto r=selection_.submitStop(mode,value,now,ticket);if(r==ProfileResult::Ok)localPending_=ticket;return r;
     }
     bool takeLocalReceipt(SelectionReceipt& out){pollSelection();if(!localReceipt_.ticket)return false;out=localReceipt_;localReceipt_={};return true;}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* output,size_t capacity){
@@ -118,7 +105,7 @@ public:
         switch(route.kind){
         case Kind::Generation:w.put("{\"generation\":");w.num(bank_.generation());w.put("}");return finish(w,200);
         case Kind::Catalog:{CatalogPage page{};auto s=catalogPage(bank_,route.a,route.b,page);if(s!=ProfileResult::Ok)return error(map(s));
-            w.put("{\"generation\":");w.num(page.generation);w.put(",\"offset\":");w.num(page.offset);w.put(",\"total\":");w.num(page.total);w.put(",\"favorites\":[");
+            w.put("{\"generation\":");w.num(page.generation);w.put(",\"offset\":");w.num(page.offset);w.put(",\"total\":");w.num(page.total);if(page.factoryCount){w.put(",\"factory_count\":");w.num(page.factoryCount);}w.put(",\"favorites\":[");
             for(size_t i=0;i<page.favorites.size();++i){if(i)w.ch(',');w.num(page.favorites[i]);}
             w.put("],\"entries\":[");for(size_t i=0;i<page.count;++i){if(i)w.ch(',');const auto& e=page.entries[i];w.put("{\"id\":");w.num(e.id);w.put(",\"revision\":");w.num(e.revision);w.put(",\"name\":");w.name(e.name);w.put(",\"phases\":");w.num(e.phases);w.ch('}');}w.put("]}");return finish(w,200);}
         case Kind::Create:return edit(w,editor_.create(route.a,req.body.data(),req.body.size()),201);
@@ -128,6 +115,23 @@ public:
             return edit(w,editor_.erase(route.a,route.b,route.c),200);
         case Kind::Favorite:return edit(w,editor_.favorite(route.a,route.b,route.c),200);
         case Kind::Select:{if(pending_||localPending_)return error(409);uint32_t ticket=0;auto r=selection_.submit(bank_,route.a,route.b,route.c,ticket);if(r!=ProfileResult::Ok)return error(map(r));pending_=ticket;last_={};w.put("{\"ticket\":");w.num(ticket);w.put(",\"state\":\"pending\"}");return finish(w,202);}
+        case Kind::Manual:case Kind::StopArm:{
+            if(pending_||localPending_||localReceipt_.ticket)return error(409);
+            uint32_t ticket=0;ProfileResult r=ProfileResult::Invalid;
+            if(route.kind==Kind::Manual){
+                if(route.a>1||!route.b||!route.c)return error(400);
+                const float target=float(route.b)/10.f,restriction=float(route.c)/10.f;
+                const float maxTarget=route.a?limits_.pressure:limits_.flow,maxRestriction=route.a?limits_.flow:limits_.pressure;
+                if(!std::isfinite(maxTarget)||!std::isfinite(maxRestriction)||target>maxTarget||restriction>maxRestriction)return error(400);
+                r=route.a?selection_.submitManualPressure(target,restriction,ticket):selection_.submitManual(target,restriction,ticket);
+            }else{
+                if(route.a>unsigned(AutoStopMode::Volume))return error(400);
+                if((route.a==unsigned(AutoStopMode::Time)&&uint64_t(route.b)*1000>limits_.timeMs)||(route.a==unsigned(AutoStopMode::Volume)&&(!std::isfinite(limits_.water)||double(route.b)>limits_.water)))return error(400);
+                r=selection_.submitStop(static_cast<AutoStopMode>(route.a),route.b,now,ticket);
+            }
+            if(r!=ProfileResult::Ok)return error(map(r));
+            pending_=ticket;last_={};w.put("{\"ticket\":");w.num(ticket);w.put(",\"state\":\"pending\"}");return finish(w,202);
+        }
         case Kind::Receipt:
             if(route.a&&route.a==pending_){w.put("{\"ticket\":");w.num(route.a);w.put(",\"state\":\"pending\"}");return finish(w,200);}
             if(!route.a||route.a!=last_.ticket)return error(404);
@@ -136,7 +140,8 @@ public:
         return error(500);
     }
 private:
-    enum class Kind:uint8_t {Generation,Catalog,Create,Detail,Favorite,Select,Receipt};
+    friend class LegacyHmiProfileAccess; // reference regression only; no runtime member or route
+    enum class Kind:uint8_t {Generation,Catalog,Create,Detail,Favorite,Select,Receipt,Manual,StopArm};
     struct Route{Kind kind=Kind::Generation;uint32_t a=0,b=0,c=0;};
     static bool number(std::string_view s,uint32_t& out){out=0;if(s.empty()||s.size()>10||(s.size()>1&&s.front()=='0'))return false;for(char ch:s){if(ch<'0'||ch>'9'||out>(UINT32_MAX-unsigned(ch-'0'))/10)return false;out=out*10+unsigned(ch-'0');}return true;}
     static bool parse(std::string_view path,Route& r){
@@ -152,10 +157,12 @@ private:
         else if(parts[0]=="favorites"&&n==4)r.kind=Kind::Favorite;
         else if(parts[0]=="select"&&n==4)r.kind=Kind::Select;
         else if(parts[0]=="selection"&&n==2)r.kind=Kind::Receipt;
+        else if(parts[0]=="manual"&&n==4)r.kind=Kind::Manual;
+        else if(parts[0]=="stop-arm"&&n==3)r.kind=Kind::StopArm;
         else return false;
         return true;
     }
-    static bool allowed(Kind k,ApiMethod m){switch(k){case Kind::Generation:case Kind::Catalog:case Kind::Receipt:return m==ApiMethod::Get;case Kind::Create:case Kind::Select:return m==ApiMethod::Post;case Kind::Favorite:return m==ApiMethod::Put;case Kind::Detail:return m==ApiMethod::Get||m==ApiMethod::Put||m==ApiMethod::Delete;}return false;}
+    static bool allowed(Kind k,ApiMethod m){switch(k){case Kind::Generation:case Kind::Catalog:case Kind::Receipt:return m==ApiMethod::Get;case Kind::Create:case Kind::Select:case Kind::Manual:case Kind::StopArm:return m==ApiMethod::Post;case Kind::Favorite:return m==ApiMethod::Put;case Kind::Detail:return m==ApiMethod::Get||m==ApiMethod::Put||m==ApiMethod::Delete;}return false;}
     unsigned admit(uint64_t now){
         if(!budget_.writes||!budget_.windowUs)return 503;
         if(started_&&now<lastTime_)return 503;
@@ -174,7 +181,7 @@ private:
     static unsigned map(EditStatus s){switch(s){case EditStatus::Ok:return 200;case EditStatus::Conflict:case EditStatus::Busy:return 409;case EditStatus::Missing:return 404;case EditStatus::Invalid:return 400;case EditStatus::TooLarge:return 413;case EditStatus::NoSpace:case EditStatus::Full:case EditStatus::Exhausted:return 507;}return 500;}
     static unsigned map(ProfileResult s){switch(s){case ProfileResult::Ok:return 200;case ProfileResult::Conflict:case ProfileResult::Busy:return 409;case ProfileResult::Missing:return 404;case ProfileResult::Invalid:return 400;case ProfileResult::Full:case ProfileResult::Exhausted:return 507;}return 500;}
     static ProfileApiReply edit(Writer& w,EditReceipt r,unsigned success){w.put("{\"generation\":");w.num(r.generation);w.put(",\"id\":");w.num(r.id);w.put(",\"revision\":");w.num(r.revision);w.ch('}');return finish(w,r.status==EditStatus::Ok?success:map(r.status));}
-    ProfileLibrary& bank_;ProfileEditor editor_;ProfileSelection& selection_;const ProfileApiBudget budget_;
+    ProfileLibrary& bank_;ProfileEditor editor_;ProfileSelection& selection_;const ProfileApiBudget budget_;PhaseLimits limits_;
     uint64_t windowStart_=0,lastTime_=0;uint32_t used_=0,pending_=0;bool started_=false;SelectionReceipt last_{},localReceipt_{};uint32_t localPending_=0;
 };
 }

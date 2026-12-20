@@ -1,0 +1,129 @@
+RC9.1 partial development checkpoint; host-only, no target compilation.
+
+=== browser-file-origin-blocked.txt ===
+Traceback (most recent call last):
+  File "/mnt/data/work/fw/esp32-dev/tools/esp32_port/web/test_browser_preview.py", line 82, in <module>
+    pref=context.new_page();pref.goto(path.as_uri());pref.locator('#password').fill('demo');pref.get_by_role('button',name='Sign in',exact=True).click()
+                            ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/sync_api/_generated.py", line 9050, in goto
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.goto(
+        ^^^^^^^^^^^^^^^^^^^^
+            url=url, timeout=timeout, waitUntil=wait_until, referer=referer
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        )
+        ^
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_page.py", line 552, in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_frame.py", line 153, in goto
+    await self._channel.send(
+        "goto", self._navigation_timeout, locals_to_params(locals())
+    )
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_connection.py", line 69, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_connection.py", line 559, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.Error: Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR at file:///tmp/tmpfl_vdp61/preview.html
+Call log:
+  - navigating to "file:///tmp/tmpfl_vdp61/preview.html", waiting until "load"
+
+
+=== browser-intercepted-origin-blocked.txt ===
+Traceback (most recent call last):
+  File "/mnt/data/work/fw/esp32-dev/tools/esp32_port/web/test_browser_preview.py", line 82, in <module>
+    pref=context.new_page();pref.route('https://gaggia-preview.invalid/',lambda route:route.fulfill(status=200,content_type='text/html',body=path.read_text()));pref.goto('https://gaggia-preview.invalid/');pref.locator('#password').fill('demo');pref.get_by_role('button',name='Sign in',exact=True).click()
+                                                                                                                                                                ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/sync_api/_generated.py", line 9050, in goto
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.goto(
+        ^^^^^^^^^^^^^^^^^^^^
+            url=url, timeout=timeout, waitUntil=wait_until, referer=referer
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        )
+        ^
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_page.py", line 552, in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_frame.py", line 153, in goto
+    await self._channel.send(
+        "goto", self._navigation_timeout, locals_to_params(locals())
+    )
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_connection.py", line 69, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_connection.py", line 559, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.Error: Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR at https://gaggia-preview.invalid/
+Call log:
+  - navigating to "https://gaggia-preview.invalid/", waiting until "load"
+
+
+=== browser.txt ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+
+=== dashboard.txt ===
+Embedded dashboard 95020 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+
+=== isolated.txt ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+=== persistence.txt ===
+7 denied boot masks, 31 denied maintenance masks, nine non-idle machine modes, invalid settings, no-op wear avoidance, independent partial commit and boot-local revision verified.
+16 interrupted settings writes, 128 single-bit corruptions, corrupt/missing distinction, uncertain acknowledgement recovery, readback failure, identical duplicate and equal-sequence conflict, sequence exhaustion, changed safety envelope passed.
+Real POSIX two-journal fsync/readback and independently recovered settings slot passed.
+Host service integration: boot ordering, authenticated web create/favorite, Nextion temperature edit, stale web revision rejection, denied local/remote save, dirty status, old-record reboot, explicit save, new-record reboot and session revocation passed. No physical authority.
+
+=== release.txt ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+=== settings.txt ===
+131 exact decimal values, invalid inputs, receipt identity, busy/applied/unknown outcomes and mocked panel interactions passed.
+32458 identical machine observations over four 31 s trace pairs, 24800 rejected settings attempts, idle apply/no-op/conflict/invalid, manual inheritance and profile precedence passed.
+31 authorization masks, malformed body/routes, short buffer and 1000 startup-busy receipt cycles passed.
+
+=== source-inspection.txt ===
+RC9.1 web source inspected: 64 allowlisted files; no target compile.
+
+=== source-lock.txt ===
+Verified 417 development files and audited legacy source. Extra development files: []
+
+=== thermal-simulation.txt ===
+Synthetic cold-start comparison; 300 s; ideal fractional demand; no hardware authorization.
+gain,lag,loss,algorithm,first_within_1C_s,first_10s_band_start_s,peak_C,last_60s_MAE_C
+1.20,2.00,0.0020,legacy ThermalPlan,-1.00,-1.00,88.35,5.00
+1.20,2.00,0.0020,predictive PI,65.20,103.26,96.99,0.00
+1.20,6.00,0.0020,legacy ThermalPlan,-1.00,-1.00,90.55,5.00
+1.20,6.00,0.0020,predictive PI,68.70,119.40,98.26,0.02
+1.20,12.00,0.0020,legacy ThermalPlan,77.98,108.06,94.78,5.00
+1.20,12.00,0.0020,predictive PI,74.48,161.90,101.54,0.43
+0.80,6.00,0.0040,legacy ThermalPlan,-1.00,-1.00,88.00,5.07
+0.80,6.00,0.0040,predictive PI,114.04,151.14,96.65,0.19
+1.60,6.00,0.0010,legacy ThermalPlan,54.80,54.80,93.94,0.00
+1.60,6.00,0.0010,predictive PI,51.74,144.84,99.12,0.01
+-1 means not reached. No acceptance threshold; no brew/steam or protection model.

@@ -7,3 +7,7 @@ with tempfile.TemporaryDirectory(prefix='gaggia-wp34-') as tmp:
     exe=pathlib.Path(tmp)/'dashboard-test'
     subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-Wformat','-Wformat-security','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_dashboard.cpp'),'-lcrypto','-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True,timeout=60)
+with tempfile.TemporaryDirectory(prefix='gaggia-network-clock-') as tmp:
+    exe=pathlib.Path(tmp)/'network-clock'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_network_clock.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=60)

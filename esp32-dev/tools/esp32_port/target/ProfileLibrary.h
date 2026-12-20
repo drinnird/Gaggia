@@ -34,22 +34,44 @@ enum class ProfileResult {Ok,Conflict,Missing,Invalid,Full,Exhausted,Busy};
 // filesystem library limit. No runtime service or external editor wired yet.
 class ProfileLibrary {
 public:
-    static constexpr size_t Capacity=8,FavoriteCount=5;
-    explicit ProfileLibrary(PhaseLimits limits):limits_(limits){}
+    static constexpr size_t Capacity=8,FavoriteCount=5,FactoryCapacity=5,CatalogCapacity=Capacity+FactoryCapacity;
+    static constexpr uint32_t FactoryIdBase=0x80000000u;
+    static constexpr bool isFactoryId(uint32_t id){return id>FactoryIdBase&&id<=FactoryIdBase+FactoryCapacity;}
+    // Factory data has static immutable lifetime (firmware flash). Validate
+    // against this owner's existing limits; never write it to the user journal.
+    explicit ProfileLibrary(PhaseLimits limits,const ProfileRecord* factory=nullptr,size_t factoryCount=0):limits_(limits){
+        if(!factory||factoryCount>FactoryCapacity)return;
+        for(size_t i=0;i<factoryCount;++i){const auto& r=factory[i];ProfileName canonical{};
+            if(!isFactoryId(r.id)||!r.revision||!canonical.assign(r.name.bytes.data(),r.name.size)||!LegacyProgram::validate(r.program,limits_))return;
+            for(size_t j=0;j<i;++j)if(factory[j].id==r.id)return;
+        }
+        factory_=factory;factoryCount_=factoryCount;
+    }
+    // Prelaunch only, while the catalog is pristine. All factory recipes must
+    // remain representable; never relax or change limits from a request.
+    bool configureLimits(PhaseLimits limits){
+        if(generation_||count_||nextId_!=1)return false;
+        for(size_t i=0;i<factoryCount_;++i)if(!LegacyProgram::validate(factory_[i].program,limits))return false;
+        limits_=limits;return true;
+    }
     uint32_t generation()const{return generation_;}
     size_t count()const{return count_;}
     const ProfileRecord* at(size_t i)const{return i<count_?&records_[i]:nullptr;}
-    const ProfileRecord* find(uint32_t id)const{for(size_t i=0;i<count_;++i)if(records_[i].id==id)return &records_[i];return nullptr;}
+    size_t factoryCount()const{return factoryCount_;}
+    size_t catalogCount()const{return factoryCount_+count_;}
+    const ProfileRecord* catalogAt(size_t i)const{return i<factoryCount_?&factory_[i]:at(i-factoryCount_);}
+    const ProfileRecord* find(uint32_t id)const{for(size_t i=0;i<factoryCount_;++i)if(factory_[i].id==id)return &factory_[i];for(size_t i=0;i<count_;++i)if(records_[i].id==id)return &records_[i];return nullptr;}
     uint32_t favorite(size_t slot)const{return slot<FavoriteCount?favorites_[slot]:0;}
     ProfileResult create(uint32_t expected,const ProfileName& name,const Program& program,uint32_t& id){
         id=0;if(expected!=generation_)return ProfileResult::Conflict;
         if(count_==Capacity)return ProfileResult::Full;
-        if(nextId_==UINT32_MAX||generation_==UINT32_MAX)return ProfileResult::Exhausted;
+        if(nextId_==UINT32_MAX||(factoryCount_&&nextId_>=FactoryIdBase)||generation_==UINT32_MAX)return ProfileResult::Exhausted;
         ProfileName canonical{};if(!canonical.assign(name.bytes.data(),name.size)||!LegacyProgram::validate(program,limits_))return ProfileResult::Invalid;
         auto& r=records_[count_++];r.id=nextId_;r.revision=1;r.name=canonical;r.program=program;id=nextId_++;++generation_;return ProfileResult::Ok;
     }
     ProfileResult replace(uint32_t expected,uint32_t id,uint32_t revision,const ProfileName& name,const Program& program){
         if(expected!=generation_)return ProfileResult::Conflict;
+        if(factoryCount_&&isFactoryId(id))return ProfileResult::Invalid;
         for(size_t i=0;i<count_;++i)if(records_[i].id==id){
             if(records_[i].revision!=revision)return ProfileResult::Conflict;
             if(revision==UINT32_MAX||generation_==UINT32_MAX)return ProfileResult::Exhausted;
@@ -60,6 +82,7 @@ public:
     }
     ProfileResult erase(uint32_t expected,uint32_t id,uint32_t revision){
         if(expected!=generation_)return ProfileResult::Conflict;
+        if(factoryCount_&&isFactoryId(id))return ProfileResult::Invalid;
         for(size_t i=0;i<count_;++i)if(records_[i].id==id){
             if(records_[i].revision!=revision)return ProfileResult::Conflict;
             if(generation_==UINT32_MAX)return ProfileResult::Exhausted;
@@ -72,6 +95,7 @@ public:
     ProfileResult setFavorite(uint32_t expected,size_t slot,uint32_t id){
         if(expected!=generation_)return ProfileResult::Conflict;
         if(slot>=FavoriteCount)return ProfileResult::Invalid;
+        if(factoryCount_&&isFactoryId(id))return ProfileResult::Invalid; // legacy favorite journal stores user IDs only
         if(id&&!find(id))return ProfileResult::Missing;
         if(favorites_[slot]==id)return ProfileResult::Ok;
         if(generation_==UINT32_MAX)return ProfileResult::Exhausted;
@@ -146,7 +170,7 @@ private:
         if(!dest){Reader crc{in+n-4,4};if(crc.u32()!=checksum(in,n-4))return false;}
         Reader r{in,n-4};const auto magic=r.u32();const bool v3=magic==0x334c5047u,v2=v3||magic==0x324c5047u;if(!v2&&magic!=0x314c5047u)return false;
         const uint32_t gen=r.u32(),nextId=r.u32();const size_t count=r.u8();
-        if(count>Capacity||!nextId||nextId>uint64_t(gen)+1)return false;
+        if(count>Capacity||!nextId||(factoryCount_&&nextId>FactoryIdBase)||nextId>uint64_t(gen)+1)return false;
         std::array<uint32_t,FavoriteCount> favorites{};for(auto& f:favorites)f=r.u32();
         std::array<uint32_t,Capacity> ids{};uint32_t lastId=0;bool anyTemperature=false,anyAdaptive=false;
         for(size_t i=0;i<count;++i){
@@ -197,6 +221,6 @@ private:
             s.timeMs=r.time();s.pressureAbove=r.f32();s.pressureBelow=r.f32();s.flowAbove=r.f32();s.flowBelow=r.f32();s.weight=r.f32();s.water=r.f32();if(v2)x.temperatureC=r.f32();
         }
     }
-    PhaseLimits limits_;std::array<ProfileRecord,Capacity> records_{};std::array<uint32_t,FavoriteCount> favorites_{};size_t count_=0;uint32_t generation_=0,nextId_=1;
+    PhaseLimits limits_;const ProfileRecord* factory_=nullptr;size_t factoryCount_=0;std::array<ProfileRecord,Capacity> records_{};std::array<uint32_t,FavoriteCount> favorites_{};size_t count_=0;uint32_t generation_=0,nextId_=1;
 };
 }

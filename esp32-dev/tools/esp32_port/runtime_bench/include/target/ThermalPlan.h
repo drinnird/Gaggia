@@ -15,7 +15,15 @@ struct HeatPlan {bool valid=false,heat=false;unsigned pump=0;bool steamTimedOut=
 inline HeatPlan hotWaterPlan(float temperature){return std::isfinite(temperature)?HeatPlan{true,temperature<105.f,80,false}:HeatPlan{};}
 class ThermalPlan {
 public:
-    explicit ThermalPlan(ThermalSettings s):s_(s){}
+    explicit ThermalPlan(ThermalSettings s):s_(s),steamTarget_(s.steamTemp),brewDelta_(s.brewDelta){}
+    float steamTarget()const{return steamTarget_;}
+    bool brewDeltaEnabled()const{return brewDelta_;}
+    // Only called by the controller owner while idle or before first tick.
+    // The original configured steam ceiling and all other limits stay immutable.
+    bool setUserPreferences(float steam,bool delta){
+        if(fault_||!std::isfinite(steam)||steam<s_.brewTemp||steam>s_.steamTemp)return false;
+        steamTarget_=steam;brewDelta_=delta;return true;
+    }
     HeatPlan step(uint64_t now,ThermalMode mode,float temperature,float pressure,float pumpFlow,float overrideC=-1){
         if(fault_)return {};
         const float brewTemp=overrideC==-1?s_.brewTemp:overrideC;
@@ -29,15 +37,15 @@ public:
             if(pressure<=s_.passiveSteamPressure)steamSince_=now;
             if(now-steamSince_>=s_.steamTimeoutUs){steamLocked_=true;}
             if(steamLocked_)return {true,false,0,true};
-            if(pressure>s_.maxSteamPressure||temperature>s_.steamTemp)return {true,false,0,false};
-            return {true,temperature<s_.steamTemp,s_.dreamSteam&&pressure<s_.activeSteamPressure?3u:0u,false};
+            if(pressure>s_.maxSteamPressure||temperature>steamTarget_)return {true,false,0,false};
+            return {true,temperature<steamTarget_,s_.dreamSteam&&pressure<s_.activeSteamPressure?3u:0u,false};
         }
         // Releasing steam clears the timeout only on an actual mode exit.
         steamLocked_=false;
         if(mode==ThermalMode::Brew){
             if(temperature<=brewTemp-5)return steady(true);
             float offset=0;
-            if(s_.brewDelta){const float delta=brewTemp*(pumpFlow<1?pumpFlow/7.f:pumpFlow/5.f);
+            if(brewDelta_){const float delta=brewTemp*(pumpFlow<1?pumpFlow/7.f:pumpFlow/5.f);
                 if(!std::isfinite(delta))return fail();
                 if(delta>0){const float frac=std::fmin(1.f,std::fabs((temperature-brewTemp)/delta));offset=std::fmin(delta,std::fmax(0.f,std::round(delta-delta*frac)));}
             }
@@ -65,7 +73,7 @@ private:
         else if(now-waveAt_>=(on_?onUs:offUs)){on_=!on_;waveAt_=now;}
         return {true,on_,0,false};
     }
-    const ThermalSettings s_;float target_=-1;ThermalMode mode_=ThermalMode::Off;uint64_t last_=0,waveAt_=0,steamSince_=0;bool haveTime_=false,wave_=false,on_=false,fault_=false,steamLocked_=false;
+    const ThermalSettings s_;float steamTarget_;bool brewDelta_;float target_=-1;ThermalMode mode_=ThermalMode::Off;uint64_t last_=0,waveAt_=0,steamSince_=0;bool haveTime_=false,wave_=false,on_=false,fault_=false,steamLocked_=false;
 };
 // Routine refill, not a water-level detector. A bounded normal timeout is
 // a completion reason, not evidence that a boiler is full. A separately

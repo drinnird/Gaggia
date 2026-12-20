@@ -1,0 +1,15 @@
+# RC10-pre10: blank offline clock and shared web stop-target settings
+
+Cumulative source based on RC10-pre9. Embedded candidate identity remains RC9.9; flasher v1.7 unchanged. No new ESP32 compilation, physical radio/display, flash, machine test, or paid GitHub dispatch. Captive portal, recovery AP, independent machine safeguards and all 71 mandatory verification stages are unchanged. Do not deploy on a connected machine.
+
+## Changes
+
+- `HmiClockText.h` returns an empty string unless the network clock is Synced, its epoch and offset are valid, and its age is below the existing two-hour stale threshold. No placeholder, offline holdover, or stale time on screen. Fresh synchronization after reconnect is required. Internal NetworkClock holdover semantics remain unchanged for diagnostics. A WAN-only failure with a still-associated Wi-Fi station is not immediately observable by this service; without a new SNTP sample the existing freshness deadline hides the clock. No new active WAN probe or deadline change. Wall time never participates in safety or shot timing.
+- Web clock also renders blank when unsynced, disconnected, stale, or when a network request fails without an HTTP status. No browser wall-clock substitution. Existing web polling interval and freshness deadline remain. The offline Nextion simulator starts blank, exposes a synthetic time-sync checkbox outside the touchscreen, and clears it on reboot, Wi-Fi join or forgetting a network. The example time is fixed and not a real clock.
+- Isolated web stop-target panel uses the existing authenticated, revision-checked GET/PUT `/api/v1/stop-preferences` service. Editing does not write until Done. One field per edit; bounded integers, explicit refresh, stale revision rejection, verified save receipt, no automatic retry on ambiguous writes. Targets only: this panel cannot arm automatic stopping or initiate extraction. Volume denotes estimated pumped water; weight needs a qualified scale. This is enabled in the isolated passwordless test asset and offline browser fixture only, not operational dashboard. Bounds remain provisional isolated limits. Web and USB share the existing NVS preference owner; physical Nextion UART binding and arming acknowledgement remain pending.
+
+## Verification
+
+Host persistence and dashboard suites, Nextion Chromium regression, targeted stop-preference Chromium test, isolated packaging and release-gate fixtures passed. The broader offline web browser suite first hit a CSP-blocked test polling expression (removed without changing CSP), then exceeded the execution limit; no full browser regression pass claimed. See local-results log. No full 71-stage execution in this checkpoint.
+
+Next: real Nextion assets and UART integration, actual machine preference and clock ownership (including timezone/DST), native factory recipe conversion, temporary online execution, rinse controller qualification, full host preflight, ESP32 compilation, matching flasher and isolated/supervised physical tests. Last documented successful ESP32 compile RC8.4.2 run 50440995107-1.

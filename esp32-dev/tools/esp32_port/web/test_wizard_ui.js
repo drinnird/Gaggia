@@ -12,3 +12,10 @@ const compared={...v0,actual_ml:111.8,actual_g:111.6,legacy_error_percent:10.47,
 const report=wizardSnapshot({...snapshot,verification:[compared]})[0];assert(report.includes('factory error 10.47%')&&report.includes('comparison error 0.54%')&&report.includes('111.60 g')&&report.includes('uncertainty ±0.20 mL'));
 for(const bad of [{...snapshot,state:2},{...snapshot,index:4},{...snapshot,verification:[v0,v0]},{...snapshot,verification:[{...v0,accepted:true}]},{...snapshot,verification:[{...compared,candidate_error_percent:null}]},{...snapshot,verification:[{...compared,actual_g:0}]},{...snapshot,verification:[{...v0,legacy_g:'123'}]}])assert.throws(()=>wizardSnapshot(bad));
 assert.deepStrictEqual(wizardSnapshot({schema:1,available:false}),[]);console.log('Calibration snapshot, frozen g/mL, both errors, uncertainty, and seven malformed or inconsistent replies passed.');
+const {sensorDiagnosticText}=require('./wizard_ui');
+const sample={sequence:'1',timestamp_us:'1234',raw:2656,code:166,value:0};
+const diagnostic={schema:1,calibration_applied:false,pressure:sample,temperature:null};
+assert(sensorDiagnosticText(diagnostic).includes('Pressure: 0.000 bar'));
+assert(sensorDiagnosticText(diagnostic).includes('Temperature: unavailable'));
+for(const bad of [{...diagnostic,calibration_applied:true},{...diagnostic,pressure:{...sample,sequence:'0'}},{...diagnostic,pressure:{...sample,value:NaN}},{...diagnostic,pressure:{...sample,raw:65536}},{...diagnostic,pressure:{...sample,timestamp_us:'-1'}}])assert.throws(()=>sensorDiagnosticText(bad));
+console.log('Sensor diagnostic presentation and malformed responses passed.');

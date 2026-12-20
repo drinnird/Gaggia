@@ -73,9 +73,9 @@ private:
     }
     const char* base_=nullptr;size_t received_=0,scan_=0,headEnd_=0,bodyLength_=0;bool taken_=false;FrameResult result_{};FramedRequest request_{};
 };
-inline ProfileApiReply handleFramedProfile(HeaderAuthenticatedProfileApi& api,bool tls,const FramedRequest& req,uint64_t now,char* output,size_t capacity){
+inline ProfileApiReply handleFramedProfile(HeaderAuthenticatedProfileApi& api,bool tls,const FramedRequest& req,uint64_t now,char* output,size_t capacity,bool syntheticHttp=false){
     if(req.count>req.headers.size())return {431,0};
-    return api.handle(tls,req.headers.data(),req.count,req.method,req.path,req.body,now,output,capacity);
+    return api.handle(tls,req.headers.data(),req.count,req.method,req.path,req.body,now,output,capacity,syntheticHttp);
 }
 template<class Hmac> LoginStart startFramedLogin(OwnerLogin<Hmac>& gate,bool tls,const FramedRequest& req,uint64_t now){
     if(!tls)return {403,0};

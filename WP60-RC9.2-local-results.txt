@@ -1,0 +1,126 @@
+WP60 RC9.2 focused host verification
+Not ESP32 compilation, full CI, or hardware qualification.
+
+=== pump: exit 0 ===
+runtime_efficiency compiled in 0.72s
+2000000 exact WP50/WP51 pump and polynomial comparisons; finite, saturation, raw float, NaN, infinity, invalid calibration and rate cases passed.
+provenance compiled in 1.32s
+1000 immutable shot revision, rollover to new shot, fault, manual, exact-fit, fallback and missing estimator provenance cases passed; actual phase clock and estimator timestamps at four rates passed.
+paired compiled in 3.88s
+1625 paired adaptive-fallback versus conventional machine releases across all four rates, with actual post-commit capture and catalog revision change, identical logical grants, phase and activation counts.
+
+=== integration: exit 0 ===
+Qualified shadow adaptive execution: slew, unchanged pressure restriction, stale/mismatched reports and latched fallback passed.
+200 qualified advisory captures (direct and mailbox publication); 2200 invalid/unqualified runtime cases rejected; stale rearm, report matching, startup health and Nextion target mode passed.
+Host object bytes: MachineShadow=2888, LiveTelemetry=360, observer=344
+4 adaptive shadow extractions through real ProfileBrew tick, pump transaction, slew, fallback and normal stop passed.
+PASS: 12 multi-phase shadow extractions, 36 phase transitions, 12992 control releases, legacy no-maintenance soak sentinel, held-switch inhibition and four global time stops
+
+=== persistence: exit 0 ===
+7 denied boot masks, 31 denied maintenance masks, nine non-idle machine modes, invalid settings, no-op wear avoidance, independent partial commit and boot-local revision verified.
+16 interrupted settings writes, 128 single-bit corruptions, corrupt/missing distinction, uncertain acknowledgement recovery, readback failure, identical duplicate and equal-sequence conflict, sequence exhaustion, changed safety envelope passed.
+Real POSIX two-journal fsync/readback and independently recovered settings slot passed.
+Host service integration: boot ordering, authenticated web create/favorite, Nextion temperature edit, stale web revision rejection, denied local/remote save, dirty status, old-record reboot, explicit save, new-record reboot and session revocation passed. No physical authority.
+
+=== settings: exit 0 ===
+131 exact decimal values, invalid inputs, receipt identity, busy/applied/unknown outcomes and mocked panel interactions passed.
+PASS: profile durability status shares strict runtime validation.
+32458 identical machine observations over four 31 s trace pairs, 24800 rejected settings attempts, idle apply/no-op/conflict/invalid, manual inheritance and profile precedence passed.
+31 authorization masks, malformed body/routes, short buffer and 1000 startup-busy receipt cycles passed.
+
+=== profile: exit 0 ===
+Native browser editor: full field round trip, exact decimal and raw import preservation, new/edit/copy identities, generation conflict, receipt validation, invalid numeric/name/schema inputs and 1000 malformed catalog pages passed.
+Native v2 browser round trip, phase reordering, inheritance and invalid temperature schema passed.
+Native v3 browser round trip, exact token, raw import, explicit disable and invalid learning policy rejection passed.
+
+=== release: exit 0 ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+=== trace: exit 0 ===
+{"schema":1,"fresh":true,"age_us":0,"mode":"brew","fault":"none","pressure_bar":8.500,"temperature_c":93.200,"estimated_flow_ml_s":2.500,"estimated_weight_g":18.100,"estimated_water_ml":29.200,"logical_pump_pct":45.000,"logical_heater_request":0,"shot_id":"1","shot_elapsed_us":0,"shot_state":"running","pressure_held":false}
+{"schema":1,"fresh":false}
+{"schema":1,"fresh":true,"age_us":40000,"mode":"brew","fault":"none","pressure_bar":null,"temperature_c":93.200,"estimated_flow_ml_s":null,"estimated_weight_g":18.100,"estimated_water_ml":29.200,"logical_pump_pct":null,"logical_heater_request":null,"shot_id":"1","shot_elapsed_us":0,"shot_state":"running","pressure_held":false}
+{"schema":1,"shot_id":"1","state":"running","live":false,"elapsed_us":0,"count":1,"first_ordinal":"0","missed_slots":0,"late_start":false,"manual":false,"last_estimated_weight_g":null,"last_estimated_water_ml":null}
+{"schema":1,"shot_id":"1","state":"profile_complete","live":false,"elapsed_us":1000000,"count":1,"first_ordinal":"0","missed_slots":0,"late_start":false,"manual":false,"last_estimated_weight_g":18.100,"last_estimated_water_ml":29.200}
+Shot trace: four long extractions (75/180/240/600 s), 2679 ordered CSV rows; bounded retention, gaps, consecutive shots, manual, terminal-only, stale and fault cases passed; trace bytes=24680
+Five strict JSON fixture comparisons passed; missing values are null, never NaN or infinity.
+
+=== monitor: exit 0 ===
+Shared response writer literal percent, exact terminator, sticky failure, null and zero-capacity passed.
+12 exact-fit and truncation checks for full/empty pages passed, with boundary canaries.
+Authenticated monitor routes, exact cursors, 150 ordered points, stale and missing snapshots, overwritten and replaced shots, bounded response, read-only operation and revocation passed.
+20000 concurrent publication attempts; 16365 acquired writer snapshots, 327 coherent page copies; no waiting or controller coupling.
+12 independent strict JSON documents, 150 ordered extraction points and missing-value semantics verified.
+
+=== budget: exit 0 ===
+Response budget 10240 bytes; native 5508, catalog 1017, trace 4716, maximal-token community 7982 bytes; unchanged full 16384-byte request and identical response through fragmented transport. Host connection sizeof=32560 bytes.
+
+=== dashboard_final: exit 0 ===
+Embedded dashboard 101922 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+PASS: display preference validation and storage, temperature conversion, untouched canonical exports.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+
+=== dom_final: exit 0 ===
+Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. Guided adaptive draft validation and explicit save/reopen also passed. Calibration frozen/actual units, both errors, uncertainty, one measurement and malformed-report clearing also passed. No actual target network.
+
+=== browser_final: exit 0 ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+
+=== native_final: exit 0 ===
+PASS: real Chromium + loopback HTTPS + native C++ authentication, telemetry and trace, profile creation/edit/deletion, v2 phase reorder and JSON round-trip, v3 adaptive export, unsaved draft logout guard, community inspection, selection/favorite, settings, calibration unavailable, local POSIX persistence/reboot, revocation, CSRF and remote-start rejection. Host-only; no ESP32 or physical authority.
+
+=== package_final: exit 0 ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+=== wifi_final: exit 0 ===
+PASS: offline browser with mocked API; embedded network menu, scan/status/connect/forget, password field clearing and CSRF headers. Mock radio only.
+
+=== source_inspection: exit 0 ===
+RC9.2 web source inspected: 64 allowlisted files; no target compile.
+
+=== Source lock ===
+Verified 417 development files and audited legacy source. Extra development files: []
+
+=== Initial DOM failure (stale baseline wording; corrected rerun above) ===
+Traceback (most recent call last):
+  File "/mnt/data/rcnext/esp32-dev/tools/esp32_port/web/test_profile_dom.py", line 91, in <module>
+    page.evaluate('fixture.settingBusy=false');page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#settingsStatus')).to_contain_text('RAM-only');expect(page.locator('#currentDefault')).to_contain_text('94.5');assert page.evaluate('fixture.settingRev')==2
+                                                                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/sync_api/_generated.py", line 19319, in to_contain_text
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.to_contain_text(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        )
+        ^
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_assertions.py", line 229, in to_contain_text
+    await self._expect_impl(
+    ...<9 lines>...
+    )
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_assertions.py", line 85, in _expect_impl
+    raise AssertionError(
+        f"{out_message}\nActual value: {actual}{error_message} {format_call_log(result.get('log'))}"
+    )
+AssertionError: Locator expected to contain text 'RAM-only'
+Actual value: Controller accepted the setting in RAM. Check storage status below for durable confirmation. 
+Call log:
+  - Expect "to_contain_text" with timeout 5000ms
+  - waiting for locator("#settingsStatus")
+    2 × locator resolved to <p role="status" id="settingsStatus">Queued for controller; not applied yet.</p>
+      - unexpected value "Queued for controller; not applied yet."
+    7 × locator resolved to <p role="status" id="settingsStatus">Controller accepted the setting in RAM. Check sto…</p>
+      - unexpected value "Controller accepted the setting in RAM. Check storage status below for durable confirmation."
+
+
+Pump, integration, settings, persistence and profile tests preceded final heater telemetry changes. Native loopback HTTPS test rerun on final candidate. No target or device run.

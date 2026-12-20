@@ -10,9 +10,11 @@ struct StoredEnrollmentInput {
     const uint8_t* cert=nullptr;size_t certLen=0;
     const uint8_t* key=nullptr;size_t keyLen=0;
     PasswordRecord verifier{};
+    bool offline=false; // version 2: identity retained, no Wi-Fi credentials
 };
 inline bool validStoredEnrollment(const StoredEnrollmentInput& in){
-    return validEnrollmentNetwork(in.ssid,in.wifiPassword,in.cert,in.certLen,in.key,in.keyLen)&&in.verifier.valid();
+    const bool identity=in.cert&&in.certLen&&in.certLen<=4096&&in.key&&in.keyLen&&in.keyLen<=1024&&in.verifier.valid();
+    return identity&&(in.offline?(in.ssid.empty()&&in.wifiPassword.empty()):validEnrollmentNetwork(in.ssid,in.wifiPassword,in.cert,in.certLen,in.key,in.keyLen));
 }
 // Fixed canonical layout, explicit sizes and byte order, no owner passphrase.
 // Noncopyable so plaintext buffers cannot be accidentally duplicated by value.
@@ -27,12 +29,12 @@ public:
     bool encode(const StoredEnrollmentInput& in){
         // Inputs must not alias this payload. Failure always clears it.
         wipe();if(!validStoredEnrollment(in))return false;
-        bytes_[0]='G';bytes_[1]='C';bytes_[2]='F';bytes_[3]=1;
+        bytes_[0]='G';bytes_[1]='C';bytes_[2]='F';bytes_[3]=in.offline?2:1;
         bytes_[4]=uint8_t(in.ssid.size());bytes_[5]=uint8_t(in.wifiPassword.size());
         bytes_[6]=uint8_t(in.certLen);bytes_[7]=uint8_t(in.certLen>>8);
         bytes_[8]=uint8_t(in.keyLen);bytes_[9]=uint8_t(in.keyLen>>8);
-        std::memcpy(bytes_.data()+12,in.ssid.data(),in.ssid.size());
-        std::memcpy(bytes_.data()+44,in.wifiPassword.data(),in.wifiPassword.size());
+        if(!in.ssid.empty())std::memcpy(bytes_.data()+12,in.ssid.data(),in.ssid.size());
+        if(!in.wifiPassword.empty())std::memcpy(bytes_.data()+44,in.wifiPassword.data(),in.wifiPassword.size());
         std::memcpy(bytes_.data()+107,in.cert,in.certLen);
         std::memcpy(bytes_.data()+4203,in.key,in.keyLen);
         PasswordImage image{};if(!encodePasswordRecord(in.verifier,image)){wipe();return false;}
@@ -48,11 +50,11 @@ public:
         // src must not alias this payload.
         std::memcpy(bytes_.data(),src,n);
         const auto& b=bytes_;const size_t s=b[4],w=b[5],c=size_t(b[6])|(size_t(b[7])<<8),k=size_t(b[8])|(size_t(b[9])<<8);
-        if(b[0]!='G'||b[1]!='C'||b[2]!='F'||b[3]!=1||b[10]||b[11]||s>32||w>63||c>4096||k>1024||
+        if(b[0]!='G'||b[1]!='C'||b[2]!='F'||(b[3]!=1&&b[3]!=2)||b[10]||b[11]||s>32||w>63||c>4096||k>1024||
            !zero(12+s,44)||!zero(44+w,107)||!zero(107+c,4203)||!zero(4203+k,5227)||
            !decodePasswordRecord(b.data()+5227,72,out.verifier)){wipe();return false;}
         out.ssid={reinterpret_cast<const char*>(b.data()+12),s};out.wifiPassword={reinterpret_cast<const char*>(b.data()+44),w};
-        out.cert=b.data()+107;out.certLen=c;out.key=b.data()+4203;out.keyLen=k;
+        out.offline=b[3]==2;out.cert=b.data()+107;out.certLen=c;out.key=b.data()+4203;out.keyLen=k;
         if(!validStoredEnrollment(out)){wipePasswordBytes(out.verifier.digest);wipePasswordBytes(out.verifier.salt);out={};wipe();return false;}
         return true;
     }

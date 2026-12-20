@@ -59,7 +59,7 @@ namespace delivery_detail {
 struct FlowTotals {double volume=0,meanPressure=0;uint64_t clicks=0;};
 inline bool replay(const FlowEvidenceRun& run,const PumpCalibration& calibration,const FlowPreviewPolicy& policy,FlowTotals& out){
     out={};if(!run.windows||!run.count||run.count>MaxDeliveryWindows||run.referenceStart!=run.initial.timeUs||!policy.fit.reference(run.referenceMl))return false;
-    PumpRegulation pump(calibration);FlowAccounting account(policy.maxIntervalUs);if(!account.begin(run.initial))return false;
+    PumpRegulation pump(calibration);FlowAccounting account(policy.maxIntervalUs);if(!pump.bindDetectedRate(run.initial.edgeRate)||!account.begin(run.initial))return false;
     uint64_t previous=run.initial.timeUs;double weighted=0;
     for(size_t i=0;i<run.count;++i){const auto& w=run.windows[i];
         if(w.pressure.time<previous||!control::usable(w.pressure,w.count.timeUs,policy.maxPressureAgeUs,calibration.minPressure,calibration.maxPressure))return false;
@@ -81,7 +81,7 @@ inline DeliveryPreview previewFlowDelivery(const FlowEvidenceRun* runs,size_t co
     for(size_t i=0;i<count;++i){const auto& run=runs[i];FlowTotals f{};
         if(!distinct(run.id,run.referenceStart,run.referenceEnd,lastId,lastEnd)||!replay(run,baseline,policy,f))return reject(DeliveryStatus::InvalidEvidence);
         lastId=run.id;lastEnd=run.referenceEnd;refs[i]=run.referenceMl;old[i]=f.volume;pressure[i]=f.meanPressure;
-        if(i<FitRuns){const double x=double(f.clicks)*60.0/double(baseline.mainsHz);num+=x*(refs[i]-old[i]);den+=x*x;}
+        if(i<FitRuns){const unsigned rate=run.initial.edgeRate;const unsigned hz=rate>60?rate/2:rate;const double x=double(f.clicks)*60.0/double(hz);num+=x*(refs[i]-old[i]);den+=x*x;}
     }
     if(!coverage(refs,policy.fit.minSpan)||!coverage(pressure,policy.minPressureSpan))return reject(DeliveryStatus::InsufficientCoverage);
     if(!finitePositive(den)||!std::isfinite(num))return reject(DeliveryStatus::ModelOutsidePolicy);

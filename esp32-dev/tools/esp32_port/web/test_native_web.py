@@ -133,9 +133,17 @@ def run(exe, directory):
                 def login():
                     page.locator('#password').fill(PASSWORD);click('Sign in');expect(page.locator('#logout')).to_be_visible(timeout=45000)
                 page.locator('#password').fill('wrong');click('Sign in');expect(page.locator('#status')).to_contain_text('Sign-in failed',timeout=45000)
-                login();expect(page.locator('#pressure')).to_have_text('8.5',timeout=15000);expect(page.locator('#shot')).to_contain_text('samples',timeout=15000);expect(page.locator('#shotCursor')).to_be_enabled(timeout=15000);expect(page.locator('#traceValue0')).not_to_have_text('—');expect(page.locator('#traceValue4')).not_to_have_text('—');page.locator('#traceSeries4').check();click('Separate graphs');expect(page.locator('#charts')).to_be_visible();click('Combined');expect(page.locator('#traceSeries4')).to_be_checked()
-                click('Profile library');expect(page.locator('#catalogState')).to_contain_text('0 / 8 resident profiles',timeout=15000)
+                login();expect(page.locator('#pressure')).to_have_text('8.5',timeout=15000);expect(page.locator('#shot')).to_contain_text('samples',timeout=15000);expect(page.locator('#shotCursor')).to_be_enabled(timeout=15000);expect(page.locator('#traceValue0')).not_to_have_text('—');expect(page.locator('#traceValue4')).not_to_have_text('—');expect(page.locator('#traceValue6')).not_to_have_text('—');page.locator('#traceSeries4').check();click('Separate graphs');expect(page.locator('#charts')).to_be_visible();click('Combined');expect(page.locator('#traceSeries4')).to_be_checked()
+                click('Profile library');expect(page.locator('#catalogState')).to_contain_text('0 / 8 resident profiles',timeout=15000);expect(page.locator('#catalogDurability')).to_contain_text('Profile storage:',timeout=15000);expect(page.locator('#catalogDurability')).not_to_have_text('Profile storage: not yet checked.',timeout=15000)
+                page.locator('#factorySource').select_option('londinium');click('Inspect factory source');expect(page.locator('#communityStatus')).to_contain_text('Inspected Londinium (factory source reference)',timeout=15000);expect(page.locator('#communityReport')).to_contain_text('Preview only');expect(page.locator('#catalogState')).to_contain_text('0 / 8 resident profiles');click('Discard community source')
                 click('New native profile');page.get_by_label('Profile name',exact=True).fill('Native integration');page.get_by_label('End target (bar)',exact=True).fill('9');page.get_by_label('Phase time (ms; -1 disables, 0 is immediate)',exact=True).fill('30000');click('Save draft');expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles',timeout=15000)
+                click('Check RAM draft');expect(page.locator('#ramDraftStatus')).to_contain_text('No RAM draft',timeout=15000)
+                click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration',timeout=15000)
+                page.get_by_label('Profile name',exact=True).fill('Temporary native test');click('Keep editor draft in RAM');expect(page.locator('#ramDraftStatus')).to_contain_text('Uploaded enabled native stages',timeout=15000);expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles')
+                click('Discard draft');click('Open RAM draft');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Temporary native test',timeout=15000)
+                click('Copy RAM draft to library');expect(page.locator('#ramDraftStatus')).to_contain_text('Not a durable-storage receipt',timeout=15000);expect(page.locator('#catalogState')).to_contain_text('2 / 8 resident profiles',timeout=15000)
+                page.get_by_role('button',name='Delete',exact=True).last.click();expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles',timeout=15000)
+                click('Discard machine RAM draft');expect(page.locator('#ramDraftStatus')).to_contain_text('No RAM draft',timeout=15000);click('Discard draft')
                 click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration',timeout=15000);page.get_by_label('Profile name',exact=True).fill('Native integration edited');click('Save draft');expect(page.locator('#recipes')).to_contain_text('Native integration edited',timeout=15000)
                 # Round-trip the native v2 phase editor through the real API.
                 click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration edited',timeout=15000)
@@ -162,8 +170,8 @@ def run(exe, directory):
                 page.get_by_label('Favorite 1',exact=True).select_option('1');page.get_by_role('button',name='Apply slot',exact=True).first.click();expect(page.locator('#profileStatus')).to_contain_text('Favorite slot updated',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000);expect(page.locator('#communityFile')).to_be_enabled()
                 page.locator('#communityFile').set_input_files({'name':'community.json','mimeType':'application/json','buffer':b'{"name":"Example","waterTemperature":93,"phases":[{"type":"PRESSURE","target":{"start":0,"end":9,"curve":"INSTANT"},"stopConditions":{"time":30000}}]}'})
                 expect(page.locator('#communityStatus')).to_contain_text('Inspected community.json',timeout=15000);expect(page.locator('#communityReport')).to_contain_text('Preview only',timeout=15000)
-                click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0',timeout=15000);page.locator('#brewDefault').fill('94.5');click('Apply when idle');expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
-                click('Calibration');expect(page.locator('#wizardEntry')).to_be_hidden();expect(page.locator('#wizardStatus')).to_contain_text('No locally authorized calibration session',timeout=15000)
+                click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0',timeout=15000);page.locator('#brewDefault').fill('94.5');page.locator('#applySettings').click();expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
+                click('Calibration');expect(page.locator('#wizardEntry')).to_be_hidden();expect(page.locator('#wizardStatus')).to_contain_text('Use the guided delivery calibration above.',timeout=15000)
                 assert server.native.local(b'S')==b'saved';assert any(store.iterdir())
                 click('Live extraction');assert server.native.local(b'R')==b'revoked';expect(page.locator('#login')).to_be_visible(timeout=15000)
                 server.native.reboot();login();click('Profile library');expect(page.locator('#recipes')).to_contain_text('Native integration',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000)
@@ -179,6 +187,20 @@ def run(exe, directory):
             assert request('PUT','/api/v1/settings/1','950',{**h,'X-CSRF-Token':'0'*64})[0]==403
             assert request('POST','/api/v1/start','{}',h)[0]==404
             assert request('GET','/api/v1/calibration',headers=h)==(200,b'{"schema":1,"available":false}')
+            import time
+            raw=json.dumps(exported,separators=(',',':'))
+            state=json.loads(request('GET','/api/v1/draft',headers=h)[1]);assert state=={'revision':0,'present':False,'persistent':False}
+            assert request('PUT','/api/v1/draft/0',raw,h)[0]==200
+            time.sleep(1.05)
+            gen=json.loads(request('GET','/api/v1/catalog',headers=h)[1])['generation']
+            code,receipt=request('POST',f'/api/v1/draft-save/1/{gen}',headers=h);assert code==201
+            receipt=json.loads(receipt);assert receipt['durable'] is False
+            assert server.native.local(b'S')==b'saved'
+            server.native.reboot()
+            code,raw_login=request('POST','/api/v1/login',PASSWORD,{'Origin':origin,'Content-Type':'application/octet-stream'});assert code==201
+            creds=json.loads(raw_login);h={'Origin':origin,'Authorization':'Bearer '+creds['session'],'X-CSRF-Token':creds['csrf'],'Content-Type':'application/json'}
+            assert json.loads(request('GET','/api/v1/draft',headers=h)[1])=={'revision':0,'present':False,'persistent':False}
+            code,persisted=request('GET',f"/api/v1/profiles/{receipt['generation']}/{receipt['id']}/{receipt['revision']}",headers=h);assert code==200 and json.loads(persisted)==exported
             assert request('POST','/api/v1/logout',headers=h)[0]==204
             assert request('GET','/api/v1/catalog',headers=h)[0]==401
             assert not server.errors,server.errors
@@ -190,4 +212,4 @@ if __name__=='__main__':
         root=pathlib.Path(tmp);exe=root/'native-web'
         subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-Wformat','-Wformat-security','-fno-fast-math','-DGAGGIA_ISOLATED_WEB_USB=1','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'native_web_fixture.cpp'),'-lcrypto','-o',str(exe)],check=True,timeout=120)
         run(exe,root)
-    print('PASS: real Chromium + loopback HTTPS + native C++ authentication, telemetry and trace, profile creation/edit/deletion, v2 phase reorder and JSON round-trip, v3 adaptive export, unsaved draft logout guard, community inspection, selection/favorite, settings, calibration unavailable, local POSIX persistence/reboot, revocation, CSRF and remote-start rejection. Host-only; no ESP32 or physical authority.')
+    print('PASS: real Chromium + loopback HTTPS + native C++ authentication, telemetry and trace, profile creation/edit/deletion, v2 phase reorder and JSON round-trip, v3 adaptive export, unsaved draft logout guard, community inspection, selection/favorite, settings, calibration unavailable, local POSIX persistence/reboot, revocation, CSRF and remote-start rejection. RAM upload/readback/copy/discard, factory reference screening and journaled RAM copy surviving reboot while volatile draft is lost. Host-only; no ESP32 or physical authority.')

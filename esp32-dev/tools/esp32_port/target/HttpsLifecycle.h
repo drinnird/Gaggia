@@ -9,7 +9,7 @@ enum class HandshakeState:uint8_t {Wait,Progress,Established,Error};
 enum class HttpsState:uint8_t {Stopped,Listening,Handshake,Serving,Closing};
 struct HttpsPolicy {uint64_t handshakeUs=0,closeUs=0,retryUs=0;};
 struct HttpsStats {uint32_t accepted=0,established=0,completed=0,failed=0,timeouts=0;};
-template<class Pump,class Endpoint> class HttpsLifecycle {
+template<class Pump,class Endpoint,bool DualSynthetic=false> class HttpsLifecycle {
 public:
     HttpsLifecycle(Pump& pump,Endpoint& endpoint,HttpsPolicy policy):pump_(pump),endpoint_(endpoint),policy_(policy){}
     HttpsLifecycle(const HttpsLifecycle&)=delete;HttpsLifecycle& operator=(const HttpsLifecycle&)=delete;
@@ -37,7 +37,8 @@ public:
             const auto h=endpoint_.handshake();
             if(h==HandshakeState::Error){finish(now,false);break;}
             if(h==HandshakeState::Established){
-                if(!pump_.begin(true,now)){finish(now,false);break;}
+                bool tls=true;if constexpr(DualSynthetic)tls=endpoint_.verifiedTls();
+                if(!pump_.begin(tls,now)){finish(now,false);break;}
                 increment(stats_.established);state_=HttpsState::Serving;since_=now;
             }break;}
         case HttpsState::Serving:

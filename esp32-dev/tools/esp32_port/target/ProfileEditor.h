@@ -10,6 +10,7 @@ struct EditReceipt {EditStatus status=EditStatus::Invalid;uint32_t generation=0,
 class ProfileEditor {
 public:
     ProfileEditor(ProfileLibrary& bank,PhaseLimits limits):bank_(bank),limits_(limits){}
+    void configureLimits(PhaseLimits limits){limits_=limits;} // prelaunch owner only
     EditReceipt create(uint32_t expected,const char* bytes,size_t n){
         if(expected!=bank_.generation())return receipt(EditStatus::Conflict);
         NativeRecipe recipe{};auto decoded=NativeProfileJson::decode(bytes,n,limits_,recipe);
@@ -41,6 +42,6 @@ private:
     EditReceipt receipt(EditStatus status,uint32_t id=0,uint32_t rev=0)const{return {status,bank_.generation(),id,rev};}
     static EditStatus map(NativeJsonResult s){switch(s){case NativeJsonResult::Ok:return EditStatus::Ok;case NativeJsonResult::Invalid:return EditStatus::Invalid;case NativeJsonResult::TooLarge:return EditStatus::TooLarge;case NativeJsonResult::NoSpace:return EditStatus::NoSpace;}return EditStatus::Invalid;}
     static EditStatus map(ProfileResult s){switch(s){case ProfileResult::Ok:return EditStatus::Ok;case ProfileResult::Conflict:return EditStatus::Conflict;case ProfileResult::Missing:return EditStatus::Missing;case ProfileResult::Invalid:return EditStatus::Invalid;case ProfileResult::Full:return EditStatus::Full;case ProfileResult::Exhausted:return EditStatus::Exhausted;case ProfileResult::Busy:return EditStatus::Busy;}return EditStatus::Invalid;}
-    ProfileLibrary& bank_;const PhaseLimits limits_;
+    ProfileLibrary& bank_;PhaseLimits limits_;
 };
 }

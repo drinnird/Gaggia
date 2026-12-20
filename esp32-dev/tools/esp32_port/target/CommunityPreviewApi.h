@@ -1,5 +1,5 @@
 #pragma once
-// Service-only, authenticated diagnostic preview; no Program, repository,
+// Service-only authenticated preview and native conversion. No repository,
 // selection, flash or actuator authority. Single service owner, bounded scratch.
 #include "ProfileApi.h"
 #include "Gen3Compatibility.h"
@@ -10,12 +10,14 @@ public:
     // Terminator, longest labels, integer fields, quoted maximum numeric spans.
     static constexpr size_t MaxReplyBytes=256+Gen3ProfilePreview::MaxNumberToken+Gen3Preview::Capacity*(132+2*Gen3ProfilePreview::MaxNumberToken);
     static constexpr std::string_view Path="/api/v1/community/preview";
+    static constexpr std::string_view ConvertPath="/api/v1/community/convert";
     explicit CommunityPreviewApi(Gen3ScreenPolicy policy):policy_(policy){}
     CommunityPreviewApi(const CommunityPreviewApi&)=delete;
     CommunityPreviewApi& operator=(const CommunityPreviewApi&)=delete;
+    bool configureLimits(PhaseLimits limits){if(started_)return false;limits_=limits;return true;}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* output,size_t cap){
         if(!access.authenticated)return {401,0};
-        if(req.path!=Path)return {404,0};
+        if(req.path!=Path&&req.path!=ConvertPath)return {404,0};
         if(req.method!=ApiMethod::Post)return {405,0};
         if(!access.read||!access.write||!access.sameOrigin||!access.csrf)return {403,0};
         if(req.contentType!="application/json")return {415,0};
@@ -28,6 +30,15 @@ public:
         // is not a timing guarantee or a machine-control deadline.
         if(started_&&now-last_<1000000)return {429,0};
         started_=true;last_=now;
+        if(req.path==ConvertPath){
+            // Bound conversion by both the existing screening policy and the
+            // native engine envelope. This route neither selects nor saves.
+            const auto limits=limits_;
+            NativeRecipe recipe{};
+            if(!Gen3Compatibility::convert(req.body.data(),req.body.size(),policy_,limits,preview_,recipe))return {422,0};
+            size_t written=0;const auto result=NativeProfileJson::encode(recipe,limits,output,cap,written);
+            return result==NativeJsonResult::Ok?ProfileApiReply{200,written}:ProfileApiReply{507,0};
+        }
         const auto report=Gen3Compatibility::analyze(req.body.data(),req.body.size(),policy_,preview_);
         const char* screening=nullptr;
         switch(report.screening){
@@ -55,6 +66,7 @@ private:
         // exact decimal token, including missing vs zero and exponent spelling.
         void token(std::string_view bytes,const Gen3Number& n){if(!n.wire.present()){append("null");return;}append("\"");append(bytes.substr(n.wire.offset,n.wire.length));append("\"");}
     };
+    PhaseLimits limits_{12,12,100,200,180000,85,98};
     const Gen3ScreenPolicy policy_;Gen3Preview preview_{};uint64_t last_=0;bool started_=false;
 };
 }

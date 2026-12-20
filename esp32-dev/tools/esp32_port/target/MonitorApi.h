@@ -53,7 +53,7 @@ class MonitorApi {
 public:
     // Four uint64 cursors; per point uint64 time, six bounded numeric strings,
     // phase, flag and keys. Includes terminator and spare margin.
-    static constexpr size_t MaxReplyBytes=512+TracePageCapacity*(192+6*24);
+    static constexpr size_t MaxReplyBytes=512+TracePageCapacity*(224+6*24);
     explicit MonitorApi(MonitorSources sources):sources_(sources){}
     static bool handles(std::string_view path){return path=="/api/v1/runtime"||path=="/api/v1/telemetry"||path=="/api/v1/shot"||path.substr(0,13)=="/api/v1/shot/";}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* out,size_t cap)const{
@@ -92,11 +92,11 @@ private:
     static unsigned long long u(uint64_t v){return static_cast<unsigned long long>(v);}
     static bool pageJson(const TracePage& p,char* out,size_t cap){
         Writer w{out,cap};w.format("{\"schema\":1,\"shot_id\":\"%llu\",\"first_ordinal\":\"%llu\",\"next_ordinal\":\"%llu\",\"available_end\":\"%llu\",\"points\":[",u(p.summary.id),u(p.first),u(p.first+p.count),u(p.summary.discarded+p.summary.count));
-        for(size_t i=0;i<p.count;++i){const auto& s=p.points[i];char pressure[24],temp[24],flow[24],weight[24],water[24],pump[24],phase[8]="null";
+        for(size_t i=0;i<p.count;++i){const auto& s=p.points[i];char pressure[24],temp[24],flow[24],weight[24],water[24],pump[24],phase[8]="null";const char* heat=(s.flags&TraceHeatKnown)?((s.flags&TraceHeatOn)?"1":"0"):"null";
             jsonNumber(pressure,s.flags&TracePressure,s.pressure);jsonNumber(temp,s.flags&TraceTemp,s.temp);
             const bool e=s.flags&TraceEstimate;jsonNumber(flow,e&&s.flow>=0,s.flow);jsonNumber(weight,e,s.weight);jsonNumber(water,e&&s.water>=0,s.water);
             jsonNumber(pump,(s.flags&TraceDemand)&&s.pump<=100,float(s.pump));if(s.phase!=255)std::snprintf(phase,sizeof phase,"%u",unsigned(s.phase));
-            w.format("%s{\"elapsed_us\":%llu,\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"phase_index\":%s,\"gap_before\":%s}",i?",":"",u(s.elapsedUs),pressure,temp,flow,weight,water,pump,phase,(s.flags&TraceGap)?"true":"false");
+            w.format("%s{\"elapsed_us\":%llu,\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"logical_heater_request\":%s,\"phase_index\":%s,\"gap_before\":%s}",i?",":"",u(s.elapsedUs),pressure,temp,flow,weight,water,pump,heat,phase,(s.flags&TraceGap)?"true":"false");
         }
         w.append("]}");return w.ok;
     }

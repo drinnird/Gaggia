@@ -1,0 +1,59 @@
+RC10-pre7 actual local results (host or SDK doubles only; not target compilation)
+
+--- machine ---
+Auto-stop shadow integration: 4 line rates, time/volume completion, held-switch nonrestart, one-shot arming, local Done bridge receipts/expiry, physical release, profile precedence and sensor shutdown passed.
+Manual pressure: 4 line rates, pressure regulation, release, mode switch and sensor fault shutdown passed (shadow).
+4 exact transition samples; 4 mixed-phase exclusions; 4 restored whole-phase intervals; 4 canonical recipe recovery and repeat extraction checks; 4 held-pressure intervals excluded even after transport recovery.
+WP14 integrated relief completion and brew preemption: 4/4 passed
+WP16 adaptive shadow integration: manual pressure reduction before ready and after exhaustion, silent advisory, persistent counters, held-switch high warning; 4/4 warmup deferral, ready relief, lease cap, brew preemption, high-pressure guard, bounded retry, hot inhibit, sensor fault shutdown passed
+PASS: 4 held-switch cold starts with zero-rise refill and idle heat, 4 complete profiles with display/network loss and queued save, 8 steam/hot-water transitions, 4 storage retry cycles, 4 sensor recoveries with no automatic restart, 4 adjustable manual pulls, 4 interrupted-brew nonrestart cases, 4 held-switch storage completions, 4 rejected-commit shutdowns, 4 warm starts, 6080 integrated control releases
+
+--- display ---
+Live display: 131 partial-write interleavings; 1201 legacy pressure encoding checks; snapshot, stale-data, page framing, fault and consecutive-shot tests passed
+Host-only LCD 320x240 projection: 115200 timestamp/validity combinations, bounds, gaps, missing/nonfinite samples and page rollover passed. No controller or HMI execution.
+Wi-Fi provisioning gate: credential bounds/bytes, idle gate, queue rejection, duplicate/stale completion, cancellation, timeout/drain, clock rollback passed (host only).
+Wi-Fi scan catalog: 65536 frequency cases, bounded scan rows, unsupported auth, byte-safe labels, stale/cancelled selection, exact SSID dispatch passed (host only).
+Station join: 8192 evidence combinations, DHCP delay, deadline, duplicate begin, cancellation, clock rollback and overflow passed (host policy only).
+Shared scan session: bounded snapshot, generations, invalidation, expiry and USB selection parser passed (host only).
+Brew UI state: 416 readiness combinations; Done-only save, failure, Off, unsupported weight, manual selection, latched shot, reset, rinse retention and reboot defaults passed (host only).
+Auto-stop candidate: 120 time and 200 volume thresholds; stale/missing evidence, replay, regression, unsupported weight and manual default passed. No control authority.
+
+--- runtime ---
+{"physical_qualification": "NOT PERFORMED", "physical_authority": false, "open_stages": 8}
+5 invalid qualification ledger claims rejected; physical readiness remains open.
+rate=50 digest=2198525557122907300 activations=158 modes=318
+rate=60 digest=18174277626527790567 activations=189 modes=318
+rate=100 digest=1594543978977638262 activations=156 modes=318
+rate=120 digest=11609568030105050393 activations=189 modes=318
+86400 controller releases, 17600 synthetic service frames, 8478742 output bytes discarded, paired and conventional digest equality passed
+371 fragmented HTTP prefixes; 31 malformed/authority/route cases; exact capacity; 10000 randomized bytestrings passed.
+WP60 network state double: fragmented reads, retry-stable partial writes, read-only rejection, page, cross-epoch exclusion, handshake timeout and recovery, plain HTTP partial IO, separate transport counters and write rejection passed. No real TLS/SDK execution.
+WP60 browser asset JavaScript syntax passed; real network execution pending.
+WP60 runtime translation unit syntax passed against test-only SDK declarations.
+
+--- community ---
+Community browser report validation, exact raw file body, 16KiB UTF-8 bounds, unsupported/skip/missing-token presentation and 15 malformed reports passed.
+Community source workspace: metadata, volume, skip, manual, temperature, exact untouched tokens, optional section insertion, hostile edits and duplicate-key rejection passed. No native conversion.
+Volume/time candidate transition previews: 16 ascending/descending pressure/flow curve cases, matching normalized progress and ambiguous/automatic/skip/manual rejection passed. No controller path.
+101000 host-only volume ramp samples; monotonic bounds, endpoints, no-flow hold, stage reset, rollback latch and invalid input rejection passed. No Gen3 equivalence, controller or hardware authorization.
+PASS: bounded native temporary draft (1280 host bytes), 234 truncated input checks, revision conflicts, immutable snapshots, temperature retention, explicit library copy, discard, simulated reboot and full-library recovery. No target wiring or journal commit.
+PASS: five-source review, exact source digests, wrong names and missing files; synthetic fixtures only, not installed recipes.
+PASS: five upstream rendered JSON transcriptions, all positive global weight stops and no global time/water stop; not executable.
+PASS: factory migration reports suggested stops without arming, separate phase-weight dependencies and exact screening blockers.
+Community preview auth, origin, CSRF, content type, global admission, exact decimal tokens, 32-phase 16KiB boundary, 5 output boundary canaries, 156 truncated prefixes, 1000 malformed documents and no library/selection mutation passed.
+Four independently decoded compatibility reports verified against exact source tokens and feature flags.
+
+--- settings ---
+131 exact decimal values, invalid inputs, receipt identity, busy/applied/unknown outcomes and mocked panel interactions passed.
+PASS: profile durability status shares strict runtime validation.
+32458 identical machine observations over four 31 s trace pairs, 24800 rejected settings attempts, idle apply/no-op/conflict/invalid, manual inheritance and profile precedence passed.
+31 authorization masks, malformed body/routes, short buffer and 1000 startup-busy receipt cycles passed.
+
+--- dependencies ---
+26 exact controller/service dependency copies match development source.
+
+--- release ---
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+--- integrity ---
+Verified 461 development files and audited legacy source. Extra development files: []

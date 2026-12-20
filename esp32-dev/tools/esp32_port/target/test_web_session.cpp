@@ -1,4 +1,8 @@
 #include "WebHeaders.h"
+#include "StopPreferenceService.h"
+#include "DisplayPreferenceService.h"
+#include "ProfileSlotIo.h"
+#include <filesystem>
 #include <cassert>
 #include <iostream>
 #include <random>
@@ -61,4 +65,55 @@ static void headers(){
     copy=h;copy[5]={"origin","https://evil.test"};assert(call(copy)==400&&!bank.count());copy=h;copy[1].value="https://evil.test";assert(call(copy)==403&&!bank.count());copy=h;copy[3].value="";assert(call(copy)==403&&!bank.count());assert(call(h)==201&&bank.count()==1);
     std::cout<<"HTTP security header bounds, duplicate headers, injection, alternate credentials and authenticated profile creation passed.\n";
 }
-int main(){lifecycle();security();api();headers();std::cout<<"Session capacity, expiry, revocation, per-session quota, clock regression and entropy failure tests passed.\n10000 malformed and 64 altered bearer tests, TLS/origin/CSRF and cross-session rejection passed.\nAuthenticated API create/read/select, read-only and revoked session rejection passed.\n";}
+static void temporaryIngress(){
+    constexpr PhaseLimits limits{12,12,100,200,180000};ProfileLibrary bank(limits);ProfileSelection select;ProfileApi api(bank,select,limits,{100,1000});TemporaryProfileApi temp(bank,limits);
+    WebSessions sessions(policy);AuthenticatedProfileApi disabled(sessions,api),enabled(sessions,api,nullptr,nullptr,nullptr,nullptr,&temp);Entropy e;WebCredentials a{},b{};assert(sessions.issueAfterAuthentication(0,true,Entropy::get,&e,a));assert(sessions.issueAfterAuthentication(0,false,Entropy::get,&e,b));
+    NativeRecipe recipe{};assert(recipe.name.assign("Double",6));recipe.program.count=1;recipe.program.phases[0].end=2;recipe.program.phases[0].stop.timeMs=30000;
+    std::array<char,16384> body{},out{};size_t n=0;assert(NativeProfileJson::encode(recipe,limits,body.data(),body.size(),n)==NativeJsonResult::Ok);
+    ProfileApiRequest status{M::Get,"/api/v1/draft"},replace{M::Put,"/api/v1/draft/0","application/json",{body.data(),n}},detail{M::Get,"/api/v1/draft/1"};
+    auto call=[&](AuthenticatedProfileApi& svc,WebRequestSecurity r,ProfileApiRequest q,uint64_t t){return svc.handle(r,q,t,out.data(),out.size()).status;};
+    assert(call(disabled,req(a),status,1)==404);assert(call(enabled,req(b),status,2)==200);assert(call(enabled,req(b),replace,3)==403);auto missing=req(a);missing.csrf={};assert(call(enabled,missing,replace,4)==403);assert(call(enabled,req(a),replace,5)==200&&bank.count()==0);assert(call(enabled,req(b),detail,6)==200);sessions.revokeAll();assert(call(enabled,req(a),detail,7)==401);assert(bank.generation()==0);
+    std::cout<<"PASS: optional isolated draft routing, authorization, CSRF, read-only and revoked session checks; disabled composition rejects route.\n";
+}
+
+// Exercise the actual VFS adapter, authenticated dispatcher and local storage
+// authority. No maintenance permit is sourced from an HTTP request.
+static unsigned preferenceCalls=0;
+static StopPreferenceService<ProfileSlotIo>* testStop=nullptr;
+static DisplayPreferenceService<ProfileSlotIo>* testDisplay=nullptr;
+static ProfileApiReply preferenceRoute(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t,char* out,size_t cap){
+    ++preferenceCalls;
+    if(req.path=="/api/v1/stop-preferences")return testStop->handle(req,access,{},out,cap);
+    if(req.path=="/api/v1/display-preferences")return testDisplay->handle(req,access,{},out,cap);
+    return {404,0};
+}
+static void devicePreferenceIngress(){
+    char path[]="/tmp/gaggia-prefs-XXXXXX";assert(mkdtemp(path));
+    const std::string root(path),sa=root+"/stop-a",sb=root+"/stop-b",da=root+"/display-a",db=root+"/display-b";
+    ProfileSlotIo stopIo(sa.c_str(),sb.c_str()),displayIo(da.c_str(),db.c_str());
+    StopPreferenceService<ProfileSlotIo> stop(stopIo);DisplayPreferenceService<ProfileSlotIo> display(displayIo);
+    const BootStoragePermit boot{true,true,true};
+    assert(stop.boot({200,200,120},{},boot)==JournalResult::Empty);assert(display.boot(boot)==JournalResult::Empty);
+    MachineView inhibited{};inhibited.mode=MachineMode::Storage;MaintenanceStoragePermit maintenance{true,true,true,inhibited};
+    assert(stop.edit({0,73,StopPreferenceEdit::Volume},maintenance)==JournalResult::Ok);
+    auto prefs=display.value();prefs.brightness=50;assert(display.edit({0,prefs},maintenance)==JournalResult::Ok);
+    StopPreferenceService<ProfileSlotIo> restoredStop(stopIo);DisplayPreferenceService<ProfileSlotIo> restoredDisplay(displayIo);
+    assert(restoredStop.boot({200,200,120},{},boot)==JournalResult::Ok&&restoredStop.value().volumeMl==73);
+    assert(restoredDisplay.boot(boot)==JournalResult::Ok&&restoredDisplay.value().brightness==50);
+    testStop=&restoredStop;testDisplay=&restoredDisplay;preferenceCalls=0;
+    constexpr PhaseLimits limits{12,12,100,200,180000};ProfileLibrary bank(limits);ProfileSelection selection;ProfileApi api(bank,selection,limits,{100,1000});WebSessions sessions(policy);
+    AuthenticatedProfileApi svc(sessions,api,nullptr,nullptr,nullptr,nullptr,nullptr,preferenceRoute);Entropy e;WebCredentials a{},b{};assert(sessions.issueAfterAuthentication(0,true,Entropy::get,&e,a));assert(sessions.issueAfterAuthentication(0,false,Entropy::get,&e,b));
+    std::array<char,1024> out{};auto call=[&](WebRequestSecurity r,ProfileApiRequest q,uint64_t now){out.fill(0);return svc.handle(r,q,now,out.data(),out.size()).status;};
+    auto unauthorized=req(a);unauthorized.session={};assert(call(unauthorized,{M::Get,"/api/v1/stop-preferences"},1)==401&&preferenceCalls==0);
+    assert(call(req(b),{M::Get,"/api/v1/stop-preferences"},2)==200&&std::string(out.data()).find("\"volume_ml\":73")!=std::string::npos);
+    assert(call(req(a),{M::Get,"/api/v1/display-preferences"},3)==200&&std::string(out.data()).find("\"brightness\":50")!=std::string::npos);
+    const ProfileApiRequest change{M::Put,"/api/v1/stop-preferences","application/octet-stream","1 volume 99"};
+    auto noCsrf=req(a);noCsrf.csrf={};assert(call(noCsrf,change,4)==403);
+    assert(call(req(b),change,5)==403);assert(call(req(a),change,6)==409&&restoredStop.value().volumeMl==73);
+    assert(call(req(a),{M::Put,"/api/v1/display-preferences","application/octet-stream","1 0 1 70 5 0 0"},7)==409&&restoredDisplay.value().brightness==50);
+    assert(call(req(a),{M::Get,"/api/v1/catalog"},8)==200);assert(call(req(a),{M::Get,"/api/v1/start"},9)==404);
+    testStop=nullptr;testDisplay=nullptr;std::filesystem::remove_all(root);
+    std::cout<<"PASS: authenticated target preference routes, real VFS recovery, denied writes without independent storage authority, existing route fallback.\n";
+}
+
+int main(){lifecycle();security();api();headers();temporaryIngress();devicePreferenceIngress();std::cout<<"Session capacity, expiry, revocation, per-session quota, clock regression and entropy failure tests passed.\n10000 malformed and 64 altered bearer tests, TLS/origin/CSRF and cross-session rejection passed.\nAuthenticated API create/read/select, read-only and revoked session rejection passed.\n";}

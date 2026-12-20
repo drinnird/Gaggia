@@ -6,10 +6,11 @@ constexpr PhaseLimits limits{12,12,100,200,180000,85,98};
 constexpr Gen3ScreenPolicy screening{80000,100000,12000,8000,180000,200000,100000,30000,5000};
 using M=ApiMethod;
 static bool summary(TraceSummary& s){s.id=UINT64_MAX;s.count=16;s.discarded=UINT64_MAX-16;s.elapsedUs=UINT64_MAX;s.missedSlots=UINT64_MAX;s.end=ShotEnd::ProfileComplete;s.finalEstimateAvailable=true;s.finalWeight=-1000000;s.finalWater=1000000;return true;}
-static TraceRead page(uint64_t id,uint64_t ordinal,TracePage& p){summary(p.summary);p.first=ordinal;p.count=16;assert(id==p.summary.id);for(auto& point:p.points){point.elapsedUs=UINT64_MAX;point.pressure=-1000000;point.temp=-1000000;point.flow=1000000;point.weight=-1000000;point.water=1000000;point.pump=100;point.phase=254;point.flags=TracePressure|TraceTemp|TraceEstimate|TraceDemand|TraceGap;}return TraceRead::Ok;}
+static TraceRead page(uint64_t id,uint64_t ordinal,TracePage& p){summary(p.summary);p.first=ordinal;p.count=16;assert(id==p.summary.id);for(auto& point:p.points){point.elapsedUs=UINT64_MAX;point.pressure=-1000000;point.temp=-1000000;point.flow=1000000;point.weight=-1000000;point.water=1000000;point.pump=100;point.phase=254;point.flags=TracePressure|TraceTemp|TraceEstimate|TraceDemand|TraceGap|TraceHeatKnown|TraceHeatOn;}return TraceRead::Ok;}
 int main(){
     static_assert(HttpRequestFrame::MaxBody==16384&&HttpRequestFrame::MaxWire==20480,"Never shrink input envelope");
-    static_assert(Conn::ResponseCapacity==10240);
+    static_assert(Conn::ResponseCapacity==9600);
+    static_assert(Conn::ResponseCapacity>=NativeProfileJson::MaxEncodedBytes+256);
     ProfileLibrary bank(limits);ProfileSelection sel;ProfileApi profile(bank,sel,limits,{100,1000000});CommunityPreviewApi preview(screening),refPreview(screening);MonitorApi monitor({nullptr,summary,page});
     Entropy e;WebSessions sessions(sessionPolicy);OwnerLogin<HostHmac> login(sessions,loginPolicy);AuthenticatedProfileApi auth(sessions,profile,&monitor,&preview);HeaderAuthenticatedProfileApi headers(auth);Conn conn(login,sessions,headers,{1000000,30000000,1000000},Entropy::read,&e);
     NativeRecipe recipe{};std::string name;for(size_t i=0;i<ProfileName::Capacity;++i)name+=i%2?'\\':'"';assert(recipe.name.assign(name.data(),name.size()));

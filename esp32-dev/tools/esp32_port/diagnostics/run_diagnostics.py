@@ -90,7 +90,7 @@ def main():
     p.add_argument('--out',required=True,type=Path,help='New empty output directory outside source tree')
     p.add_argument('--target',action='store_true',help='Install pinned candidate PlatformIO and compile SDK probe (network needed)')
     p.add_argument('--release-bundle',type=Path,help='Optional new output directory for exact inspected runtime bench images; CI target mode only')
-    p.add_argument("--web-candidate",type=Path,help="Separate RC8.4.3 synthetic web candidate output, CI target only")
+    p.add_argument("--web-candidate",type=Path,help="Separate RC10-integrated synthetic web candidate output, CI target only")
     p.add_argument("--regression-cache",type=Path)
     p.add_argument("--full-regression",action="store_true")
     a=p.parse_args(); source=a.source.resolve(); out=a.out.resolve()
@@ -244,7 +244,8 @@ def main():
                     import shutil
                     staged=tmp/'esp32-dev'; shutil.copytree(DEV,staged,ignore=shutil.ignore_patterns('.pio','__pycache__','.git'))
                     probe=staged/'tools/esp32_port/sdk_probe'; e='esp32-wroom-sdk-probe'
-                    built=d.run('sdk_compile',[pio,'run','-d',probe,'-e',e],HERE,900,env)
+                    nm=tmp/'pio-core/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
+                    built=d.run('sdk_compile',[py,'-B',HERE/'compile_sdk_targets.py','--pio',pio,'--probe',probe,'--nm',nm,'--out',out],HERE,3000,env)
                     d.run('sdk_packages',[pio,'pkg','list','-d',probe,'-e',e],HERE,60,env)
                     outputs=[]
                     for ext in ('elf','bin'):
@@ -253,10 +254,9 @@ def main():
                     (out/'sdk-output-hashes.json').write_text(json.dumps(outputs,indent=2)+'\n')
                     d.record('sdk_outputs',built and len(outputs)==2,'Compile-only artifacts checked; binaries deliberately not included')
                     elf=probe/'.pio/build'/e/'firmware.elf'
-                    nm=tmp/'pio-core/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
                     if built and elf.is_file():
                         sym_ok=d.run('sdk_link_symbols',[nm,'--defined-only',elf],HERE,30,env)
-                        anchors={'gaggia_target_link_check','gaggia_shadow_link_check','gaggia_inputs_link_check','gaggia_session_link_check','gaggia_workers_link_check','gaggia_flow_link_check','gaggia_brew_link_check','gaggia_transaction_link_check','gaggia_profile_link_check','gaggia_thermal_link_check','gaggia_machine_link_check','gaggia_popup_link_check','gaggia_runtime_link_check','gaggia_tasks_link_check','gaggia_trace_link_check','gaggia_library_link_check','gaggia_storage_link_check','gaggia_selection_link_check','gaggia_native_json_link_check','gaggia_gen3_preview_link_check','gaggia_gen3_compatibility_link_check','gaggia_profile_editor_link_check','gaggia_profile_api_link_check','gaggia_web_session_link_check','gaggia_password_link_check','gaggia_http_frame_link_check','gaggia_web_connection_link_check','gaggia_tls_io_link_check','gaggia_https_listener_link_check','gaggia_station_owner_link_check','gaggia_local_enrollment_link_check','gaggia_calibration_link_check','gaggia_delivery_calibration_link_check','gaggia_pump_wizard_evidence_link_check','gaggia_wizard_sequence_link_check','gaggia_wizard_service_link_check','gaggia_wizard_review_link_check','gaggia_wizard_capture_link_check','gaggia_calibration_lifecycle_link_check','gaggia_adaptive_profile_preview_link_check','gaggia_wizard_ui_link_check','gaggia_adaptive_runtime_link_check','gaggia_wizard_runtime_link_check','gaggia_task_health_link_check'}
+                        anchors={'gaggia_target_link_check','gaggia_shadow_link_check','gaggia_inputs_link_check','gaggia_session_link_check','gaggia_workers_link_check','gaggia_flow_link_check','gaggia_brew_link_check','gaggia_transaction_link_check','gaggia_profile_link_check','gaggia_thermal_link_check','gaggia_machine_link_check','gaggia_popup_link_check','gaggia_runtime_link_check','gaggia_tasks_link_check','gaggia_trace_link_check','gaggia_library_link_check','gaggia_storage_link_check','gaggia_selection_link_check','gaggia_native_json_link_check','gaggia_gen3_preview_link_check','gaggia_gen3_compatibility_link_check','gaggia_profile_editor_link_check','gaggia_profile_api_link_check','gaggia_web_session_link_check','gaggia_password_link_check','gaggia_http_frame_link_check','gaggia_web_connection_link_check','gaggia_tls_io_link_check','gaggia_https_listener_link_check','gaggia_station_owner_link_check','gaggia_local_enrollment_link_check','gaggia_calibration_link_check','gaggia_delivery_calibration_link_check','gaggia_pump_wizard_evidence_link_check','gaggia_wizard_sequence_link_check','gaggia_wizard_service_link_check','gaggia_wizard_review_link_check','gaggia_wizard_capture_link_check','gaggia_calibration_lifecycle_link_check','gaggia_adaptive_profile_preview_link_check','gaggia_wizard_ui_link_check','gaggia_adaptive_runtime_link_check','gaggia_wizard_runtime_link_check','gaggia_task_health_link_check','gaggia_peripheral_startup_compile_check','gaggia_peripheral_poll_compile_check'}
                         present={line.split()[-1] for line in (out/'sdk_link_symbols.txt').read_text().splitlines() if line.split()} if sym_ok else set()
                         missing=anchors-present
                         d.record('sdk_link_anchor',sym_ok and not missing,'Missing: '+', '.join(sorted(missing)) if missing else f'All {len(anchors)} target entry points retained in ELF; never executed')
