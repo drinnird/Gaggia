@@ -2,7 +2,7 @@
 (()=>{
  const S=window.fixture, fixtureFetch=window.fetch;
  let signedIn=false, fresh=true, offline=false;
- S.settingBusy=false;S.selectionState='applied';S.stopPrefs={revision:0,weight_g:40,volume_ml:60,seconds:30};S.displayPrefs={revision:0,zone:0,hour12:1,brightness:80,sleep_minutes:5,fahrenheit:0,return_home:0};
+ S.settingBusy=false;S.selectionState='applied';S.stopPrefs={revision:0,weight_g:40,volume_ml:60,seconds:30};S.displayPrefs={revision:0,zone:0,hour12:1,brightness:80,sleep_minutes:5,fahrenheit:0,return_home:0,shot_timer:1};
  const reply=(status,body)=>new Response(status===204?null:JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
  const points=Array.from({length:31},(_,i)=>({elapsed_us:i*1000000,gap_before:i===18,logical_heater_request:i%5===0?1:0,pressure_bar:i<5?i*.6:i<12?3+(i-5)*.85:i===30?0:9-(i-12)*.08,temperature_c:93+Math.sin(i/5)*.5,estimated_flow_ml_s:i<5?.4:i===30?0:1.9,estimated_weight_g:Math.max(0,(i-5)*1.424),estimated_water_ml:Math.max(0,(i-3)*1.8),logical_pump_pct:i===30?0:i<5?28:65,phase_index:i<5?0:i<12?1:2}));
  window.fetch=async(path,o={})=>{
@@ -24,10 +24,10 @@
   if(path==='/api/v1/display-preferences'){
    if(method==='GET')return reply(200,S.displayPrefs);
    if(method!=='PUT'||headers['Content-Type']!=='application/octet-stream')return reply(400,{});
-   const raw=o.body.split(' ');if(raw.length!==7||raw.some(x=>!/^(0|[1-9][0-9]*)$/.test(x)))return reply(400,{});const v=raw.map(Number),max=[4294967295,8,1,100,60,1,1];if(v.some((x,i)=>!Number.isSafeInteger(x)||x>max[i])||v[3]<10)return reply(400,{});
+   const raw=o.body.split(' ');if(raw.length!==8||raw.some(x=>!/^(0|[1-9][0-9]*)$/.test(x)))return reply(400,{});const v=raw.map(Number),max=[4294967295,8,1,100,60,1,1,1];if(v.some((x,i)=>!Number.isSafeInteger(x)||x>max[i])||v[3]<10)return reply(400,{});
    if(v[0]!==S.displayPrefs.revision)return reply(409,{});const keys=Object.keys(S.displayPrefs),changed=keys.slice(1).some((k,i)=>S.displayPrefs[k]!==v[i+1]);keys.slice(1).forEach((k,i)=>S.displayPrefs[k]=v[i+1]);if(changed||!S.displayPrefs.revision)S.displayPrefs.revision++;return reply(200,S.displayPrefs);
   }
-  if(path==='/api/v1/clock' &&method==='GET')return reply(200,{state:'synced',utc_seconds:Math.floor(Date.now()/1000),sync_age_seconds:0,display_zone:S.displayPrefs.zone,hour12:S.displayPrefs.hour12});
+  if(path==='/api/v1/clock' &&method==='GET')return reply(200,{state:'synced',utc_seconds:Math.floor(Date.now()/1000),sync_age_seconds:0,display_zone:S.displayPrefs.zone,hour12:S.displayPrefs.hour12,shot_timer:S.displayPrefs.shot_timer});
   // Offline fixture only; do not claim device screening or actual compatibility.
   if(path==='/api/v1/community/preview'&&method==='POST'){
    try{const raw=o.body;communityWorkspace(raw);const doc=JSON.parse(raw),nodes=communityFields(raw),token=p=>nodes.get(JSON.stringify(p))?.token??null;

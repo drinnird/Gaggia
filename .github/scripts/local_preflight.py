@@ -43,9 +43,11 @@ def main():
     checks.append(('isolated_web_gate', py + [str(PORT/'diagnostics/test_isolated_web.py')], 60))
     if args.dom:
         checks.append(('dashboard_asset', py + [str(PORT/'web/embed_dashboard.py'), '--check'], 60))
-        checks.append(('browser_preview', py + [str(PORT/'web/test_browser_preview.py')], 180))
-        checks.append(('native_web', py + [str(PORT/'web/test_native_web.py')], 300))
         checks.append(('chromium_dom', py + [str(PORT/'web/test_profile_dom.py')], 180))
+        checks.append(('delivery_wizard_dom', py + [str(PORT/'web/test_delivery_wizard_dom.py')], 180))
+        checks.append(('native_web', py + [str(PORT/'web/test_native_web.py')], 360))
+        checks.append(('browser_preview', py + [str(PORT/'web/test_browser_preview.py')], 180))
+        checks.append(('wifi_panel', py + [str(PORT/'web/test_wifi_panel.py')], 180))
     with (out/'summary.txt').open('x', encoding='utf-8') as summary:
         print('LOCAL HOST PREFLIGHT ONLY; not a release or physical qualification.', file=summary, flush=True)
         failures = []

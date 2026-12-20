@@ -165,13 +165,19 @@ def run(exe, directory):
                 adaptive=json.loads(pathlib.Path(event.value.path()).read_text());assert adaptive['format']=='gaggia-native-v3' and len(adaptive['phases'])==3 and len(adaptive['adaptive'])==8
                 page.get_by_role('button',name='Delete',exact=True).last.click();expect(page.locator('#catalogState')).to_contain_text('1 / 8 resident profiles',timeout=15000)
                 click('Open / edit');expect(page.get_by_label('Profile name',exact=True)).to_have_value('Native integration edited',timeout=15000);page.get_by_label('Profile name',exact=True).fill('Unsaved change')
-                decline[0]=True;click('Sign out');decline[0]=False;assert 'discard the unsaved profile draft' in dialogs[-1];expect(page.get_by_label('Profile name',exact=True)).to_have_value('Unsaved change');expect(page.locator('#logout')).to_be_visible();click('Discard draft')
+                before_dialogs=len(dialogs)
+                decline[0]=True
+                try: click('Sign out')
+                finally: decline[0]=False
+                assert len(dialogs)==before_dialogs+1, 'Expected a fresh unsaved-work confirmation'
+                assert dialogs[-1]=='Sign out and discard unsaved profile drafts or measured calibration runs? Export first to keep them.', dialogs[-1]
+                expect(page.get_by_label('Profile name',exact=True)).to_have_value('Unsaved change');expect(page.locator('#logout')).to_be_visible();click('Discard draft')
                 click('Select saved revision');expect(page.locator('#selectionStatus')).to_contain_text('Controller accepted profile',timeout=15000)
                 page.get_by_label('Favorite 1',exact=True).select_option('1');page.get_by_role('button',name='Apply slot',exact=True).first.click();expect(page.locator('#profileStatus')).to_contain_text('Favorite slot updated',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000);expect(page.locator('#communityFile')).to_be_enabled()
                 page.locator('#communityFile').set_input_files({'name':'community.json','mimeType':'application/json','buffer':b'{"name":"Example","waterTemperature":93,"phases":[{"type":"PRESSURE","target":{"start":0,"end":9,"curve":"INSTANT"},"stopConditions":{"time":30000}}]}'})
                 expect(page.locator('#communityStatus')).to_contain_text('Inspected community.json',timeout=15000);expect(page.locator('#communityReport')).to_contain_text('Preview only',timeout=15000)
                 click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0',timeout=15000);page.locator('#brewDefault').fill('94.5');page.locator('#applySettings').click();expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
-                click('Calibration');expect(page.locator('#wizardEntry')).to_be_hidden();expect(page.locator('#wizardStatus')).to_contain_text('Use the guided delivery calibration above.',timeout=15000)
+                click('Calibration');expect(page.locator('#wizardEntry')).to_be_hidden();expect(page.locator('#wizardStatus')).to_have_text('No locally authorized calibration session.',timeout=15000)
                 assert server.native.local(b'S')==b'saved';assert any(store.iterdir())
                 click('Live extraction');assert server.native.local(b'R')==b'revoked';expect(page.locator('#login')).to_be_visible(timeout=15000)
                 server.native.reboot();login();click('Profile library');expect(page.locator('#recipes')).to_contain_text('Native integration',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000)
