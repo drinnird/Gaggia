@@ -5,6 +5,8 @@ Supplemental logs and partition evidence are distinct, not new release stages.
 """
 import argparse
 import hashlib
+import gzip
+import shutil
 import json
 from pathlib import Path
 import subprocess
@@ -33,6 +35,27 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def preserve_failed_map(probe, target, out):
+    # GNU ld normally emits this even when region placement fails. Preserve
+    # it outside the disposable build tree before the runner cleans up.
+    path = probe / '.pio/build' / target / 'firmware.map'
+    if not path.is_file():
+        print('No linker map produced for ' + target, flush=True)
+        return
+    name = target + '-failed-link.map.gz'
+    with path.open('rb') as src, gzip.open(out / name, 'wb') as dest:
+        shutil.copyfileobj(src, dest)
+    print('Saved failed linker map: ' + name, flush=True)
+
+
+def compile_target(pio, probe, target, out, **kwargs):
+    try:
+        subprocess.run([str(pio), 'run', '-d', str(probe), '-e', target], check=True, timeout=900, **kwargs)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        preserve_failed_map(probe, target, out)
+        raise
+
+
 def compile_all(pio, probe, nm, out):
     header = probe / 'src' / HEADER
     if header.is_symlink():
@@ -40,7 +63,7 @@ def compile_all(pio, probe, nm, out):
     reviewed = header.is_file()
     # The staged source lock, not this script, establishes the reviewed file bytes.
     # Even a supplied header does not make CI output deployable.
-    subprocess.run([str(pio), 'run', '-d', str(probe), '-e', PRIMARY], check=True, timeout=900)
+    compile_target(pio, probe, PRIMARY, out)
     evidence = []
     for target in EXTRA:
         log = out / (target + '-compile.txt')
@@ -54,8 +77,7 @@ def compile_all(pio, probe, nm, out):
                 f.write(DENIED_HEADER)
         try:
             with log.open('x') as f:
-                subprocess.run([str(pio), 'run', '-d', str(probe), '-e', target], stdout=f,
-                               stderr=subprocess.STDOUT, check=True, timeout=900)
+                compile_target(pio, probe, target, out, stdout=f, stderr=subprocess.STDOUT)
             b = probe / '.pio/build' / target
             subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('inspect_partition_budget.py')),
                             '--csv', str(probe / 'partitions_gaggia_4mb.csv'), '--partitions', str(b / 'partitions.bin'),

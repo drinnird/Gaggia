@@ -15,6 +15,7 @@
 extern "C" unsigned gaggia_storage_link_check(bool,gaggia::target::MachineSettings&,const gaggia::target::BootStoragePermit&,const gaggia::target::MaintenanceStoragePermit&,gaggia::target::PersistenceResult&);
 namespace gaggia::target {
 bool initRuntimeMailboxes();
+bool prepareShotTrace();void discardShotTraceBeforeLaunch();
 bool initRuntimeInputs();
 bool restoreControllerCalibration(const control::Policy&);
 bool beginPressureTask(); bool pressureTaskStep();
@@ -55,7 +56,7 @@ bool launchPeripheralAcquisition(){
 }
 bool launchShadowTasks(bool requireInterfaces){
     if(!launch.begin())return false;
-    if(!initRuntimeMailboxes()){cancelOperationalEnrollmentBeforeService();return launch.finish(false);}
+    if(!initRuntimeMailboxes()||!prepareShotTrace()){cancelOperationalEnrollmentBeforeService();discardShotTraceBeforeLaunch();return launch.finish(false);}
     // Provisional ESP-IDF stack sizes in bytes; measure high-water marks in
     // a future isolated runtime diagnostic. No task creation during brewing.
     const bool required=create(pressureTask,"gaggia-pressure",4096,3,0)&&
@@ -65,6 +66,7 @@ bool launchShadowTasks(bool requireInterfaces){
     if(required){const bool display=create(displayTask,"gaggia-display",4096,1,0);const bool service=create(serviceTask,"gaggia-service",8192,1,0);interfaces=display&&service;if(interfaces)interfaces=create(onlineTask,"gaggia-online",16384,1,0);}
     const bool start=required&&(!requireInterfaces||interfaces);
     if(!start||!interfaces)cancelOperationalEnrollmentBeforeService();
+    if(!start)discardShotTraceBeforeLaunch();
     return launch.finish(start);
 }
 MachineSettings& bootRuntimeConfig();

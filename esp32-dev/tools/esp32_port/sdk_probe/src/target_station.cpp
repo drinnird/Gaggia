@@ -1,3 +1,5 @@
+#include <memory>
+#include <new>
 #include "../../target/OnlineProfileService.h"
 #include "../../target/MachineNameService.h"
 // Compile-only Wi-Fi ownership candidate. No startup from setup/loop.
@@ -182,13 +184,13 @@ namespace gaggia::target {
 // has no caller and no operational provisioning UI. The service task owns all
 // subsequent network operations. An unconfigured startup stays offline.
 namespace {
-PendingEnrollment pendingEnrollment;
+std::unique_ptr<PendingEnrollment> pendingEnrollment;
 // A trusted protected-storage owner must authenticate and bind the entire
 // payload to this device before staging. Plaintext is held only in RAM.
-StoredEnrollmentPayload pendingStored;
+std::unique_ptr<StoredEnrollmentPayload> pendingStored;
 StoredEnrollmentInput pendingStoredInput{};
 bool pendingStoredReady=false;
-void clearPendingStored(){pendingStored.wipe();wipePasswordBytes(pendingStoredInput.verifier.digest);wipePasswordBytes(pendingStoredInput.verifier.salt);pendingStoredInput={};pendingStoredReady=false;}
+void clearPendingStored(){pendingStored.reset();wipePasswordBytes(pendingStoredInput.verifier.digest);wipePasswordBytes(pendingStoredInput.verifier.salt);pendingStoredInput={};pendingStoredReady=false;}
 std::atomic<bool> operationalNetworkAllowed{false};
 bool serviceBooted=false;
 EnrollmentAuthority credentialAuthority{};
@@ -306,15 +308,19 @@ JournalResult flushOperationalWifiSave(const MaintenanceStoragePermit& permit){
 }
 void cancelOperationalWifiSave(){if(wifiSavePending())clearWifiSave(WifiSaveState::Failed);}
 bool stageOperationalEnrollment(const EnrollmentInput& in,bool trustedLocal){
-    if(!trustedLocal||shadowLaunchState()!=LaunchState::Dormant||serviceBooted||pendingStoredReady||!pendingEnrollment.stage(in))return false;
+    if(!trustedLocal||shadowLaunchState()!=LaunchState::Dormant||serviceBooted||pendingStoredReady||pendingEnrollment)return false;
+    std::unique_ptr<PendingEnrollment> candidate(new(std::nothrow) PendingEnrollment);
+    if(!candidate||!candidate->stage(in))return false;
+    pendingEnrollment=std::move(candidate);
     operationalNetworkAllowed.store(true,std::memory_order_release);return true;
 }
 bool stageOperationalStoredEnrollment(const uint8_t* authenticatedPayload,size_t size,bool trustedLocal,bool authenticated){
-    if(!trustedLocal||!authenticated||shadowLaunchState()!=LaunchState::Dormant||serviceBooted||pendingEnrollment.ready()||pendingStoredReady)return false;
-    if(!pendingStored.decodeAuthenticated(authenticatedPayload,size,authenticated,pendingStoredInput)){clearPendingStored();return false;}
+    if(!trustedLocal||!authenticated||shadowLaunchState()!=LaunchState::Dormant||serviceBooted||bool(pendingEnrollment)||pendingStoredReady)return false;
+    pendingStored.reset(new(std::nothrow) StoredEnrollmentPayload);
+    if(!pendingStored||!pendingStored->decodeAuthenticated(authenticatedPayload,size,authenticated,pendingStoredInput)){clearPendingStored();return false;}
     pendingStoredReady=true;operationalNetworkAllowed.store(true,std::memory_order_release);return true;
 }
-void cancelOperationalEnrollmentBeforeService(){pendingEnrollment.wipe();clearPendingStored();operationalNetworkAllowed.store(false,std::memory_order_release);}
+void cancelOperationalEnrollmentBeforeService(){pendingEnrollment.reset();clearPendingStored();operationalNetworkAllowed.store(false,std::memory_order_release);}
 void revokeOperationalNetwork(){operationalNetworkAllowed.store(false,std::memory_order_release);}
 void pollProfileService();
 const webbench::ScanSession& operationalWifiScan(){return operationalScan;}
@@ -361,8 +367,8 @@ void pollOperationalServices(uint64_t now){
     if(!serviceBooted){
         serviceBooted=true;
         if(allowed&&pendingStoredReady){const auto& r=pendingStoredInput;if(r.offline)(void)enrollment.restoreOffline(now,true,true,true,r.cert,r.certLen,r.key,r.keyLen,r.verifier);else (void)enrollment.restore(now,true,true,true,r.ssid,r.wifiPassword,r.cert,r.certLen,r.key,r.keyLen,r.verifier);}
-        else if(pendingEnrollment.ready()&&allowed)(void)enrollment.start(now,true,true,pendingEnrollment.input());
-        pendingEnrollment.wipe();clearPendingStored();
+        else if(bool(pendingEnrollment)&&allowed)(void)enrollment.start(now,true,true,pendingEnrollment->input());
+        pendingEnrollment.reset();clearPendingStored();
     }
     if(!allowed){cancelOperationalWifiSave();wifiRejoin.reset();if(enrollment.state()!=EnrollmentState::Off)enrollment.stop();}
     else if(wifiRejoin.busy()){

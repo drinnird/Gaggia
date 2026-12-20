@@ -1,6 +1,8 @@
 // Target compilation candidate ONLY. None of these functions are invoked by
 // the probe. Do not flash on a machine. No pump, heater or valve output access.
 #include <Arduino.h>
+#include <memory>
+#include <new>
 #include <driver/i2c.h>
 #include <driver/gpio.h>
 #include <driver/uart.h>
@@ -263,7 +265,11 @@ static AcquisitionSteps ownedAcquisition;
 bool restoreControllerCalibration(const control::Policy& policy){return ownedAcquisition.restoreControllerCalibration(policy);}
 static DisplayStep ownedDisplay;
 // Single service-task owner, independent of UART initialization success.
-static SharedTrace<768> latestShot;
+static std::unique_ptr<SharedTrace<768>> latestShot;
+// Allocate before the task launch barrier, never while brewing or in an ISR.
+// The acquisition-only image and the inert SDK probe do not reserve a trace.
+bool prepareShotTrace(){if(!latestShot)latestShot.reset(new(std::nothrow) SharedTrace<768>);return bool(latestShot);}
+void discardShotTraceBeforeLaunch(){latestShot.reset();}
 bool beginPressureTask(){return ownedAcquisition.beginPressure();}
 bool pressureTaskStep(){return ownedAcquisition.pressureStep();}
 bool beginTemperatureTask(){return ownedAcquisition.beginTemperature();}
@@ -272,11 +278,11 @@ bool temperatureTransportReady(){return ownedAcquisition.temperatureTransportRea
 bool temperatureTaskStep(){return ownedAcquisition.temperatureStep();}
 bool beginDisplayTask(){ownedDisplay.begin();return true;}
 bool displayTransportReady(){return ownedDisplay.transportReady();}
-void displayTaskStep(){ownedDisplay.poll(&latestShot);}
+void displayTaskStep(){ownedDisplay.poll(latestShot.get());}
 // Service readers take only bounded copies; never wait on the controller.
-bool readShotSummary(TraceSummary& out){return latestShot.summary(out);}
-bool readAdaptiveRuntimeReport(AdaptiveRuntimeReport& out){return latestShot.adaptiveReport(out);}
-TraceRead readShotPage(uint64_t id,uint64_t ordinal,TracePage& out){return latestShot.page(id,ordinal,out);}
+bool readShotSummary(TraceSummary& out){return latestShot&&latestShot->summary(out);}
+bool readAdaptiveRuntimeReport(AdaptiveRuntimeReport& out){return latestShot&&latestShot->adaptiveReport(out);}
+TraceRead readShotPage(uint64_t id,uint64_t ordinal,TracePage& out){return latestShot?latestShot->page(id,ordinal,out):TraceRead::Missing;}
 }
 
 // Compile-only data-export anchor, never invoked by the probe.

@@ -18,3 +18,9 @@ with tempfile.TemporaryDirectory(prefix='gaggia-functional-closure-') as tmp:
     exe=pathlib.Path(tmp)/'functional-closure-test'
     subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_functional_closure.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe),tmp],check=True,timeout=60)
+
+# Workspace admission and lifetime under allocation faults; same existing gate.
+with tempfile.TemporaryDirectory(prefix='gaggia-sdk-memory-') as tmp:
+    exe=pathlib.Path(tmp)/'workspace-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_sdk_memory_workspaces.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True,timeout=60)

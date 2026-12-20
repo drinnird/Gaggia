@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cctype>
+#include <memory>
+#include <new>
 namespace gaggia::target {
 PhaseLimits operationalProfileLimits();
 namespace {OnlineProfileService online;}
@@ -76,11 +78,10 @@ template<class Consume> bool get(const char* url,const char* accept,uint64_t dea
 }
 // Raw blob media type avoids allocating a second base64 copy. Check exact
 // Git object identity and length before the existing native converter.
-std::array<char,NativeProfileJson::MaxBytes> blob{};
-bool matchesBlob(const OnlineRecipeEntry& entry,size_t n){
+bool matchesBlob(const OnlineRecipeEntry& entry,const char* blob,size_t n){
     if(n!=entry.size||!hexSha(entry.sha.data()))return false;
     char prefix[32]{};int k=std::snprintf(prefix,sizeof prefix,"blob %u",unsigned(n));if(k<=0||size_t(k)>=sizeof prefix)return false;
-    unsigned char digest[20]{};mbedtls_sha1_context c;mbedtls_sha1_init(&c);int result=mbedtls_sha1_starts_ret(&c);if(!result)result=mbedtls_sha1_update_ret(&c,reinterpret_cast<const unsigned char*>(prefix),size_t(k)+1);if(!result)result=mbedtls_sha1_update_ret(&c,reinterpret_cast<const unsigned char*>(blob.data()),n);if(!result)result=mbedtls_sha1_finish_ret(&c,digest);mbedtls_sha1_free(&c);if(result)return false;
+    unsigned char digest[20]{};mbedtls_sha1_context c;mbedtls_sha1_init(&c);int result=mbedtls_sha1_starts_ret(&c);if(!result)result=mbedtls_sha1_update_ret(&c,reinterpret_cast<const unsigned char*>(prefix),size_t(k)+1);if(!result)result=mbedtls_sha1_update_ret(&c,reinterpret_cast<const unsigned char*>(blob),n);if(!result)result=mbedtls_sha1_finish_ret(&c,digest);mbedtls_sha1_free(&c);if(result)return false;
     constexpr char hex[]="0123456789abcdef";for(size_t i=0;i<20;++i)if(entry.sha[2*i]!=hex[digest[i]>>4]||entry.sha[2*i+1]!=hex[digest[i]&15])return false;return true;
 }
 void execute(const OnlineProfileService::Request& r,OnlineProfileService::Reply& out){
@@ -89,11 +90,14 @@ void execute(const OnlineProfileService::Request& r,OnlineProfileService::Reply&
     out.ok=out.incompatible=false;if(!alive(r.deadline))return;
     char url[160]{};if(r.catalog){std::snprintf(url,sizeof url,"%s/contents/profiles?ref=community",origin);CatalogParser parser(out.catalog);
         out.ok=get(url,"application/vnd.github+json",r.deadline,[&](const char* b,size_t n){return parser.feed(b,n);})&&parser.complete();return;}
-    if(!hexSha(r.entry.sha.data())||!r.entry.size||r.entry.size>blob.size())return;
+    if(!hexSha(r.entry.sha.data())||!r.entry.size||r.entry.size>NativeProfileJson::MaxBytes)return;
+    // Exact-size, request-owned workspace. A low-memory failure is a failed
+    // preview, never a change to the selected recipe or controller.
+    std::unique_ptr<char[]> blob(new(std::nothrow) char[r.entry.size]);if(!blob)return;
     std::snprintf(url,sizeof url,"%s/git/blobs/%s",origin,r.entry.sha.data());size_t n=0;
-    const bool downloaded=get(url,"application/vnd.github.raw+json",r.deadline,[&](const char* b,size_t size){if(size>blob.size()-n||size>r.entry.size-n)return false;std::memcpy(blob.data()+n,b,size);n+=size;return true;});
-    if(!downloaded||!matchesBlob(r.entry,n)||!alive(r.deadline))return;
-    Gen3Preview preview{};out.ok=Gen3Compatibility::convert(blob.data(),n,screening,operationalProfileLimits(),preview,out.recipe);out.incompatible=!out.ok;
+    const bool downloaded=get(url,"application/vnd.github.raw+json",r.deadline,[&](const char* b,size_t size){if(size>r.entry.size-n)return false;std::memcpy(blob.get()+n,b,size);n+=size;return true;});
+    if(!downloaded||!matchesBlob(r.entry,blob.get(),n)||!alive(r.deadline))return;
+    Gen3Preview preview{};out.ok=Gen3Compatibility::convert(blob.get(),n,screening,operationalProfileLimits(),preview,out.recipe);out.incompatible=!out.ok;
 }
 }
 // Created once by the existing task launch barrier, lower priority than the

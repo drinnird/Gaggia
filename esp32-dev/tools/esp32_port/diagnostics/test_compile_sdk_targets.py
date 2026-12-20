@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host orchestration tests; no SDK installation or compiled-image claims."""
 import configparser
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -35,10 +36,11 @@ class CompileTargets(unittest.TestCase):
                 self.assertEqual(self.header.read_text(), 'reviewed input' if self.reviewed else sdk.DENIED_HEADER)
             elif not self.reviewed:
                 self.assertFalse(self.header.exists())
-            if target == self.fail:
-                raise subprocess.CalledProcessError(1, args)
             b = self.probe / '.pio/build' / target
             b.mkdir(parents=True)
+            if target == self.fail:
+                (b / 'firmware.map').write_bytes(b'failed linker map fixture')
+                raise subprocess.CalledProcessError(1, args)
             for name in ('firmware.elf', 'firmware.bin', 'partitions.bin'):
                 (b / name).write_bytes(b'host test placeholder; NOT firmware')
         else:
@@ -70,6 +72,14 @@ class CompileTargets(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.compile()
         self.assertFalse(self.header.exists())
+        self.assertFalse((self.out/'sdk-additional-targets.json').exists())
+        self.assertEqual(gzip.decompress((self.out/(sdk.EXTRA[1]+'-failed-link.map.gz')).read_bytes()), b'failed linker map fixture')
+
+    def test_primary_failure_preserves_map(self):
+        self.fail = sdk.PRIMARY
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.compile()
+        self.assertEqual(gzip.decompress((self.out/(sdk.PRIMARY+'-failed-link.map.gz')).read_bytes()), b'failed linker map fixture')
         self.assertFalse((self.out/'sdk-additional-targets.json').exists())
 
     def test_missing_entry_rejects(self):
