@@ -115,3 +115,33 @@ Assert(nextResult.Hash==new string('2',64)&&nextResult.Bytes==1000000,"RC8.4.3 r
 Reject(()=>FirmwarePackage.ValidateNextWebEvidence(nextEvidence,"gaggia-wp54-validated-124-1",new string('1',40)),"next web wrong run");
 var changedNext=JsonNode.Parse(nextEvidence)!.AsObject();changedNext["source_sha256"]!.AsObject()["isolated_web/src/main.cpp"]=new string('0',64);
 Reject(()=>FirmwarePackage.ValidateNextWebEvidence(Encoding.UTF8.GetBytes(changedNext.ToJsonString()),"gaggia-wp54-validated-123-1",new string('1',40)),"next web changed dependency closure");
+
+var dualEvidence=File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(args[0])!,"RC844-source-review-test-only.json"));
+var dualResult=FirmwarePackage.ValidateNextWebEvidence(dualEvidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC8.4.4");
+Assert(dualResult.Hash==new string('2',64)&&dualResult.Bytes==1000000,"RC8.4.4 source pin and inspected binary fixture");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(dualEvidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC8.4.3"),"cross-version source pin rejection");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(nextEvidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC8.4.4"),"old source cannot authorize RC8.4.4");
+Assert(FirmwarePackage.WebAssetForTag("gaggia-wp54-validated-123-1","WP60 RC8.4.4")==FirmwarePackage.WebDualAssetName,"distinct dual protocol asset");
+Reject(()=>FirmwarePackage.WebAssetForTag("gaggia-wp54-validated-123-1","WP60 RC8.4.5"),"unreviewed release version rejected");
+
+var rc9Evidence=File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(args[0])!,"RC90-source-review-test-only.json"));
+var rc9Result=FirmwarePackage.ValidateNextWebEvidence(rc9Evidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC9.0");
+Assert(rc9Result.Hash==new string('2',64)&&rc9Result.Bytes==1000000,"RC9.0 reviewed source pin and synthetic inspected binary fixture");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(rc9Evidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC8.4.4"),"RC9.0 cannot authorize RC8.4.4");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(dualEvidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC9.0"),"RC8.4.4 cannot authorize RC9.0");
+Assert(FirmwarePackage.WebAssetForTag("gaggia-wp54-validated-123-1","WP60 RC9.0")==FirmwarePackage.WebRc9AssetName,"RC9.0 distinct asset");
+
+// Source-review evidence only; synthetic binary hashes cannot authorize a device image.
+var rc10Evidence=File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(args[0])!,"RC10-integrated-source-review-test-only.json"));
+var rc10Version=FirmwarePackage.WebRc10Version;
+var rc10Result=FirmwarePackage.ValidateNextWebEvidence(rc10Evidence,"gaggia-wp54-validated-123-1",new string('1',40),rc10Version);
+Assert(rc10Result.Hash==new string('2',64)&&rc10Result.Bytes==1000000,"RC10 exact source pin and inspected binary fixture");
+Assert(FirmwarePackage.WebAssetForTag("gaggia-wp54-validated-123-1",rc10Version)==FirmwarePackage.WebRc10AssetName,"RC10 distinct asset");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(rc10Evidence,"gaggia-wp54-validated-123-1",new string('1',40),"WP60 RC9.0"),"RC10 cannot authorize RC9.0");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(rc9Evidence,"gaggia-wp54-validated-123-1",new string('1',40),rc10Version),"RC9.0 cannot authorize RC10");
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(rc10Evidence,"gaggia-wp54-validated-123-2",new string('1',40),rc10Version),"RC10 wrong run attempt");
+var alteredRc10=JsonNode.Parse(rc10Evidence)!.AsObject();alteredRc10["source_sha256"]!.AsObject()["target/DashboardAsset.h"]=new string('0',64);
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(Encoding.UTF8.GetBytes(alteredRc10.ToJsonString()),"gaggia-wp54-validated-123-1",new string('1',40),rc10Version),"RC10 changed source dependency");
+var physicalRc10=JsonNode.Parse(rc10Evidence)!.AsObject();physicalRc10["physical_authority"]=true;
+Reject(()=>FirmwarePackage.ValidateNextWebEvidence(Encoding.UTF8.GetBytes(physicalRc10.ToJsonString()),"gaggia-wp54-validated-123-1",new string('1',40),rc10Version),"RC10 physical authority rejected");
+Console.WriteLine($"{checks} total checks passed. No device access.");

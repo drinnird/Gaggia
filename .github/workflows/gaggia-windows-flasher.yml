@@ -13,8 +13,12 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: gaggia-windows-flasher-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/esp32-flasher'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -33,10 +37,44 @@ jobs:
           ./windows-flasher/build-windows.ps1 -Output (Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output') -Portable:($env:PORTABLE -eq 'true')
       - uses: actions/upload-artifact@v4
         with:
-          name: GaggiaFlasher-Windows-x64
+          name: GaggiaFlasher-Windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gaggia-flasher-output/GaggiaFlasher-Windows-x64.zip
             ${{ runner.temp }}/gaggia-flasher-output/GaggiaFlasher-Windows-x64.zip.sha256
             ${{ runner.temp }}/gaggia-flasher-output/size-report.json
           if-no-files-found: error
           retention-days: 30
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/esp32-flasher' && needs.build.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: GaggiaFlasher-Windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/flasher-release
+      - name: Revalidate exact distribution before publishing
+        run: python3 -B windows-flasher/verify-release.py "$RUNNER_TEMP/flasher-release"
+        env:
+          PORTABLE: ${{ inputs.portable && 'true' || 'false' }}
+      - name: Automatically publish flasher prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PORTABLE: ${{ inputs.portable && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/flasher-release"
+          MODE=compact
+          if [ "$PORTABLE" = true ]; then MODE=portable; fi
+          TAG="gaggia-flasher-v1.8.0-${MODE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" GaggiaFlasher-Windows-x64.zip GaggiaFlasher-Windows-x64.zip.sha256 size-report.json --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Gaggia Windows Flasher v1.8.0 ($MODE; $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT)" --notes "Windows x64 flasher for the reviewed RC10-integrated isolated USB web candidate and previously approved USB benches. Not for commissioned or connected-machine firmware. Compact mode requires .NET 10 Desktop Runtime x64; portable mode bundles it. Includes official esptool v4.9.0. Tests and packaging passed on Windows CI; no physical flashing qualification. Firmware releases remain separate."
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          echo "Flasher prerelease: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Direct ZIP: https://github.com/$GH_REPO/releases/download/$TAG/GaggiaFlasher-Windows-x64.zip" >> "$GITHUB_STEP_SUMMARY"

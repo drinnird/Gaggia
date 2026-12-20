@@ -48,7 +48,7 @@ internal sealed class MainForm : Form
     private SerialPort? serial;
     public MainForm()
     {
-        Text="Gaggia ESP32 Firmware Flasher v1.5 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
+        Text="Gaggia ESP32 Firmware Flasher v1.8 | Isolated USB bench"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(244,247,248); ForeColor=Color.FromArgb(27,43,49);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),ColumnCount=1,RowCount=11};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -68,7 +68,7 @@ internal sealed class MainForm : Form
         download.Click+=async(_,_)=>{if(releases.SelectedItem is ReleaseItem item)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));return await ReleaseClient.Download(item,c.Token);});};
         local.Click+=async(_,_)=>{using var dialog=new OpenFileDialog{Filter="Firmware ZIP (*.zip)|*.zip",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));var bytes=await Task.Run(()=>{using var f=File.OpenRead(dialog.FileName);return FirmwarePackage.BoundedRead(f,FirmwarePackage.MaxZip);});return await ReleaseClient.LoadLocal(bytes,c.Token);});};
         tool.Click+=(_,_)=>{using var dialog=new OpenFileDialog{Filter="Espressif executable (esptool.exe)|esptool.exe",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK){toolPath=dialog.FileName;toolLabel.Text=Path.GetFileName(toolPath)+" (user-selected; trusted source required)";UpdateUi();}};
-        wifi.Click+=(_,_)=>ConfigureWifi(); flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DashboardUrl()){UseShellExecute=true});Append(package?.Web==true?"For RC8.4.3, use the URL and certificate fingerprint shown on USB serial (station IP or open setup AP). For RC8.4.2, use its temporary credentials. Never share credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
+        wifi.Click+=(_,_)=>ConfigureWifi(); flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DashboardUrl()){UseShellExecute=true});Append(package?.Web==true?"For RC8.4.4 and newer test candidates, HTTP or HTTPS is available. Use HTTPS with a verified fingerprint for sensitive information. Never share credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
         serialTimer.Tick+=(_,_)=>ReadSerial(); portsTimer.Tick+=(_,_)=>{if(!busy&&serial==null)RefreshPorts(false);};portsTimer.Start(); FormClosing+=(_,e)=>{if(busy){e.Cancel=true;MessageBox.Show(this,"An operation is in progress. Do not disconnect the device.");}else {portsTimer.Stop();CloseMonitor();}};
         RefreshPorts();UpdateUi();Append("Select the isolated board's COM port. Flash ESP32 resets the board to identify it, then asks before writing. Close other serial monitors first.");
     }
@@ -137,9 +137,9 @@ internal sealed class MainForm : Form
     }
     private string DashboardUrl()
     {
-        var matches=Regex.Matches(log.Text,@"(?m)^URL=https://([0-9]{1,3}(?:\.[0-9]{1,3}){3})\r?$");
-        if(matches.Count>0&&System.Net.IPAddress.TryParse(matches[matches.Count-1].Groups[1].Value,out var ip)&&ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork)return "https://"+ip.ToString()+"/";
-        return package?.Web==true?"https://192.168.4.1/":"http://192.168.4.1/";
+        var matches=Regex.Matches(log.Text,@"(?m)^URL=(https?)://([0-9]{1,3}(?:\.[0-9]{1,3}){3})\r?$");
+        if(matches.Count>0&&System.Net.IPAddress.TryParse(matches[matches.Count-1].Groups[2].Value,out var ip)&&ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork)return matches[matches.Count-1].Groups[1].Value+"://"+ip.ToString()+"/";
+        return package?.Web==true&&!package.Label.Contains("RC8.4.4",StringComparison.Ordinal)&&!package.Label.Contains("RC9.0",StringComparison.Ordinal)&&!package.Label.Contains("RC10-integrated",StringComparison.Ordinal)?"https://192.168.4.1/":"http://192.168.4.1/";
     }
     private void ConfigureWifi()
     {
@@ -149,7 +149,7 @@ internal sealed class MainForm : Form
         var remember=new CheckBox{Text="Remember on this test ESP32 (unencrypted flash)",AutoSize=true};
         var send=new Button{Text="Connect",AutoSize=true};var forget=new Button{Text="Forget network",AutoSize=true};
         var controls=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};
-        controls.Controls.AddRange([new Label{Text="Network name (SSID)",AutoSize=true},ssid,new Label{Text="Wi-Fi password (WPA2 test network)",AutoSize=true},pass,remember,Row(send,forget),new Label{Text="Use a separate test network. Requires the RC8.4.3 test candidate.",AutoSize=true}]);dialog.Controls.Add(controls);
+        controls.Controls.AddRange([new Label{Text="Network name (SSID)",AutoSize=true},ssid,new Label{Text="Wi-Fi password (WPA2 test network)",AutoSize=true},pass,remember,Row(send,forget),new Label{Text="Use a separate test network. Requires a compatible USB web test candidate.",AutoSize=true}]);dialog.Controls.Add(controls);
         void Transmit(string command){try{if(serial==null)ToggleMonitor();if(serial==null)throw new IOException("Serial monitor could not be opened.");serial.WriteTimeout=1000;serial.Write(command+"\n");Append("Wi-Fi configuration sent over USB (credentials not logged). Watch the serial monitor for WEB_USB_READY and the URL.");dialog.Close();}catch(Exception e){MessageBox.Show(dialog,"USB setup failed: "+e.Message);}}
         send.Click+=(_,_)=>{var name=System.Text.Encoding.UTF8.GetBytes(ssid.Text);var secret=System.Text.Encoding.UTF8.GetBytes(pass.Text);try{if(name.Length is <1 or >32||secret.Length is <8 or >63||name.Any(x=>x<32||x==127)||secret.Any(x=>x<32||x>126)){MessageBox.Show(dialog,"Enter a valid 1-32 byte SSID and 8-63 printable ASCII password.");return;}Transmit("GAGGIA_WIFI "+(remember.Checked?"1":"0")+" "+Convert.ToHexString(name)+" "+Convert.ToHexString(secret));}finally{System.Security.Cryptography.CryptographicOperations.ZeroMemory(secret);pass.Clear();}};
         forget.Click+=(_,_)=>{if(MessageBox.Show(dialog,"Forget the saved Wi-Fi network? Profiles are not erased.","Forget Wi-Fi",MessageBoxButtons.YesNo)==DialogResult.Yes)Transmit("GAGGIA_WIFI_FORGET");};
