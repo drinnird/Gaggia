@@ -36,10 +36,10 @@ def main():
         ('frozen_bench_composition', py + [str(PORT/'diagnostics/inspect_runtime_bench.py'), '--root', str(PORT/'runtime_bench')], 30),
     ])
     if args.full:
-        checks.append(('full_host', py + [str(PORT/'diagnostics/run_diagnostics.py'), '--source', str(ROOT), '--out', str(out/'diagnostics'), '--full-regression'], 1800))
+        checks.append(('full_host', py + [str(PORT/'diagnostics/run_diagnostics.py'), '--source', str(ROOT), '--out', str(out/'diagnostics'), '--full-regression'], 3600))
     else:
-        for name, script in [('profile_journal', 'run_wp22_journal.py'), ('profile_api', 'run_wp27_profile_api.py'), ('task_launch', 'run_wp18_tasks.py'), ('monitor_api', 'run_wp33_monitor.py'), ('enrollment', 'run_wp37_enrollment.py'), ('machine_settings', 'run_wp39_settings.py'), ('runtime_integration', 'run_wp52_runtime_integration.py'), ('persistence', 'run_wp40_persistence.py'), ('browser_editor', 'run_wp35_browser_profiles.py'), ('runtime_bench', 'run_wp54_runtime_bench.py')]:
-            checks.append((name, py + [str(PORT/script)], 360))
+        for name, script in [('live_display', 'run_wp19_display.py'), ('profile_journal', 'run_wp22_journal.py'), ('profile_api', 'run_wp27_profile_api.py'), ('task_launch', 'run_wp18_tasks.py'), ('monitor_api', 'run_wp33_monitor.py'), ('enrollment', 'run_wp37_enrollment.py'), ('machine_settings', 'run_wp39_settings.py'), ('runtime_integration', 'run_wp52_runtime_integration.py'), ('persistence', 'run_wp40_persistence.py'), ('browser_editor', 'run_wp35_browser_profiles.py'), ('runtime_bench', 'run_wp54_runtime_bench.py')]:
+            checks.append((name, py + [str(PORT/script)], 420 if name == 'profile_api' else 360))
     checks.append(('isolated_web_gate', py + [str(PORT/'diagnostics/test_isolated_web.py')], 60))
     if args.dom:
         checks.append(('dashboard_asset', py + [str(PORT/'web/embed_dashboard.py'), '--check'], 60))

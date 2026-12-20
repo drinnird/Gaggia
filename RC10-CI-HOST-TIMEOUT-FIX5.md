@@ -1,0 +1,11 @@
+# RC10 Fix5: hosted host-suite time budget
+
+GitHub Actions run 50673524117 attempt 1, commit 1c9442d03435ae85336e18aede4c778d4586317e: 52 PASS, 2 TIMEOUT, 17 SKIPPED (71 total). The archived 562-file development manifest matches the Fix4 source ZIP byte-for-byte. `live_display_regressions` expired at 120 s and `profile_api_regressions` expired at 180 s. Their logs contain successful assertions before timeout, with no failing assertion or sanitizer diagnostic. The host cost guard correctly skipped SDK installation and all target compilation. The Fix4 linker correction has therefore not been evaluated by this run.
+
+Previous hosted runs (50592679474, 50669067139) completed display in 112.67/108.46 s and profile API in 163.64/153.32 s. The new run also took 149.87 s for settings (previous 106.59/105.45 s) and 97.45 s for community preview (previous 63.73/64.29 s). This is consistent with runner speed variability and tight aggregate compile-plus-run budgets, not proof of a firmware deadlock.
+
+Changes: display 120 -> 300 s, profile API 180 -> 420 s, community 120 -> 240 s, settings 180 -> 360 s, dashboard 120 -> 180 s, web connection 300 -> 360 s. All per-executable limits, sanitizer flags, assertions, source integrity checks, exact cache policy and release gate remain unchanged. Both affected scripts now print each command before launch and its elapsed time on completion. The local preflight includes display and uses aligned profile API and full host budgets. Five synthetic failure/timeout cases verify that nonpassing host evidence blocks SDK execution and release output. The hosted job remains capped at 80 min; no automatic retries added.
+
+Only CI/host orchestration files changed; no firmware source, SDK build settings, frozen candidate, partition, hardware safety or flasher changes. 71 mandatory stages remain byte-identical. Fix4 memory changes and failed-link map preservation remain present. Actual target linking and runtime RAM margins remain outstanding. See companion verification log for locally completed checks and limits.
+
+Replace branch source with this complete package, commit and dispatch the existing workflow on the new commit. Do not rerun the older commit. No flasher rebuild required. No paid CI run was initiated.
