@@ -1,25 +1,21 @@
 // On-demand public catalog worker, using the same fixed origin as Profile Studio.
 // It never receives local login/session credentials, changes radio config, or
-// accesses GPIO. TLS trust must be provided by the pinned SDK's certificate bundle.
+// accesses GPIO. TLS uses explicit CA roots with the pinned SDK HTTP client.
 #include "../../target/OnlineProfileService.h"
-#include <sdkconfig.h>
+#include "online_profile_roots.h"
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
 #include <esp_http_client.h>
-#include <esp_crt_bundle.h>
 #include <cJSON.h>
 #include <mbedtls/sha1.h>
 #include <cstdio>
 #include <cstring>
 #include <cctype>
-#endif
 namespace gaggia::target {
 PhaseLimits operationalProfileLimits();
 namespace {OnlineProfileService online;}
 OnlineProfileService& operationalOnlineProfiles(){return online;}
-#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
 namespace {
 constexpr char origin[]="https://api.github.com/repos/Zer0-bit/gaggiuino";
 constexpr Gen3ScreenPolicy screening{80000,100000,12000,8000,180000,200000,100000,30000,5000};
@@ -72,7 +68,7 @@ private:
 };
 template<class Consume> bool get(const char* url,const char* accept,uint64_t deadline,Consume&& consume){
     if(!alive(deadline))return false;
-    esp_http_client_config_t cfg{};cfg.url=url;cfg.transport_type=HTTP_TRANSPORT_OVER_SSL;cfg.crt_bundle_attach=esp_crt_bundle_attach;cfg.timeout_ms=2000;cfg.disable_auto_redirect=true;cfg.max_authorization_retries=-1;cfg.user_agent="Gaggia-ESP32-RC10";cfg.buffer_size=1024;
+    esp_http_client_config_t cfg{};cfg.url=url;cfg.transport_type=HTTP_TRANSPORT_OVER_SSL;cfg.cert_pem=OnlineProfileRootsPem;cfg.cert_len=sizeof OnlineProfileRootsPem;cfg.skip_cert_common_name_check=false;cfg.timeout_ms=2000;cfg.disable_auto_redirect=true;cfg.max_authorization_retries=-1;cfg.user_agent="Gaggia-ESP32-RC10";cfg.buffer_size=1024;
     auto h=esp_http_client_init(&cfg);if(!h)return false;bool ok=esp_http_client_set_header(h,"Accept",accept)==ESP_OK&&esp_http_client_open(h,0)==ESP_OK;
     if(ok){const auto len=esp_http_client_fetch_headers(h);ok=len>=0&&esp_http_client_get_status_code(h)==200&&alive(deadline);}
     char buffer[1024];while(ok&&alive(deadline)){const int n=esp_http_client_read(h,buffer,sizeof buffer);if(n<0){ok=false;break;}if(!n)break;if(!consume(buffer,size_t(n))){ok=false;break;}}
@@ -100,11 +96,9 @@ void execute(const OnlineProfileService::Request& r,OnlineProfileService::Reply&
     Gen3Preview preview{};out.ok=Gen3Compatibility::convert(blob.data(),n,screening,operationalProfileLimits(),preview,out.recipe);out.incompatible=!out.ok;
 }
 }
-#endif
 // Created once by the existing task launch barrier, lower priority than the
 // controller. No task allocation or network requests on the control core.
 void operationalOnlineWorker(){
-#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
     online.workerAvailable(true);
     // The service submits work at 20 ms cadence; polling every scheduler tick
     // while idle wastes CPU and power. No change to fetch deadlines or ownership.
@@ -114,8 +108,5 @@ void operationalOnlineWorker(){
         if(online.takeWork(r)){execute(r,online.workerReply());online.finishWork();}
         vTaskDelay(idleTicks);
     }
-#else
-    online.workerAvailable(false);
-#endif
 }
 }

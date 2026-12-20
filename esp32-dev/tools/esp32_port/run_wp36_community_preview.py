@@ -24,3 +24,11 @@ with tempfile.TemporaryDirectory(prefix='gaggia-temporary-draft-') as tmp:
     subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'profile_security/test_temporary_native_draft.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True,timeout=60)
 subprocess.run(['python3','-B',str(HERE/'profile_security/test_factory_source_review.py')],check=True,timeout=30)
+# Compile the actual online worker against the narrow IDF 4.4 HTTP client
+# fixture (no certificate-bundle function supplied) and exercise its transport.
+# This is not a target compile, TLS handshake, or catalog parser qualification.
+with tempfile.TemporaryDirectory(prefix='gaggia-online-transport-') as tmp:
+    exe=pathlib.Path(tmp)/'online-transport'
+    fixtures=HERE/'runtime_bench_tests'
+    subprocess.run(['g++','-std=c++17','-O1','-Wall','-Wextra','-Werror','-ffunction-sections','-fdata-sections','-I',str(fixtures/'online_sdk_stubs'),'-I',str(fixtures/'sdk_stubs'),'-Wl,--gc-sections',str(fixtures/'test_online_transport.cpp'),'-o',str(exe)],check=True,timeout=30)
+    subprocess.run([str(exe)],check=True,timeout=30)
