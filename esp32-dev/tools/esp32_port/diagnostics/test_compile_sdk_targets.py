@@ -5,6 +5,7 @@ import gzip
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,6 +28,8 @@ class CompileTargets(unittest.TestCase):
         self.missing_symbol = False
         self.unwanted_symbol = False
         self.reviewed = False
+        self.clean_previous = False
+        self.missing_primary = False
 
     def command(self, args, **kwargs):
         if '-e' in args:
@@ -36,13 +39,16 @@ class CompileTargets(unittest.TestCase):
                 self.assertEqual(self.header.read_text(), 'reviewed input' if self.reviewed else sdk.DENIED_HEADER)
             elif not self.reviewed:
                 self.assertFalse(self.header.exists())
+            if self.clean_previous and target != sdk.PRIMARY:
+                shutil.rmtree(self.probe / '.pio/build', ignore_errors=True)
             b = self.probe / '.pio/build' / target
             b.mkdir(parents=True)
             if target == self.fail:
                 (b / 'firmware.map').write_bytes(b'failed linker map fixture')
                 raise subprocess.CalledProcessError(1, args)
             for name in ('firmware.elf', 'firmware.bin', 'partitions.bin'):
-                (b / name).write_bytes(b'host test placeholder; NOT firmware')
+                if not (target == sdk.PRIMARY and self.missing_primary and name == 'firmware.bin'):
+                    (b / name).write_bytes(('host test placeholder; NOT firmware: ' + target + name).encode())
         else:
             Path(args[args.index('--out')+1]).write_text('{"status":"PASS"}\n')
         return subprocess.CompletedProcess(args, 0)
@@ -66,6 +72,22 @@ class CompileTargets(unittest.TestCase):
         self.assertFalse(evidence['hardware_qualified'])
         self.assertEqual(len(evidence['targets']), 2)
         self.assertEqual(evidence['targets'][1]['configuration'], 'always-denied CI fixture')
+
+    def test_primary_survives_environment_cleanup(self):
+        self.clean_previous = True
+        self.compile()
+        self.assertFalse((self.probe / '.pio/build' / sdk.PRIMARY).exists())
+        for name in sdk.PRIMARY_FILES:
+            self.assertEqual((self.probe / sdk.PRIMARY_OUTPUT / name).read_bytes(),
+                             ('host test placeholder; NOT firmware: ' + sdk.PRIMARY + name).encode())
+        self.assertFalse(any(p.suffix in ('.bin', '.elf') for p in self.out.iterdir()))
+
+    def test_missing_primary_fails_before_other_targets(self):
+        self.missing_primary = True
+        with self.assertRaisesRegex(RuntimeError, 'Missing primary SDK output'):
+            self.compile()
+        self.assertEqual(self.targets, [sdk.PRIMARY])
+        self.assertFalse((self.probe / sdk.PRIMARY_OUTPUT).exists())
 
     def test_failed_build_cleans_up(self):
         self.fail = sdk.EXTRA[1]

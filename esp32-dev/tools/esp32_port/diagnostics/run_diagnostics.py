@@ -14,6 +14,7 @@ import time
 import traceback
 import zipfile
 from regression_cache import Evidence
+from compile_sdk_targets import PRIMARY_OUTPUT
 
 HERE = Path(__file__).resolve().parent
 PORT = HERE.parent
@@ -251,11 +252,11 @@ def main():
                     d.run('sdk_packages',[pio,'pkg','list','-d',probe,'-e',e],HERE,60,env)
                     outputs=[]
                     for ext in ('elf','bin'):
-                        f=probe/'.pio/build'/e/('firmware.'+ext)
+                        f=probe/PRIMARY_OUTPUT/('firmware.'+ext)
                         if f.is_file() and f.stat().st_size: outputs.append({'file':f.name,'bytes':f.stat().st_size,'sha256':sha(f)})
                     (out/'sdk-output-hashes.json').write_text(json.dumps(outputs,indent=2)+'\n')
-                    d.record('sdk_outputs',built and len(outputs)==2,'Compile-only artifacts checked; binaries deliberately not included')
-                    elf=probe/'.pio/build'/e/'firmware.elf'
+                    d.record('sdk_outputs',built and len(outputs)==2,'Compile-only artifacts checked; binaries deliberately not included' if built and len(outputs)==2 else 'Primary build outputs missing or compilation failed; see sdk_compile.txt')
+                    elf=probe/PRIMARY_OUTPUT/'firmware.elf'
                     if built and elf.is_file():
                         sym_ok=d.run('sdk_link_symbols',[nm,'--defined-only',elf],HERE,30,env)
                         anchors={'gaggia_target_link_check','gaggia_shadow_link_check','gaggia_inputs_link_check','gaggia_session_link_check','gaggia_workers_link_check','gaggia_flow_link_check','gaggia_brew_link_check','gaggia_transaction_link_check','gaggia_profile_link_check','gaggia_thermal_link_check','gaggia_machine_link_check','gaggia_popup_link_check','gaggia_runtime_link_check','gaggia_tasks_link_check','gaggia_trace_link_check','gaggia_library_link_check','gaggia_storage_link_check','gaggia_selection_link_check','gaggia_native_json_link_check','gaggia_gen3_preview_link_check','gaggia_gen3_compatibility_link_check','gaggia_profile_editor_link_check','gaggia_profile_api_link_check','gaggia_web_session_link_check','gaggia_password_link_check','gaggia_http_frame_link_check','gaggia_web_connection_link_check','gaggia_tls_io_link_check','gaggia_https_listener_link_check','gaggia_station_owner_link_check','gaggia_local_enrollment_link_check','gaggia_calibration_link_check','gaggia_delivery_calibration_link_check','gaggia_pump_wizard_evidence_link_check','gaggia_wizard_sequence_link_check','gaggia_wizard_service_link_check','gaggia_wizard_review_link_check','gaggia_wizard_capture_link_check','gaggia_calibration_lifecycle_link_check','gaggia_adaptive_profile_preview_link_check','gaggia_wizard_ui_link_check','gaggia_adaptive_runtime_link_check','gaggia_wizard_runtime_link_check','gaggia_task_health_link_check','gaggia_peripheral_startup_compile_check','gaggia_peripheral_poll_compile_check'}

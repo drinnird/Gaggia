@@ -15,6 +15,8 @@ import sys
 PRIMARY = 'esp32-wroom-sdk-probe'
 EXTRA = ('esp32-wroom-peripheral-commissioning', 'esp32-wroom-local-commissioned')
 HEADER = 'reviewed_local_config.h'
+PRIMARY_OUTPUT = '.ci-primary-output'
+PRIMARY_FILES = ('firmware.elf', 'firmware.bin', 'partitions.bin')
 EXCLUDED_ANCHORS = frozenset('gaggia_'+name+'_link_check' for name in (
     'adaptive_profile_preview', 'brew', 'calibration', 'calibration_lifecycle',
     'pump_wizard_evidence', 'session', 'thermal', 'wizard_capture',
@@ -56,6 +58,23 @@ def compile_target(pio, probe, target, out, **kwargs):
         raise
 
 
+def preserve_primary_outputs(probe):
+    # PlatformIO may clean other environments on a subsequent run. Capture
+    # the exact primary build before changing environments or the header.
+    source = probe / '.pio/build' / PRIMARY
+    dest = probe / PRIMARY_OUTPUT
+    for name in PRIMARY_FILES:
+        f = source / name
+        if not f.is_file() or f.is_symlink() or f.stat().st_size == 0:
+            raise RuntimeError('Missing primary SDK output immediately after compile: ' + name)
+    dest.mkdir()  # exclusive: never reuse stale evidence
+    for name in PRIMARY_FILES:
+        shutil.copyfile(source / name, dest / name)
+        if sha(source / name) != sha(dest / name):
+            raise RuntimeError('Primary SDK output copy mismatch: ' + name)
+    print('Preserved primary SDK outputs in disposable project', flush=True)
+
+
 def compile_all(pio, probe, nm, out):
     header = probe / 'src' / HEADER
     if header.is_symlink():
@@ -64,6 +83,7 @@ def compile_all(pio, probe, nm, out):
     # The staged source lock, not this script, establishes the reviewed file bytes.
     # Even a supplied header does not make CI output deployable.
     compile_target(pio, probe, PRIMARY, out)
+    preserve_primary_outputs(probe)
     evidence = []
     for target in EXTRA:
         log = out / (target + '-compile.txt')

@@ -89,7 +89,7 @@ def compile_firmware(r, pio, sdk_python, core):
         probe = staged/'tools/esp32_port/sdk_probe'
         nm = core/'packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
         r.run('sdk_compile', [sdk_python, '-B', D/'compile_sdk_targets.py', '--pio', pio, '--probe', probe, '--nm', nm, '--out', r.out], 3000, env)
-        b = probe/'.pio/build/esp32-wroom-sdk-probe'
+        b = probe/'.ci-primary-output'
         r.run('sdk_partition_budget', [sys.executable, '-B', D/'inspect_partition_budget.py', '--csv', probe/'partitions_gaggia_4mb.csv', '--partitions', b/'partitions.bin', '--firmware', b/'firmware.bin', '--elf', b/'firmware.elf', '--nm', nm, '--compile-log', r.out/'sdk_compile.txt', '--out', r.out/'sdk-partition-budget.json'], 90, env)
         r.run('sdk_isr_inventory', [sys.executable, '-B', D/'inspect_isr_elf.py', nm.with_name('xtensa-esp32-elf-objdump'), b/'firmware.elf', '--require-project-iram', '--evidence-dir', r.out], 120, env)
         r.run('sdk_packages', [pio, 'pkg', 'list', '-d', probe, '-e', 'esp32-wroom-sdk-probe'], 60, env)
