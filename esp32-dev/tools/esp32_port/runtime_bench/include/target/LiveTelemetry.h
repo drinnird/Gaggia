@@ -25,11 +25,6 @@ struct LiveTelemetry {
     uint8_t phase=255; // no phase: manual, idle, or unknown
     bool manual=false,committed=false;
     ShotSource source{};AdaptiveRuntimeFrame adaptiveFrame{};
-    // Current selection and idle setpoint, independent of the retained shot identity.
-    uint32_t selectedId=0,selectedRevision=0;float idleTarget=0;bool selectedManual=false,temporaryConsumed=false,switchesReleased=false;
-    // Local delivery commissioning receipt. Actual timing-owner count, not
-    // a measured hydraulic volume/current and never populated by synthetic runs.
-    CountSnapshot deliveryCount{};
 };
 static_assert(std::is_trivially_copyable<LiveTelemetry>::value,"mailbox value required");
 class TelemetryCapture {
@@ -40,9 +35,7 @@ public:
         if(committed&&view.mode==MachineMode::Brew&&!machine.manualSelected()){
             source={machine.flowStamp(),id,revision,machine.phaseElapsedMs(),machine.adaptiveSelected(),true};
         }
-        auto e=machine.estimate();if(running_&&view.mode!=MachineMode::Brew&&view.mode!=MachineMode::Critical&&view.mode!=MachineMode::Recover)e=machine.completedEstimate();
-        auto out=capture(now,view,in,e,machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected(),source);
-        out.selectedId=id;out.selectedRevision=revision;out.idleTarget=machine.idleTemperature();out.selectedManual=machine.manualSelected();out.temporaryConsumed=machine.temporaryConsumed();
+        auto out=capture(now,view,in,machine.estimate(),machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected(),source);
         if(out.shotRunning&&out.source.adaptive&&out.source.phaseKnown&&out.source.recipeId){
             out.adaptiveFrame.plan=AdaptiveRunPlan::fromSelected(machine.selectedProgram(),machine.phaseLimits());
             if(out.source.flowStampUs)out.adaptiveFrame.flow=machine.flowPhase();
@@ -57,7 +50,7 @@ public:
             if(running_){end_=ShotEnd::Fault;if(now>=start_)elapsed_=now-start_;}
             running_=false;haveShot_=false;lastShot_={};source_.flowStampUs=0;source_.phaseKnown=false;source_.phaseElapsedMs=0;out.shotId=id_;out.shotUs=elapsed_;out.shotEnd=end_;out.manual=manual_;out.source=source_;return out;
         }
-        haveTime_=true;last_=now;out.committed=true;out.switchesReleased=!in.brew&&!in.steam&&!in.stop&&!in.inputFault&&in.selection==Selection::None;out.pressureAge=policy.maxPressureAge;out.tempAge=policy.maxTempAge;
+        haveTime_=true;last_=now;out.committed=true;out.pressureAge=policy.maxPressureAge;out.tempAge=policy.maxTempAge;
         if(control::usable(in.pressure,now,policy.maxPressureAge,policy.minPressure,policy.maxPressure))out.pressure=in.pressure;
         if(control::usable(in.temperature,now,policy.maxTempAge,policy.minTemperature,policy.maxTemperature))out.temperature=in.temperature;
         const bool running=view.mode==MachineMode::Brew;
@@ -73,9 +66,7 @@ public:
             source_.flowStampUs=sourceConsistent_&&!manual_&&haveShot_&&source.flowStampUs>=start_&&source.flowStampUs<=now?source.flowStampUs:0;
         }else if(running_){source_.flowStampUs=0;source_.phaseKnown=false;source_.phaseElapsedMs=0;elapsed_=now-start_;end_=view.mode==MachineMode::ShotComplete?ShotEnd::ProfileComplete:
             view.mode==MachineMode::Recover||view.mode==MachineMode::Critical?ShotEnd::Fault:
-            !in.brew?ShotEnd::SwitchReleased:in.steam?ShotEnd::ModeChanged:ShotEnd::Unknown;
-            if(end_!=ShotEnd::Fault&&e.valid&&std::isfinite(e.flow)&&e.flow>=0&&std::isfinite(e.weight)&&std::isfinite(e.water)&&e.water>=0){lastShot_=e;haveShot_=true;}
-        }
+            !in.brew?ShotEnd::SwitchReleased:in.steam?ShotEnd::ModeChanged:ShotEnd::Unknown;}
         if(view.mode==MachineMode::Recover||view.mode==MachineMode::Critical||view.mode==MachineMode::Startup){lastShot_={};haveShot_=false;}
         running_=running;out.shotRunning=running;out.shotUs=elapsed_;out.shot=lastShot_;out.shotAvailable=haveShot_;out.shotId=id_;out.shotEnd=end_;out.manual=manual_;out.source=source_;return out;
     }

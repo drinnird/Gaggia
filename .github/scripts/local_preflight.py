@@ -26,15 +26,20 @@ def main():
     out.mkdir(parents=True)
     py = [sys.executable, '-B']
     checks = [('source_lock', py + [str(SCRIPTS/'stage_wp54_development.py'), '--check-only'], 60)]
-    checks.append(('diagnostic_cost_guard', py + [str(SCRIPTS/'test_diagnostic_cost_guard.py')], 90))
+    # Mirror the hosted early gate before expensive host or target checks.
+    checks.extend([
+        ('diagnostic_cost_guard', py + [str(SCRIPTS/'test_diagnostic_cost_guard.py')], 90),
+        ('compile_orchestration', py + [str(PORT/'diagnostics/test_compile_sdk_targets.py')], 90),
+        ('release_gate_rejection', py + [str(SCRIPTS/'test_verify_runtime_release.py')], 120),
+        ('packaging_gate_cache', py + [str(SCRIPTS/'test_package_runtime_bench.py'), '--root', str(PORT/'runtime_bench'), '--inspector', str(PORT/'diagnostics/inspect_runtime_bench.py')], 180),
+        ('frozen_bench_dependencies', py + [str(PORT/'diagnostics/check_runtime_bench_dependencies.py')], 30),
+        ('frozen_bench_composition', py + [str(PORT/'diagnostics/inspect_runtime_bench.py'), '--root', str(PORT/'runtime_bench')], 30),
+    ])
     if args.full:
         checks.append(('full_host', py + [str(PORT/'diagnostics/run_diagnostics.py'), '--source', str(ROOT), '--out', str(out/'diagnostics'), '--full-regression'], 1800))
     else:
         for name, script in [('profile_journal', 'run_wp22_journal.py'), ('profile_api', 'run_wp27_profile_api.py'), ('task_launch', 'run_wp18_tasks.py'), ('monitor_api', 'run_wp33_monitor.py'), ('enrollment', 'run_wp37_enrollment.py'), ('machine_settings', 'run_wp39_settings.py'), ('runtime_integration', 'run_wp52_runtime_integration.py'), ('persistence', 'run_wp40_persistence.py'), ('browser_editor', 'run_wp35_browser_profiles.py'), ('runtime_bench', 'run_wp54_runtime_bench.py')]:
             checks.append((name, py + [str(PORT/script)], 360))
-    # Packaging fixtures are not covered by the host-only diagnostics mode.
-    checks.append(('packaging_gate_cache', py + [str(SCRIPTS/'test_package_runtime_bench.py'), '--root', str(PORT/'runtime_bench'), '--inspector', str(PORT/'diagnostics/inspect_runtime_bench.py')], 180))
-    checks.append(('release_gate_rejection', py + [str(SCRIPTS/'test_verify_runtime_release.py')], 120))
     checks.append(('isolated_web_gate', py + [str(PORT/'diagnostics/test_isolated_web.py')], 60))
     if args.dom:
         checks.append(('dashboard_asset', py + [str(PORT/'web/embed_dashboard.py'), '--check'], 60))
@@ -60,7 +65,7 @@ def main():
             if code:
                 failures.append(name)
                 # A mismatched baseline invalidates all subsequent evidence.
-                if name == 'source_lock':
+                if name in ('source_lock', 'diagnostic_cost_guard', 'compile_orchestration', 'release_gate_rejection', 'packaging_gate_cache', 'frozen_bench_dependencies', 'frozen_bench_composition'):
                     return 1
         if failures:
             print('Failed checks: ' + ', '.join(failures), file=summary, flush=True)

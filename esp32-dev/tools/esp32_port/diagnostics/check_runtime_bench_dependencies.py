@@ -1,6 +1,14 @@
-import hashlib,pathlib
-p=pathlib.Path(__file__).resolve().parent.parent
-r=p/'runtime_bench/include'; files=[f for f in r.rglob('*.h') if f.relative_to(r).parts[0] in ('control','psm','target')];assert len(files)==26;assert r/"target/AutoStopPolicy.h" in files
-for f in files:
-    original=p/f.relative_to(r);assert f.read_bytes()==original.read_bytes(),f'dependency differs: {f.relative_to(r)}'
-print(f'{len(files)} exact controller/service dependency copies match development source.')
+#!/usr/bin/env python3
+"""Verify the frozen legacy USB bench dependency closure, not RC10 header equality."""
+import pathlib
+import sys
+
+port = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(port.parents[2] / '.github/scripts'))
+from package_runtime_bench import LOCK, check_source
+
+root = port / 'runtime_bench'
+check_source(root, port / 'diagnostics/inspect_runtime_bench.py')
+headers = [n for n in LOCK if n.startswith(('include/control/', 'include/psm/', 'include/target/'))]
+assert len(headers) == 25
+print(f'{len(headers)} frozen legacy controller/service headers match the approved USB bench lock; RC10 uses separate native headers.')

@@ -7,8 +7,7 @@
 #include <optional>
 #include <algorithm>
 namespace gaggia::target {
-enum class MachineMode { Startup, Idle, Brew, Steam, HotWater, ShotComplete, WaitBrewRelease, WaitRelease, Recover, Critical, Storage, Rinse };
-enum class RinseState:uint8_t {Disarmed,Prepared,Active,ReleaseRequired};
+enum class MachineMode { Startup, Idle, Brew, Steam, HotWater, ShotComplete, WaitBrewRelease, WaitRelease, Recover, Critical, Storage };
 enum class MachineFault { None, Sensor, Timing, Pump, Planner, Configuration, Stop };
 struct MachineSettings {
     control::Policy policy; PumpCalibration calibration; uint64_t flowPeriod, maxFlowInterval; PhaseLimits phaseLimits;
@@ -24,8 +23,6 @@ struct MachineInput {
     bool brew=false,steam=false,stop=false,inputFault=false;
     // Display/connection state is telemetry only. No page controls the pump.
     bool displayOnline=false,networkOnline=false;
-    // Set exclusively by the controller-owned local rinse intent, not by UI.
-    RinseState rinse=RinseState::Disarmed;
 };
 struct MachineView {
     MachineMode mode=MachineMode::Startup; MachineFault fault=MachineFault::None;
@@ -33,7 +30,6 @@ struct MachineView {
     bool steamTimedOut=false,pressureHeld=false,savePending=false;
     control::Grant grant{};
     ReliefView relief{}; ReliefDiagnostics reliefDiagnostics{};
-    RinseState rinse=RinseState::Disarmed;bool rinseTimedOut=false;
 };
 class MachineShadow {
 public:
@@ -42,38 +38,18 @@ public:
     }
     bool load(const Program& p){
         if(view_.mode!=MachineMode::Startup&&view_.mode!=MachineMode::Idle&&view_.mode!=MachineMode::WaitRelease)return false;
-        if(!profileTemperatureAllowed(p)||!loadExecutionProgram(p,basketPrefill_))return false;
-        sourceProgram_=p;loaded_=true;manual_=false;temporary_=temporaryConsumed_=false;return true;
+        if(!profileTemperatureAllowed(p)||!brew_.load(p))return false;
+        loaded_=true;manual_=false;return true;
     }
-    bool loadTemporary(const Program& p){if(!load(p))return false;temporary_=true;return true;}
-    bool temporaryConsumed()const{return temporary_&&temporaryConsumed_;}
     // Trusted local settings only; no remote start command. Selection changes
     // are idle-only, while a manual flow adjustment may occur during a pull.
     bool selectManual(float target,float restriction){
         if(view_.mode!=MachineMode::Startup&&view_.mode!=MachineMode::Idle&&view_.mode!=MachineMode::WaitRelease)return false;
         if(brew_.state()!=SessionState::Ready&&brew_.state()!=SessionState::WaitRelease)return false;
         if(!manualCommand(target,restriction))return false;
-        manual_=true;temporary_=temporaryConsumed_=false;return true;
+        manual_=true;return true;
     }
-    // Pressure selection uses the existing regulator, with an explicit
-    // positive flow restriction and the same physical/session gates.
-    bool selectManualPressure(float target,float flowLimit){
-        if(view_.mode!=MachineMode::Startup&&view_.mode!=MachineMode::Idle&&view_.mode!=MachineMode::WaitRelease)return false;
-        if(brew_.state()!=SessionState::Ready&&brew_.state()!=SessionState::WaitRelease)return false;
-        BrewCommand c{};c.phase.pressureMode=true;c.target=target;c.restriction=flowLimit;
-        if(!c.valid()||target<=0||flowLimit<=0||!std::isfinite(s_.phaseLimits.pressure)||!std::isfinite(s_.phaseLimits.flow)||target>s_.phaseLimits.pressure||target>s_.calibration.maxPressure||target>=s_.policy.maxPressure||flowLimit>s_.phaseLimits.flow)return false;
-        manualCommand_=c;manual_=true;temporary_=temporaryConsumed_=false;return true;
-    }
-    bool adjustManual(float target,float restriction){return manual_&&!manualCommand_.phase.pressureMode&&view_.mode==MachineMode::Brew&&manualCommand(target,restriction);}
-    // Shadow-only controller entry point, no UI or remote start authority.
-    // Uses existing machine limits; cannot extend the independent session limit.
-    bool armAutomaticStop(AutoStopMode mode,uint32_t value,const MachineInput& in){
-        if(view_.mode!=MachineMode::Idle||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault)return false;
-        if(mode==AutoStopMode::Time&&(uint64_t(value)*1000000>=s_.policy.maxSession||uint64_t(value)*1000>s_.phaseLimits.timeMs))return false;
-        if(mode==AutoStopMode::Volume&&(!std::isfinite(s_.phaseLimits.water)||double(value)>s_.phaseLimits.water))return false;
-        return brew_.armStop(mode,value,{value,value,s_.maxFlowInterval});
-    }
-    bool rinseCanPrepare()const{return view_.mode==MachineMode::Idle&&brew_.state()==SessionState::Ready&&released_&&!view_.relief.active&&!view_.relief.inhibitHeat;}
+    bool adjustManual(float target,float restriction){return manual_&&view_.mode==MachineMode::Brew&&manualCommand(target,restriction);}
     void requestSave(){savePending_=true;}
     // Only from the same owner, after a tick that withdrew ALL demands. The
     // real flash worker must additionally prove actual I/O and outputs safe.
@@ -88,7 +64,6 @@ public:
     }
     template<class Pump> void tick(uint64_t now,MachineInput in,Pump& pump,bool storageWindow=false,const ShadowAdaptiveInput* adaptiveInput=nullptr){
         pump.poll(now);view_.grant={};view_.relief={};view_.pressureHeld=false;view_.savePending=savePending_;view_.notice=ReleaseNotice::None;view_.steamTimedOut=steamLocked_;
-        view_.rinse=in.rinse;view_.rinseTimedOut=false;
         released_=!in.brew&&!in.steam&&in.selection==Selection::None;
         if(!released_||view_.mode!=MachineMode::Idle)relief_.reset(now);
         if(haveTime_&&now<last_){critical(MachineFault::Timing);off(now,pump);return;}
@@ -97,7 +72,7 @@ public:
         if(view_.mode==MachineMode::Storage){adaptive_.cancel(now);off(now,pump);return;}
         if(in.stop){critical(MachineFault::Stop);off(now,pump);return;}
         if(in.inputFault||pump.stats().fault!=ShadowFault::None){critical(in.inputFault?MachineFault::Timing:MachineFault::Pump);off(now,pump);return;}
-        if(gap&&(view_.mode==MachineMode::Brew||view_.mode==MachineMode::Steam||view_.mode==MachineMode::HotWater||view_.mode==MachineMode::Rinse||(view_.mode==MachineMode::Startup&&fillActive_))){critical(MachineFault::Timing);off(now,pump);return;}
+        if(gap&&(view_.mode==MachineMode::Brew||view_.mode==MachineMode::Steam||view_.mode==MachineMode::HotWater||(view_.mode==MachineMode::Startup&&fillActive_))){critical(MachineFault::Timing);off(now,pump);return;}
         const auto& p=s_.policy;
         if(control::usable(in.pressure,now,p.maxPressureAge,p.minPressure,p.maxPressure))lastPressure_=in.pressure;
         else if(view_.mode==MachineMode::Brew&&!in.pressure.valid&&in.pressure.failure==control::SampleFailure::Transport&&in.pressure.time>=lastPressure_.time&&in.pressure.time<=now&&control::usable(lastPressure_,now,p.maxPressureAge,p.minPressure,p.maxPressure)){
@@ -132,31 +107,6 @@ public:
             brew_.recover(p,s_.calibration,s_.flowPeriod,s_.maxFlowInterval);
             thermal_.step(now,ThermalMode::Off,in.temperature.value,in.pressure.value,0);steamLocked_=false;brewBlocked_=false;completedShot_=false;view_.fault=MachineFault::None;view_.mode=MachineMode::Idle;
         }
-        // Ordinary group-head rinse, distinct from backflush/descale and a
-        // shot. Legacy flushActivated opens the brew valve and runs the pump;
-        // the same independent sensor, lease, line and session bounds apply.
-        // Heat remains off throughout rinse. This path never calls brewTick,
-        // changes the selected recipe, or records a second extraction trace.
-        if(in.rinse!=RinseState::Disarmed||view_.mode==MachineMode::Rinse){
-            adaptive_.cancel(now);relief_.reset(now);
-            if(!thermal_.step(now,ThermalMode::Off,in.temperature.value,in.pressure.value,0).valid){critical(MachineFault::Planner);off(now,pump);return;}
-            if(in.rinse==RinseState::Disarmed){
-                rinseSince_.reset();off(now,pump);
-                if(quiescent(pump))view_.mode=released_?MachineMode::Idle:MachineMode::WaitRelease;
-                return;
-            }
-            // A rinse cannot take ownership from a running/draining brew.
-            if((view_.mode!=MachineMode::Idle&&view_.mode!=MachineMode::Rinse)||brew_.state()!=SessionState::Ready){
-                rinseSince_.reset();off(now,pump);return;
-            }
-            view_.mode=MachineMode::Rinse;
-            if(in.rinse!=RinseState::Active||!in.brew||in.steam||in.selection!=Selection::Brew){rinseSince_.reset();off(now,pump);return;}
-            if(!rinseSince_){if(!quiescent(pump)){off(now,pump);return;}rinseSince_=now;}
-            const auto elapsed=now-*rinseSince_;
-            if(elapsed>=p.maxSession){view_.rinseTimedOut=true;off(now,pump);return;}
-            apply(now,in,{100.f,false,true},pump,p.maxSession-elapsed);return;
-        }
-        rinseSince_.reset();
         if(s_.adaptiveRelief.enabled){
             const bool idle=view_.mode==MachineMode::Idle||view_.mode==MachineMode::ShotComplete||view_.mode==MachineMode::WaitBrewRelease||view_.mode==MachineMode::WaitRelease;
             const float target=idleTemperature();
@@ -200,13 +150,11 @@ public:
         }
         view_.mode=desired;
         if(desired==MachineMode::Brew){
-            if(temporaryConsumed()&&bs!=SessionState::Running){view_.mode=MachineMode::WaitRelease;view_.notice=ReleaseNotice::Brew;off(now,pump);return;}
             if(!loaded_&&!manual_){critical(MachineFault::Configuration);off(now,pump);return;}
             if(bs!=SessionState::Ready&&bs!=SessionState::Running){view_.mode=MachineMode::WaitRelease;view_.notice=ReleaseNotice::Brew;off(now,pump);return;}
             brewTick(now,brewInput(in,true),pump,adaptiveInput);
             if(brew_.state()==SessionState::Faulted){critical(MachineFault::Planner);off(now,pump);return;}
             if(brew_.state()!=SessionState::Running){brewBlocked_=true;completedShot_=true;view_.mode=MachineMode::ShotComplete;view_.notice=ReleaseNotice::ShotComplete;off(now,pump);return;}
-            if(temporary_)temporaryConsumed_=true;
             auto d=brew_.demand(now);auto h=thermal_.step(now,ThermalMode::Brew,in.temperature.value,in.pressure.value,brew_.estimate().flow,brewTemperature());
             if(!h.valid){critical(MachineFault::Planner);off(now,pump);return;}
             d.heat=h.heat;
@@ -247,7 +195,6 @@ public:
     void rejectCommit(){critical(MachineFault::Timing);}
     MachineView view()const{auto v=view_;v.reliefDiagnostics=adaptive_.diagnostics();return v;}
     ShotEstimate estimate()const{return brew_.estimate();}
-    ShotEstimate completedEstimate()const{return brew_.completedEstimate();}
     const control::Policy& telemetryPolicy()const{return s_.policy;}
     size_t phase()const{return brew_.phase();}
     uint32_t phaseElapsedMs()const{return brew_.phaseElapsedMs();}
@@ -262,27 +209,6 @@ public:
     FlowPhaseSource flowPhase()const{return brew_.flowPhase();}
     // Controller owner only; UI never writes these values directly.
     float defaultBrewTemperature()const{return defaultBrewTemperature_;}
-    float steamTarget()const{return thermal_.steamTarget();}
-    bool brewDeltaEnabled()const{return thermal_.brewDeltaEnabled();}
-    bool applyThermalPreferences(float steam,bool delta,const MachineInput& in,bool startup=false){
-        if(in.rinse!=RinseState::Disarmed||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault)return false;
-        if(startup){if(view_.mode!=MachineMode::Startup||haveTime_)return false;}
-        else if(view_.mode!=MachineMode::Idle||brew_.state()!=SessionState::Ready)return false;
-        // Never increase the configured steam ceiling or cross the policy
-        // envelope. Keep all allowed brew/profile targets below steam target.
-        if(!std::isfinite(steam)||steam<110||steam>140||steam>=s_.policy.maxTemperature||steam<=s_.policy.minTemperature||steam<=s_.phaseLimits.temperatureMax||steam<=defaultBrewTemperature_)return false;
-        return thermal_.setUserPreferences(steam,delta);
-    }
-
-    bool basketPrefillEnabled()const{return basketPrefill_;}
-    bool applyBasketPrefill(bool enabled,const MachineInput& in,bool startup=false){
-        if(in.rinse!=RinseState::Disarmed||in.brew||in.steam||in.selection!=Selection::None||in.stop||in.inputFault)return false;
-        if(startup){if(view_.mode!=MachineMode::Startup||haveTime_)return false;}
-        else if(view_.mode!=MachineMode::Idle||brew_.state()!=SessionState::Ready)return false;
-        if(enabled==basketPrefill_)return true;
-        if(loaded_&&!manual_&&!temporaryConsumed()&&!loadExecutionProgram(sourceProgram_,enabled))return false;
-        basketPrefill_=enabled;return true;
-    }
     // Called by the controller owner before tick, using this tick's raw inputs.
     // No change to immutable machine safety policy, selected program or other state.
     bool applyDefaultBrewTemperature(float target,const MachineInput& in){
@@ -290,26 +216,12 @@ public:
         if(!defaultBrewTemperatureAllowed(target,s_))return false;
         defaultBrewTemperature_=target;return true;
     }
-    float idleTemperature()const{return loaded_&&!manual_&&(!temporaryConsumed()||view_.mode==MachineMode::Brew)&&brew_.selectedProgram().temperatureC!=-1?brew_.selectedProgram().temperatureC:defaultBrewTemperature_;}
+    float idleTemperature()const{return loaded_&&!manual_&&brew_.selectedProgram().temperatureC!=-1?brew_.selectedProgram().temperatureC:defaultBrewTemperature_;}
     float brewTemperature()const{
         const auto i=brew_.phase();
         return loaded_&&!manual_&&i<brew_.selectedProgram().count&&brew_.selectedProgram().phases[i].temperatureC!=-1?brew_.selectedProgram().phases[i].temperatureC:idleTemperature();
     }
 private:
-    // Original Black Pill addFillBasketPhase(7): flow until pressure >0.1 bar.
-    // Use the existing routine-fill deadline as an upper bound, abort on expiry,
-    // and keep all shot/session/sensor limits in the normal brew engine.
-    bool loadExecutionProgram(const Program& original,bool prefill){
-        if(!prefill)return brew_.load(original);
-        if(!original.count||original.count>=Program::Capacity||s_.phaseLimits.flow<7||s_.phaseLimits.pressure<0.1f)return false;
-        const uint64_t budget=std::min<uint64_t>(s_.fill.timeoutUs/1000,s_.phaseLimits.timeMs);
-        if(!budget)return false;
-        Program p=original;
-        for(size_t i=p.count;i>0;--i)p.phases[i]=p.phases[i-1];
-        ++p.count;p.phases[0]={};p.phases[0].end=7.f;p.phases[0].stop.pressureAbove=0.1f;
-        if(p.adaptive.enabled())++p.adaptive.learning;
-        return brew_.load(p,uint32_t(budget));
-    }
     bool profileTemperatureAllowed(const Program& p)const{
         if(!hasTemperatureOverrides(p))return true;
         const auto valid=[&](float t){return t==-1||(temperatureOverrideValid(t,s_.phaseLimits)&&t>s_.policy.minTemperature&&t<s_.policy.maxTemperature&&t<s_.thermal.steamTemp&&s_.adaptiveRelief.valid(t,s_.policy.maxPressure));};
@@ -341,8 +253,7 @@ private:
     IdleRelief relief_; ShotFilter reliefFilter_{.6f,.1f}; uint64_t reliefPressureTime_=0; bool haveReliefPressure_=false;
     const MachineSettings s_; StartupFill fill_; ThermalPlan thermal_; AdaptiveRelief adaptive_; ProfileBrew brew_;
     float defaultBrewTemperature_;
-    Program sourceProgram_{};bool basketPrefill_=false;
-    BrewCommand manualCommand_{}; MachineView view_{};control::Sample lastPressure_{}; std::optional<uint64_t> recoverSince_,rinseSince_;
-    uint64_t last_=0;bool haveTime_=false,released_=false,fillActive_=false,loaded_=false,manual_=false,temporary_=false,temporaryConsumed_=false,savePending_=false,brewBlocked_=false,completedShot_=false,steamLocked_=false;
+    BrewCommand manualCommand_{}; MachineView view_{};control::Sample lastPressure_{}; std::optional<uint64_t> recoverSince_;
+    uint64_t last_=0;bool haveTime_=false,released_=false,fillActive_=false,loaded_=false,manual_=false,savePending_=false,brewBlocked_=false,completedShot_=false,steamLocked_=false;
 };
 }

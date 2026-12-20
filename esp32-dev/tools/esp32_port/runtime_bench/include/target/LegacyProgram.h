@@ -86,10 +86,10 @@ enum class ProgramState {Idle, Running, Finished, Fault};
 class LegacyProgram {
 public:
     explicit LegacyProgram(PhaseLimits l):limits_(l){}
-    bool load(const Program& p,uint32_t prefillDeadlineMs=0){
+    bool load(const Program& p){
         if(state_==ProgramState::Running)return false;
-        if(!validate(p,limits_)||prefillDeadlineMs>limits_.timeMs)return false;
-        program_=p;prefillDeadlineMs_=prefillDeadlineMs;
+        if(!validate(p,limits_))return false;
+        program_=p;
         // Original addSoakPhase emits pressure=-1, restriction=-1 for a
         // no-maintenance soak. Canonicalize this specific trusted sentinel
         // to explicit zero demand, not an arbitrary negative ramp.
@@ -118,8 +118,6 @@ public:
         if(globalReached(elapsed,s)){state_=ProgramState::Finished;return state_;}
         while(index_<program_.count){
             const auto& p=program_.phases[index_];const uint32_t phaseMs=elapsed-phaseStart_;
-            // A failed prefill never falls through to the high-pressure stages.
-            if(index_==0&&prefillDeadlineMs_&&phaseMs>=prefillDeadlineMs_&&!reached(p.stop,phaseMs,s)){state_=ProgramState::Fault;return state_;}
             if(!reached(p.stop,phaseMs,s)){
                 const float initial=p.start>0?p.start:(p.meta.pressureMode?snapshot_.pressure:snapshot_.flow);
                 float target=transition(p,phaseMs,initial);
@@ -160,7 +158,7 @@ private:
         switch(p.curve){case Curve::EaseIn:f=std::pow(f,1.675f);break;case Curve::EaseOut:f=1.f-std::pow(1.f-f,1.675f);break;case Curve::EaseInOut:f=.5f*(std::sin((f-.5f)*3.14159265358979323846f)+1.f);break;case Curve::Instant:f=1;break;case Curve::Linear:break;}
         return std::round((initial+(p.end-initial)*f)*10.f)/10.f;
     }
-    const PhaseLimits limits_;Program program_{};ProgramState state_=ProgramState::Idle;bool loaded_=false;size_t index_=0;uint64_t start_=0,last_=0;uint32_t phaseStart_=0,previousPhaseElapsed_=0,prefillDeadlineMs_=0;ProgramSample snapshot_{},lastSample_{};
+    const PhaseLimits limits_;Program program_{};ProgramState state_=ProgramState::Idle;bool loaded_=false;size_t index_=0;uint64_t start_=0,last_=0;uint32_t phaseStart_=0,previousPhaseElapsed_=0;ProgramSample snapshot_{},lastSample_{};
 };
 // Selects the phase after the current estimator update. Flow since the last
 // update belongs to the previous phase; the next command uses the new phase.
@@ -170,7 +168,7 @@ struct FlowPhaseSource {uint32_t elapsedMs=0;float pressure=0;uint8_t phase=255;
 class ProfileBrew {
 public:
     ProfileBrew(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval,PhaseLimits limits):brew_(std::in_place,p,c,period,maxInterval),program_(limits),limits_(limits){}
-    bool load(const Program& p,uint32_t prefillDeadlineMs=0){return (brew_->state()==SessionState::WaitRelease||brew_->state()==SessionState::Ready)&&program_.load(p,prefillDeadlineMs);}
+    bool load(const Program& p){return (brew_->state()==SessionState::WaitRelease||brew_->state()==SessionState::Ready)&&program_.load(p);}
     void recover(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval){brew_.emplace(p,c,period,maxInterval);program_.resetRuntime();command_={};flowPhase_={};intervalHeld_=false;adaptiveTarget_.reset();}
     const Program& selectedProgram()const{return program_.selectedProgram();}
     uint32_t previousPhaseElapsedMs()const{return program_.previousPhaseElapsedMs();}
@@ -207,7 +205,6 @@ public:
         if(brew_->state()!=SessionState::Running)program_.end();
     }
     template<class Pump> void tickManual(uint64_t now,SessionInput in,const BrewCommand& command,Pump& backend){program_.end();brew_->tick(now,in,command,backend);}
-    bool armStop(AutoStopMode mode,uint32_t value,AutoStopLimits limits){return brew_->armStop(mode,value,limits);}
     control::Grant grant()const{return brew_->grant();}
     template<class Pump> void abort(uint64_t now,Pump& backend){brew_->abort(now,backend);program_.end();}
     bool pressureHeld()const{return brew_->pressureHeld();}
@@ -216,7 +213,7 @@ public:
     uint64_t flowStamp()const{return brew_->flowStamp();}
     float shadowTarget()const{return command_.target;} // controller-owner diagnostic only
     float shadowRestriction()const{return command_.restriction;}
-    SessionState state()const{return brew_->state();}size_t phase()const{return program_.index();}ShotEstimate estimate()const{return brew_->estimate();}ShotEstimate completedEstimate()const{return brew_->completedEstimate();}control::Demand demand(uint64_t now)const{return brew_->demand(now);}
+    SessionState state()const{return brew_->state();}size_t phase()const{return program_.index();}ShotEstimate estimate()const{return brew_->estimate();}control::Demand demand(uint64_t now)const{return brew_->demand(now);}
 private:std::optional<BrewControl> brew_;LegacyProgram program_;BrewCommand command_{};FlowPhaseSource flowPhase_{};bool intervalHeld_=false;PhaseLimits limits_;ShadowAdaptiveTarget adaptiveTarget_{};
 };
 }
