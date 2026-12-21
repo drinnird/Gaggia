@@ -15,6 +15,7 @@
 #include "../../target/LiveTelemetry.h"
 #include <atomic>
 #include <cstring>
+#include <cstdio>
 #include <string_view>
 #include "../../target/StationOwner.h"
 #include "../../target/StationRejoin.h"
@@ -325,6 +326,17 @@ void revokeOperationalNetwork(){operationalNetworkAllowed.store(false,std::memor
 void pollProfileService();
 const webbench::ScanSession& operationalWifiScan(){return operationalScan;}
 bool operationalWifiReady(){return scanLink().ready();}
+// Read-only projection of the service-owned, validated station association.
+// Never expose credentials or a stale association from a different link epoch.
+bool operationalWifiDetails(char (&ssidHex)[65],char (&ip)[16],int& rssi){
+    const auto before=scanLink();wifi_ap_record_t ap{};
+    if(!before.ready()||esp_wifi_sta_get_ap_info(&ap)!=ESP_OK)return false;
+    const auto after=scanLink();if(!after.ready()||after.epoch!=before.epoch||after.ipv4!=before.ipv4)return false;
+    constexpr char hex[]="0123456789abcdef";const auto len=strnlen(reinterpret_cast<const char*>(ap.ssid),32);
+    for(size_t i=0;i<len;++i){const auto c=ap.ssid[i];ssidHex[2*i]=hex[c>>4];ssidHex[2*i+1]=hex[c&15];}ssidHex[2*len]=0;
+    uint8_t bytes[4]{};std::memcpy(bytes,&after.ipv4,4);const int n=std::snprintf(ip,sizeof ip,"%u.%u.%u.%u",unsigned(bytes[0]),unsigned(bytes[1]),unsigned(bytes[2]),unsigned(bytes[3]));
+    rssi=int(ap.rssi);return n>0&&size_t(n)<sizeof ip;
+}
 bool operationalWifiDiscoveryReady(){return scanAvailable();}
 bool startOperationalWifiScan(uint64_t now){
     if(wifiSavePending()||operationalOnlineProfiles().busy()||!scanIdle(now)||scanActive||wifiRejoin.busy())return false;

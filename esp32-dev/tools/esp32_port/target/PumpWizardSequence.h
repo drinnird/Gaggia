@@ -48,8 +48,9 @@ struct SequencePlan {
             }}
         return true;
     }
-    // First sweep, then repeat remaining points, ending with the early point.
-    size_t knot(size_t index)const{const size_t n=knots();return quickVolume()?0:guided()?index%n:index<n?index:n?(index-n+1)%n:0;}
+    // Guided volumes group all three volumes at each rate. Legacy modes
+    // retain their original sweep/repeat order.
+    size_t knot(size_t index)const{const size_t n=knots();return quickVolume()?0:guided()?index/volumeTraining.size():index<n?index:n?(index-n+1)%n:0;}
 };
 // Construct nominal 20/40/60 mL counts from the existing factory model.
 // The caller supplies reviewed time/count/pressure/demand limits; this does
@@ -211,8 +212,8 @@ private:
     bool matches(uint64_t s,uint64_t t)const{return s==session_&&t==ticket_;}
     StageKind kind()const{return index_==0?StageKind::Prime:index_<=plan_.trainingCount()?StageKind::Training:StageKind::Verification;}
     size_t knot()const{return kind()==StageKind::Training?plan_.knot(index_-1):kind()==StageKind::Verification&&plan_.guided()?verification().knot:0;}
-    StageLimits trainingLimits()const{return plan_.guided()?plan_.volumeTraining[(index_-1)/plan_.knots()]:plan_.training;}
-    double expectedVolume()const{return !session_?0:kind()==StageKind::Training&&plan_.quickVolume()?plan_.expectedMl[0]:kind()==StageKind::Training&&plan_.guided()?plan_.expectedMl[(index_-1)/plan_.knots()]:kind()==StageKind::Verification?verification().targetMl:0;}
+    StageLimits trainingLimits()const{return plan_.guided()?plan_.volumeTraining[(index_-1)%plan_.volumeTraining.size()]:plan_.training;}
+    double expectedVolume()const{return !session_?0:kind()==StageKind::Training&&plan_.quickVolume()?plan_.expectedMl[0]:kind()==StageKind::Training&&plan_.guided()?plan_.expectedMl[(index_-1)%plan_.volumeTraining.size()]:kind()==StageKind::Verification?verification().targetMl:0;}
     uint64_t targetCount()const{return !session_?0:kind()==StageKind::Prime?plan_.prime.targetClicks:kind()==StageKind::Training?trainingLimits().targetClicks:preparedClicks_;}
     const Plan& verification()const{return plan_.holdouts[index_-1-plan_.trainingCount()];}
     bool fail(Failure why){demand_=0;failure_=why;state_=SequenceState::Failed;record_.complete=false;return false;}

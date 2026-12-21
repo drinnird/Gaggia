@@ -111,7 +111,11 @@ public:
                 char label[41]{};const char* action=pump->restoring()?"Restoring calibration":pump->savePending()?"Saving calibration":confirm?"Confirm ready":step.state==wizard::SequenceState::Running?(step.kind==wizard::StageKind::Prime?"Priming":"Dispensing"):step.state==wizard::SequenceState::AwaitMeasurement?"Measure in WebUI":step.state==wizard::SequenceState::PreviewDone?"Review in WebUI":step.state==wizard::SequenceState::Failed?"Verification failed":"Pump calibration";
                 if(step.total&&!pump->savePending()&&!pump->restoring()){
                     const unsigned i=unsigned(std::min(step.index+1,step.total)),n=unsigned(step.total);
-                    if(step.state==wizard::SequenceState::Running)std::snprintf(label,sizeof label,"%s %u/%u %u%%",action,i,n,pump->progressPercent());
+                    if(step.state==wizard::SequenceState::Running){
+                        if(step.kind!=wizard::StageKind::Prime&&step.expectedMl>0&&step.expectedMl<=9999)
+                            std::snprintf(label,sizeof label,"Dispensing %.0f mL %u%%",step.expectedMl,pump->progressPercent());
+                        else std::snprintf(label,sizeof label,"%s %u/%u %u%%",action,i,n,pump->progressPercent());
+                    }
                     else std::snprintf(label,sizeof label,"%s %u/%u",action,i,n);
                 }else std::snprintf(label,sizeof label,"%s",action);
                 frame.text(HmiField::RinseStatus,label);

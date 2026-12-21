@@ -161,7 +161,7 @@ static void guidedVolume(){
             const auto target=s.targetClicks;assert(target);auto initial=count();
             std::array<FlowEvidenceWindow,64> windows{};WizardStageRecorder recorder;
             if(s.kind==StageKind::Prime){tick(1000000,target);tick(p.settleUs,0);continue;}
-            if(s.kind==StageKind::Training)assert(s.expectedMl==p.expectedMl[(i-1)/3]&&target==p.volumeTraining[(i-1)/3].targetClicks);
+            if(s.kind==StageKind::Training)assert(s.knot==(i-1)/3&&s.expectedMl==p.expectedMl[(i-1)%3]&&target==p.volumeTraining[(i-1)%3].targetClicks);
             assert(recorder.begin(s,initial,policy,guards,permitted,true,windows.data(),windows.size()));
             uint64_t left=target;double actual=0;
             while(left){const auto n=std::min<uint64_t>(left,rate);tick(n*1000000/rate,n);left-=n;

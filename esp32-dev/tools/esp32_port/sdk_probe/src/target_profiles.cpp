@@ -21,7 +21,7 @@
 #include "../../target/SensorDiagnostics.h"
 #include "../../isolated_web/src/NetworkClock.h"
 #include "../../isolated_web/src/ScanSession.h"
-namespace gaggia::target {WifiSaveState operationalWifiSaveState();bool requestOperationalWifiSave(uint64_t,bool);bool operationalWifiStoragePending();JournalResult flushOperationalWifiSave(const MaintenanceStoragePermit&);void cancelOperationalWifiSave();bool peekTelemetry(LiveTelemetry&);const webbench::ScanSession& operationalWifiScan();bool operationalWifiReady();bool startOperationalWifiScan(uint64_t);webbench::ClockReading readOperationalClock(uint64_t);bool readPressureDiagnostic(SensorDiagnostic&);bool readTemperatureDiagnostic(SensorDiagnostic&);bool peekPressure(SamplePublication&);bool peekTemperature(SamplePublication&);}
+namespace gaggia::target {WifiSaveState operationalWifiSaveState();bool requestOperationalWifiSave(uint64_t,bool);bool operationalWifiStoragePending();JournalResult flushOperationalWifiSave(const MaintenanceStoragePermit&);void cancelOperationalWifiSave();bool peekTelemetry(LiveTelemetry&);const webbench::ScanSession& operationalWifiScan();bool operationalWifiReady();bool operationalWifiDetails(char (&)[65],char (&)[16],int&);bool startOperationalWifiScan(uint64_t);webbench::ClockReading readOperationalClock(uint64_t);bool readPressureDiagnostic(SensorDiagnostic&);bool readTemperatureDiagnostic(SensorDiagnostic&);bool peekPressure(SamplePublication&);bool peekTemperature(SamplePublication&);}
 #include <LittleFS.h>
 #include <esp_system.h>
 #include "runtime_calibration_service.h"
@@ -107,7 +107,10 @@ ProfileApiReply routeDevicePreferences(const ProfileApiRequest& req,const Verifi
         BoundedTextWriter w{out,cap};
         if(req.path=="/api/v1/wifi/status"){
             if(req.method!=ApiMethod::Get)return {405,0};
-            w.format("{\"mode\":\"%s\",\"save_state\":%u,\"save_status\":\"%s\"}",operationalWifiReady()?"station":"offline",unsigned(operationalWifiSaveState()),wifiSaveLabel(operationalWifiSaveState()));
+            char ssidHex[65]{},ip[16]{};int rssi=0;const bool details=operationalWifiDetails(ssidHex,ip,rssi);
+            w.format("{\"mode\":\"%s\",\"save_state\":%u,\"save_status\":\"%s\"",(details||operationalWifiReady())?"station":"offline",unsigned(operationalWifiSaveState()),wifiSaveLabel(operationalWifiSaveState()));
+            if(details)w.format(",\"ssid_hex\":\"%s\",\"ip\":\"%s\",\"rssi\":%d",ssidHex,ip,rssi);
+            w.append("}");
         }else if(req.method==ApiMethod::Post){
             if(!access.write||!access.sameOrigin||!access.csrf)return {403,0};
             if(!startOperationalWifiScan(now))return {409,0};

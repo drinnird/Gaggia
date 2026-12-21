@@ -276,7 +276,9 @@ ProfileApiReply networkRoute(const FramedRequest& req,bool tls,WebSessions& sess
         if(req.method!=ApiMethod::Get)return {405,0};
         WifiRecord stored{};bool remembered=loadWifi(stored);wipeWifi(stored);
         char encoded[65]{};auto ssid=WiFi.SSID();if(!apMode()&&ssid.length()<=32)hex(reinterpret_cast<const uint8_t*>(ssid.c_str()),ssid.length(),encoded);
-        int n=snprintf(out,cap,"{\"mode\":\"%s\",\"ip\":\"%s\",\"ssid_hex\":\"%s\",\"remembered\":%s}",apMode()?"ap":"station",authority,encoded,remembered?"true":"false");return n>0&&size_t(n)<cap?ProfileApiReply{200,size_t(n)}:ProfileApiReply{500,0};
+        const bool ap=apMode();
+        int n=ap?snprintf(out,cap,"{\"mode\":\"ap\",\"ip\":\"%s\",\"ssid_hex\":\"%s\",\"remembered\":%s}",authority,encoded,remembered?"true":"false"):
+            snprintf(out,cap,"{\"mode\":\"station\",\"ip\":\"%s\",\"ssid_hex\":\"%s\",\"remembered\":%s,\"rssi\":%ld}",authority,encoded,remembered?"true":"false",long(WiFi.RSSI()));return n>0&&size_t(n)<cap?ProfileApiReply{200,size_t(n)}:ProfileApiReply{500,0};
     }
     if(req.path=="/api/v1/wifi/scan"){
         if(req.method==ApiMethod::Post){if(!req.body.empty())return {400,0};if(pendingWifi.action||scanActive)return {409,0};if(!startScan(now))return {503,0};return networkReply(out,cap,"{\"scanning\":true}",202);}
