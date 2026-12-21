@@ -189,6 +189,8 @@ def run(exe, directory):
                 click('Live extraction');assert server.native.local(b'R')==b'revoked';expect(page.locator('#login')).to_be_visible(timeout=15000)
                 server.native.reboot();login();click('Profile library');expect(page.locator('#recipes')).to_contain_text('Native integration',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000)
                 page.locator('#controlPanel').click();click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
+                expect(page.locator('#live')).to_be_hidden();expect(page.locator('#backDashboard')).to_be_visible()
+                page.locator('#backDashboard').click();expect(page.locator('#catalog')).to_be_visible(timeout=15000)
                 click('Profile library');click('Delete');expect(page.locator('#catalogState')).to_contain_text('0 of 8 custom profiles saved',timeout=15000)
                 click('Sign out');expect(page.locator('#login')).to_be_visible(timeout=15000)
                 assert not external,external;assert not errors,errors

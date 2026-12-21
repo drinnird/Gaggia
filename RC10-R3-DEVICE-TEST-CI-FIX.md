@@ -1,0 +1,7 @@
+# RC10 R3 device test - CI navigation fix
+
+GitHub log archive logs_137096080060.zip: the browser step passed profile and calibration DOM suites, then failed at test_native_web.py line 192 because Profile library is hidden while Machine settings is open. Target compilation was not reached. Fix: assert the dashboard tab is hidden and Back to dashboard visible, click Back, verify the catalog visible, then execute the original profile-library/delete/persistence assertions. All original verification stages and application source unchanged. Updated the exact development file manifest.
+
+Local verification: native C++/Chromium HTTPS regression passed using existing CA-verified Python HTTPS bridge; standalone offline browser and mocked Wi-Fi tests passed. Direct navigation modes attempted but blocked by local administrator policy; GitHub direct HTTPS/file/intercepted-origin retests and ESP32 compilation still required. All 566 locked files and audited legacy inputs passed; all 91 isolated firmware inputs unchanged; generated assets/CSP unchanged. Existing candidate pin remains 18939a02bd6a80a7bb5ae50540a0f29a43d14050ea99fa57942f14bc779ff711. No flasher pin change or new compilation.
+
+For existing branch at Device Test source, replace the two files in the small patch at the indicated repository-relative paths. Or use the full source archive instead. Commit and push to esp32-firmware and dispatch the existing release workflow once. Do not rerun the failed commit without applying the correction.
