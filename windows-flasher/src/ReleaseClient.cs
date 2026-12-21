@@ -29,13 +29,13 @@ internal static class ReleaseClient
     }
     private static string Digest(JsonElement a)
     {
-        string d=a.TryGetProperty("digest",out var v)?v.GetString()??"":"";FirmwarePackage.Require(d.StartsWith("sha256:",StringComparison.Ordinal)&&FirmwarePackage.IsHash(d[7..]),"GitHub asset SHA-256 unavailable. Cannot authorize new runtime images.");return d[7..];
+        string d=a.TryGetProperty("digest",out var v)?v.GetString()??"":"";FirmwarePackage.Require(d.StartsWith("sha256:",StringComparison.Ordinal)&&FirmwarePackage.IsHash(d[7..]),"GitHub asset SHA-256 unavailable. Cannot verify this release asset.");return d[7..];
     }
     private static void CheckAsset(JsonElement a,byte[] bytes){FirmwarePackage.Require(a.GetProperty("size").GetInt64()==bytes.LongLength&&Digest(a)==FirmwarePackage.Sha(bytes),"GitHub asset digest/size mismatch.");}
     private static string Url(string tag,string asset)=>Assets+tag+"/"+asset;
     internal static string? VersionFromName(string? name)
     {
-        var m=Regex.Match(name??"",@"(?:\A|\s)(WP[0-9]{1,4}(?:\.[0-9]{1,3})?(?: RC[0-9]{1,3}(?:\.[0-9]{1,3}){0,2})?)(?:\s|\z)",RegexOptions.CultureInvariant);
+        var m=Regex.Match(name??"",@"(?:\A|\s)(WP[0-9]{1,4}(?:\.[0-9]{1,3})?(?: RC[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?)?)(?:\s|\z)",RegexOptions.CultureInvariant);
         return m.Success?m.Groups[1].Value:null;
     }
     internal static DateTimeOffset? ParseTimestamp(string? text)
@@ -77,13 +77,12 @@ internal static class ReleaseClient
                 }
                 var stamp=built??ParseTimestamp(r.GetProperty("published_at").GetString());
                 var date=stamp.HasValue?LocalTimestamp(stamp.Value,TimeZoneInfo.Local):"time unavailable";
-                var kind=runtime?(verified?"verified bench":"release label; validate ZIP"):"pinned passive";
-                if(tag==FirmwarePackage.WebTag&&names.Contains(FirmwarePackage.WebAssetName)&&names.Contains(FirmwarePackage.WebAssetName+".sha256"))
-                    found.Add(new(tag,$"WP60 RC8.4.2 | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true));
-                if(runtime&&tag!=FirmwarePackage.WebTag&&names.Contains(FirmwarePackage.WebNextAssetName)&&names.Contains(FirmwarePackage.WebNextAssetName+".sha256"))found.Add(new(tag,$"WP60 RC8.4.3 | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true,"WP60 RC8.4.3"));
-                if(runtime&&tag!=FirmwarePackage.WebTag&&names.Contains(FirmwarePackage.WebDualAssetName)&&names.Contains(FirmwarePackage.WebDualAssetName+".sha256"))found.Add(new(tag,$"WP60 RC8.4.4 | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true,"WP60 RC8.4.4"));
-                if(runtime&&tag!=FirmwarePackage.WebTag&&names.Contains(FirmwarePackage.WebRc9AssetName)&&names.Contains(FirmwarePackage.WebRc9AssetName+".sha256"))found.Add(new(tag,$"WP60 RC9.0 | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true,"WP60 RC9.0"));
-                if(runtime&&tag!=FirmwarePackage.WebTag&&names.Contains(FirmwarePackage.WebRc10AssetName)&&names.Contains(FirmwarePackage.WebRc10AssetName+".sha256"))found.Add(new(tag,$"WP60 RC10-integrated | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true,"WP60 RC10-integrated"));
+                var kind=runtime?(verified?"verified bench":"release label; validate ZIP"):"isolated passive";
+                if(runtime)foreach(var assetName in names)
+                {
+                    var webVersion=FirmwarePackage.WebVersionFromAsset(assetName);
+                    if(webVersion!=null&&names.Contains(assetName+".sha256"))found.Add(new(tag,$"{webVersion} | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true,webVersion));
+                }
                 found.Add(new(tag,$"{version} | {kind} | {(built.HasValue?"Built":"Published")} {date} | {tag}",stamp));
             }
             if(doc.RootElement.GetArrayLength()<30)break;
@@ -128,25 +127,24 @@ internal static class ReleaseClient
     }
     private static async Task<FirmwarePackage> LoadWeb(string tag,byte[]? local,CancellationToken token,string? version=null)
     {
-        FirmwarePackage.Require(IsRuntimeTag(tag),"Unexpected web release tag.");bool next=tag!=FirmwarePackage.WebTag;string asset=FirmwarePackage.WebAssetForTag(tag,version);
+        FirmwarePackage.Require(IsRuntimeTag(tag),"Unexpected web release tag.");string asset=FirmwarePackage.WebAssetForTag(tag,version);
         using var doc=JsonDocument.Parse(await Get(Api+"/tags/"+tag,2*1024*1024,token));var r=doc.RootElement;
         FirmwarePackage.Require(!r.GetProperty("draft").GetBoolean()&&r.GetProperty("prerelease").GetBoolean()&&r.GetProperty("tag_name").GetString()==tag,"Unexpected web prerelease identity.");
         var legacy=Asset(r,FirmwarePackage.RuntimeAssetName);var gateAsset=Asset(r,FirmwarePackage.GateAssetName);
         string dn="Gaggia-diagnostics-"+tag["gaggia-wp54-validated-".Length..]+".zip";string dh=Digest(Asset(r,dn));
         var gate=await Get(Url(tag,FirmwarePackage.GateAssetName),32768,token);CheckAsset(gateAsset,gate);
         var verified=ParseGate(gate,tag,Digest(legacy),legacy.GetProperty("size").GetInt32(),dn,dh);
-        if(!next)FirmwarePackage.Require(verified.Commit==FirmwarePackage.WebCommit,"Web release source commit differs from reviewed build.");
         // Actions artifact ZIP and release diagnostics ZIP may have different container bytes.
-        // Verify the actual release archive against the gate, then pin its exact inspected evidence.
+        // Verify the actual release archive against the gate, then compare its inspected evidence.
         var diagnosticsAsset=Asset(r,dn);var diagnostics=await Get(Url(tag,dn),32*1024*1024,token);CheckAsset(diagnosticsAsset,diagnostics);
         using var archive=new ZipArchive(new MemoryStream(diagnostics,false),ZipArchiveMode.Read);
         var evidenceEntries=archive.Entries.Where(e=>e.FullName=="sdk_web_candidate_evidence.json").ToArray();
         FirmwarePackage.Require(evidenceEntries.Length==1&&evidenceEntries[0].Length is >0 and <=32768,"Missing or duplicate web inspection evidence in official diagnostics.");
-        using var evidenceStream=evidenceEntries[0].Open();var evidence=FirmwarePackage.BoundedRead(evidenceStream,32768);if(next)FirmwarePackage.ValidateNextWebEvidence(evidence,tag,verified.Commit,version!);else FirmwarePackage.ValidateWebEvidence(evidence);
+        using var evidenceStream=evidenceEntries[0].Open();var evidence=FirmwarePackage.BoundedRead(evidenceStream,32768);FirmwarePackage.ValidateNextWebEvidence(evidence,tag,verified.Commit,version!);
         var fw=Asset(r,asset);var sum=Asset(r,asset+".sha256");
         var checksum=await Get(Url(tag,asset+".sha256"),1024,token);CheckAsset(sum,checksum);
         var zip=local??await Get(Url(tag,asset),FirmwarePackage.MaxZip,token);CheckAsset(fw,zip);
-        var proof=new WebProof(tag,verified.Commit,Digest(fw),fw.GetProperty("size").GetInt32(),dh,FirmwarePackage.Sha(evidence),next?version:null);
+        var proof=new WebProof(tag,verified.Commit,Digest(fw),fw.GetProperty("size").GetInt32(),dh,FirmwarePackage.Sha(evidence),version);
         return FirmwarePackage.Load(zip,Encoding.ASCII.GetString(checksum),tag,webProof:proof);
     }
     internal static async Task<FirmwarePackage> Download(ReleaseItem item,CancellationToken token)
