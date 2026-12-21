@@ -28,7 +28,7 @@ class Native:
         line = self.proc.stdout.readline()
         assert line and line.strip().isdigit(), 'Native fixture stopped or invalid reply'
         size = int(line)
-        assert 0 < size < 262144  # bounded host fixture, includes embedded dashboard
+        assert 0 < size <= 1024 * 1024, f'Native fixture response exceeds 1 MiB: {size}'  # host-only transport, includes full identity dashboard
         reply = self.proc.stdout.read(size)
         assert len(reply) == size
         return reply
@@ -40,8 +40,15 @@ class Native:
             return self._exchange(command+b'\n')
     def close(self):
         self.proc.stdin.close()
-        assert self.proc.wait(timeout=20) == 0
+        # Close the read end before waiting: an abandoned reply must not
+        # leave the child blocked writing to a full pipe.
         self.proc.stdout.close()
+        try:
+            assert self.proc.wait(timeout=20) == 0
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=5)
+            raise
     def reboot(self):
         with self.lock:
             self.close()
@@ -93,6 +100,13 @@ def run(exe, directory):
                     conn.request(method,path,body=body,headers=headers or {})
                     r=conn.getresponse(); return r.status,r.read()
                 finally: conn.close()
+            # Exercise the complete identity response over the TLS relay,
+            # independently of browser navigation or compression support.
+            asset_source=(HERE.parent/'target/IsolatedDashboardAsset.h').read_bytes()
+            expected_asset=asset_source.split(b'R"GAGGIAHTML(',1)[1].split(b')GAGGIAHTML"',1)[0]
+            code,asset=request('GET','/',headers={'Accept-Encoding':'identity'})
+            assert code==200 and asset==expected_asset, 'Incomplete or mismatched dashboard response'
+            print(f'Native HTTPS identity dashboard: {len(asset)} bytes, exact asset verified.',flush=True)
             assert request('GET','/api/v1/catalog')[0]==401
             assert request('GET','/',headers={'Host':'other.local'})[0]==403
             assert request('POST','/api/v1/login',PASSWORD,{'Origin':'https://other.local','Content-Type':'application/octet-stream'})[0]==403
@@ -180,7 +194,14 @@ def run(exe, directory):
                 click('Use profile');expect(page.locator('#recipes .profileSelected')).to_contain_text('Selected',timeout=15000)
                 page.locator('[data-profile-pane="library"]').click();page.get_by_text('Manage favorites',exact=True).click();page.get_by_label('Favorite 1',exact=True).select_option('1');page.get_by_role('button',name='Apply slot',exact=True).first.click();expect(page.locator('#profileStatus')).to_contain_text('Favorite slot updated',timeout=15000);expect(page.get_by_label('Favorite 1',exact=True)).to_have_value('1',timeout=15000);expect(page.locator('#communityFile')).to_be_enabled()
                 page.locator('[data-profile-pane="editor"]').click();page.locator('#communityFile').set_input_files({'name':'community.json','mimeType':'application/json','buffer':b'{"name":"Example","waterTemperature":93,"phases":[{"type":"PRESSURE","target":{"start":0,"end":9,"curve":"INSTANT"},"stopConditions":{"time":30000}}]}'})
-                expect(page.locator('#communityStatus')).to_contain_text('Inspected community.json',timeout=15000);expect(page.locator('#communityReport')).to_contain_text('Preview only',timeout=15000)
+                # Compatible imports now open directly in the native phase
+                # editor. The incompatible Londinium fixture above still
+                # checks screening and the read-only fallback.
+                expect(page.locator('#profileStatus')).to_contain_text('Review the profile before use or saving.',timeout=15000)
+                expect(page.locator('#editor')).to_be_visible();expect(page.locator('#sourceReviewCard')).to_be_hidden()
+                expect(page.get_by_label('Profile name',exact=True)).to_have_value('Example');expect(page.locator('.phaseNav button')).to_have_count(1)
+                expect(page.get_by_label('End target (bar)',exact=True)).to_have_value('9')
+                expect(page.locator('#catalogState')).to_contain_text('1 of 8 custom profiles saved');click('Discard draft')
                 page.locator('#controlPanel').click();click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0',timeout=15000);page.locator('#brewDefault').fill('94.5');page.locator('#applySettings').click();expect(page.locator('#currentDefault')).to_contain_text('94.5',timeout=15000)
                 page.locator('#controlPanel').click();click('Calibration');expect(page.locator('#wizardEntry')).to_be_hidden();expect(page.locator('#wizardStatus')).to_have_text('No locally authorized calibration session.',timeout=15000)
                 assert server.native.local(b'S')==b'saved';assert any(store.iterdir())
@@ -220,7 +241,15 @@ def run(exe, directory):
             assert request('GET','/api/v1/catalog',headers=h)[0]==401
             assert not server.errors,server.errors
         finally:
-            server.shutdown();thread.join(timeout=5);server.native.close()
+            import sys
+            failed = sys.exc_info()[0] is not None
+            if failed and server.errors:
+                print(f'Native TLS relay errors: {server.errors}', file=sys.stderr, flush=True)
+            server.shutdown();thread.join(timeout=5)
+            try:
+                server.native.close()
+            except Exception:
+                if not failed: raise
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='gaggia-native-web-') as tmp:
