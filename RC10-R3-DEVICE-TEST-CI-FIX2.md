@@ -1,0 +1,7 @@
+# RC10 R3 Device Test CI Fix 2
+
+GitHub run 50741585256-1, commit 0b978265f7078038daae3f0d22088b64425d80d1, failed only web_connection_regressions; SDK stages were skipped. The supplied diagnostic development manifest exactly matches the previous CI-Fix source archive. The HTTP USB passwordless asset now says Wi-Fi networks, but test_usb_passwordless.cpp asserted the obsolete Network settings heading. Replace that copy-dependent check with actual HTML element markers for networkPanel, wifiScan, wifiSsid, masked wifiPassword, wifiConnect, wifiForget and wifiTransportWarning. All other assertions are unchanged. No firmware asset, controller, workflow, stage contract or flasher input changed.
+
+Local results: previous source ZIP checksum verified; original web connection regression passed under existing O1 ASan/UBSan runner; combined command timed out before the second executable completed. Corrected passwordless test separately compiled and passed with O0, ASan/UBSan, original warning flags and all existing security assertions. The exact combined O1 CI stage has not completed locally. All 566 locked inputs and legacy source checks passed after updating the test hash; generated dashboard assets/CSP match. No ESP32 target compile, new GitHub dispatch or physical test performed.
+
+Apply the small patch to the exact previous CI-Fix repository root (overwrite the two changed files and add this note), or use the complete source. Run the same release workflow. Existing candidate source pin and flasher compatibility status are unchanged.

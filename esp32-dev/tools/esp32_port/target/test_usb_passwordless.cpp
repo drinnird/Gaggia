@@ -20,7 +20,10 @@ int main(){
     exchangeRequest(wire("GET","/api/v1/catalog","Authorization: Bearer "+token+"\r\n"),401);
     // Full synthetic HTTP access is independent of TLS session tokens.
     auto httpLogin=std::string("Origin: http://gaggia.local\r\nContent-Type: application/octet-stream\r\nContent-Length: 0\r\n");
-    assert(exchangeRequest(wire("GET","/",""),200,false).find("Network settings")!=std::string::npos);
+    // Verify the actual synthetic network UI contract, not mutable display copy.
+    const auto httpDashboard=exchangeRequest(wire("GET","/",""),200,false);
+    for(const auto* marker:{"<section id=\"networkPanel\"", "<button id=\"wifiScan\"", "<input id=\"wifiSsid\"", "<input id=\"wifiPassword\" type=\"password\"", "<button id=\"wifiConnect\"", "<button id=\"wifiForget\"", "id=\"wifiTransportWarning\""})
+        assert(httpDashboard.find(marker)!=std::string::npos);
     exchangeRequest(wire("POST","/api/v1/login",loginHeaders),403,false);
     response=exchangeRequest(wire("POST","/api/v1/login",httpLogin),201,false);
     token=response.substr(12,64);csrf=response.substr(86,64);
