@@ -84,6 +84,8 @@ public:
         }
     }
     template<class Pump> void abort(uint64_t now,Pump& backend){SessionInput fault{};fault.inputFault=true;session_.tick(now,fault,{},backend,now);active_=false;completedEstimate_={};estimate_.end();autoStop_.end(shot_);}
+    AutoStopMode armedStopMode()const{return armedMode_;}
+    uint32_t armedStopValue()const{return armedValue_;}
     bool pressureHeld()const{return pressureHeld_;}
     uint64_t maxPlanningUs()const{return policy_.maxControlGap;}
     SessionState state()const{return session_.state();}

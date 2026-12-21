@@ -57,5 +57,22 @@ int main(){
     assert(event(14,30,0).find("Enter network name")!=std::string::npos);event(14,30,10);event(14,30,11);event(14,30,5);
     for(unsigned i=0;i<8;++i)event(14,30,10+i);
     assert(event(14,30,5).find("page 27")!=std::string::npos&&joins==2&&joinedName=="ab"&&joinedPass=="abcdefgh");
+    // R3: hardware-facing home state follows committed telemetry, never saved defaults.
+    live.armedStopMode=AutoStopMode::None;live.armedStopValue=0;
+    frame=event(20,20,0);assert(frame.find("home.volume.txt=\"--\"")!=std::string::npos&&frame.find("home.time.txt=\"--\"")!=std::string::npos);
+    live.armedStopMode=AutoStopMode::Volume;live.armedStopValue=45;
+    frame=event(20,20,0);assert(frame.find("home.volume.txt=\"45 mL\"")!=std::string::npos&&frame.find("volume.font=5")!=std::string::npos&&frame.find("home.time.txt=\"--\"")!=std::string::npos);
+    live.armedStopMode=AutoStopMode::Time;live.armedStopValue=30;
+    frame=event(20,20,0);assert(frame.find("home.time.txt=\"30 s\"")!=std::string::npos&&frame.find("time.font=5")!=std::string::npos&&frame.find("home.volume.txt=\"--\"")!=std::string::npos);
+    live.committed=false;frame=event(20,20,0);assert(frame.find("home.time.txt=\"--\"")!=std::string::npos);live.committed=true;
+    assert(event(20,20,3).find("page 33")!=std::string::npos);
+    event(21,33,0);assert(event(21,33,2).find("page 26")!=std::string::npos);
+    event(22,26,0);assert(event(22,26,7).find("page 33")!=std::string::npos);
+    event(23,33,0);assert(event(23,33,3).find("page 34")!=std::string::npos);
+    event(24,34,0);assert(event(24,34,1).find("page 33")!=std::string::npos);
+    event(25,33,0);assert(event(25,33,4).find("page 27")!=std::string::npos);
+    event(26,27,0);assert(event(26,27,11).find("page 33")!=std::string::npos);
+    event(27,33,0);assert(event(27,33,1).find("page 20")!=std::string::npos);
+    std::cout<<"PASS: R3 armed stop rendering, unavailable snapshot, and settings parent navigation.\n";
     std::cout<<"PASS: actual native panel service, exact SSID versus display alias, masked key entry, mode mapping, one-shot join, reset/release/timeout wiping.\n";
 }

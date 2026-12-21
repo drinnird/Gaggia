@@ -15,3 +15,6 @@ with tempfile.TemporaryDirectory(prefix='gaggia-wp42-') as tmp:
 
     subprocess.run(['node',str(HERE/'web/test_delivery_wizard.js')],check=True)
     subprocess.run(['python3','-B',str(HERE/'test_reviewed_startup.py')],check=True)
+    exe=pathlib.Path(tmp)/'runtime-calibration-test'
+    subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-Wformat','-Wformat-security','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie','-idirafter',str(HERE/'runtime_bench_tests/sdk_stubs'),str(HERE/'target/test_runtime_calibration.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([str(exe),tmp],check=True,timeout=60)

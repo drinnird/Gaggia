@@ -1,0 +1,88 @@
+{
+  "20": {
+    "profile": "IUIUIU Classic NS 93C",
+    "clock": "3:26 PM",
+    "status": "Ready",
+    "pressure": "0.0 bar",
+    "temp": "93.0 C",
+    "weight": "",
+    "volume": "--",
+    "time": "--"
+  },
+  "21": {
+    "status": "Select to preview",
+    "row0": "1 Example online profile",
+    "row1": "2 Example light roast",
+    "row2": "3 Example lever profile",
+    "pg": "1 / 2"
+  },
+  "22": {
+    "title": "Stop on volume",
+    "target": "45 mL"
+  },
+  "23": {
+    "elapsed": "28 s",
+    "water": "52.0 mL",
+    "yield": "36.0 g",
+    "reason": "Complete"
+  },
+  "24": {
+    "status": "Use brew switch",
+    "pressure": "0.0 bar",
+    "temp": "92.8 C"
+  },
+  "26": {
+    "zone": "Pacific",
+    "format": "12-hour",
+    "bright": "80%",
+    "sleep": "5 min",
+    "units": "C",
+    "ret": "Off",
+    "timer": "On"
+  },
+  "27": {
+    "row0": "Example home network",
+    "row1": "Guest network",
+    "row2": "Legacy security",
+    "info0": "-42 dBm",
+    "info1": "-68 dBm",
+    "info2": "Unsupported",
+    "pg": "1 / 1",
+    "machine": "Gaggia",
+    "status": "Connected - not saved"
+  },
+  "28": {
+    "phase": "2",
+    "elapsed": "18 s",
+    "pressure": "8.7 bar",
+    "temp": "93.0 C",
+    "flow": "2.1 mL/s",
+    "yield": "25.0 g est."
+  },
+  "29": {
+    "targetlabel": "Flow target: 2.0 mL/s",
+    "limitlabel": "Pressure limit: 9.0 bar"
+  },
+  "30": {
+    "ssid": "Example home network",
+    "mask": "8 characters",
+    "status": "Join, then Save network"
+  },
+  "31": {
+    "steam": "130 C",
+    "delta": "On",
+    "status": ""
+  },
+  "32": {
+    "prefill": "Off",
+    "startup": "IUIUIU Classic NS 93C",
+    "status": "",
+    "ret": "Off",
+    "timer": "On"
+  },
+  "33": {},
+  "34": {
+    "zone": "Pacific",
+    "format": "12-hour"
+  }
+}

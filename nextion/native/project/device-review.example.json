@@ -1,0 +1,7 @@
+{
+  "device": "NX3224F028 Discovery",
+  "model_suffix": "REPLACE WITH EXACT EDITOR MODEL",
+  "size": [320, 240],
+  "editor_version": "REPLACE WITH ACTUAL EDITOR VERSION",
+  "hmi_sha256": "REPLACE WITH SHA256 OF REVIEWED HMI"
+}

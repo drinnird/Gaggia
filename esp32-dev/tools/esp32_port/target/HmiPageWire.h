@@ -10,10 +10,10 @@
 #include "../isolated_web/src/ScanSession.h"
 namespace gaggia::target {
 enum class HmiField : uint8_t { Clock, Status, Profile, Pressure, Temperature, WeightTarget, VolumeTarget, TimeTarget,
-    LocalRow0, LocalRow1, LocalRow2, LocalPage, LocalToken, Zone, Format, Brightness, Sleep, Units, ReturnHome, ShotTime, ShotWater, ShotWeight, ShotEnd, WifiRow0, WifiRow1, WifiRow2, WifiInfo0, WifiInfo1, WifiInfo2, WifiPage, WifiToken, WifiState, StopTitle, StopDraft, LiveTime, LivePressure, LiveTemp, LiveFlow, LiveYield, LivePhase, RinseStatus, RinsePressure, RinseTemp, WifiDraftName, WifiDraftMask, WifiDraftStatus, SteamTarget, BrewDelta, ThermalStatus, BasketPrefill, StartupProfile, BrewingStatus, OnlineStatus, ShotTimer, MachineNameLabel, Count };
+    LocalRow0, LocalRow1, LocalRow2, LocalPage, LocalToken, Zone, Format, Brightness, Sleep, Units, ReturnHome, ShotTime, ShotWater, ShotWeight, ShotEnd, WifiRow0, WifiRow1, WifiRow2, WifiInfo0, WifiInfo1, WifiInfo2, WifiPage, WifiToken, WifiState, StopTitle, StopDraft, LiveTime, LivePressure, LiveTemp, LiveFlow, LiveYield, LivePhase, RinseStatus, RinsePressure, RinseTemp, WifiDraftName, WifiDraftMask, WifiDraftStatus, SteamTarget, BrewDelta, ThermalStatus, BasketPrefill, StartupProfile, BrewingStatus, OnlineStatus, ShotTimer, MachineNameLabel, DateZone, DateFormat, BrewReturn, BrewTimer, Count };
 inline constexpr const char* hmiFields[]={"home.clock.txt","home.status.txt","home.profile.txt","home.pressure.txt","home.temp.txt","home.weight.txt","home.volume.txt","home.time.txt",
     "profiles.row0.txt","profiles.row1.txt","profiles.row2.txt","profiles.pg.txt","profiles.token.txt","display.zone.txt","display.format.txt","display.bright.txt","display.sleep.txt","display.units.txt","display.ret.txt","summary.elapsed.txt","summary.water.txt","summary.yield.txt","summary.reason.txt",
-    "networks.row0.txt","networks.row1.txt","networks.row2.txt","networks.info0.txt","networks.info1.txt","networks.info2.txt","networks.pg.txt","networks.token.txt","networks.status.txt","stopedit.title.txt","stopedit.target.txt","extraction.elapsed.txt","extraction.pressure.txt","extraction.temp.txt","extraction.flow.txt","extraction.yield.txt","extraction.phase.txt","rinse.status.txt","rinse.pressure.txt","rinse.temp.txt","wifikey.ssid.txt","wifikey.mask.txt","wifikey.status.txt","thermal.steam.txt","thermal.delta.txt","thermal.status.txt","brewing.prefill.txt","brewing.startup.txt","brewing.status.txt","profiles.status.txt","display.timer.txt","networks.machine.txt"};
+    "networks.row0.txt","networks.row1.txt","networks.row2.txt","networks.info0.txt","networks.info1.txt","networks.info2.txt","networks.pg.txt","networks.token.txt","networks.status.txt","stopedit.title.txt","stopedit.target.txt","extraction.elapsed.txt","extraction.pressure.txt","extraction.temp.txt","extraction.flow.txt","extraction.yield.txt","extraction.phase.txt","rinse.status.txt","rinse.pressure.txt","rinse.temp.txt","wifikey.ssid.txt","wifikey.mask.txt","wifikey.status.txt","thermal.steam.txt","thermal.delta.txt","thermal.status.txt","brewing.prefill.txt","brewing.startup.txt","brewing.status.txt","profiles.status.txt","display.timer.txt","networks.machine.txt","datetime.zone.txt","datetime.format.txt","brewing.ret.txt","brewing.timer.txt"};
 static_assert(sizeof hmiFields/sizeof *hmiFields==size_t(HmiField::Count));
 struct HmiPageWire {
     std::array<uint8_t,512> bytes{}; size_t size=0; bool ok=true;
@@ -55,13 +55,14 @@ inline const char* homeStatus(uint64_t now,const LiveTelemetry& s,float target,f
     }
 }
 inline HmiPageWire homeWire(uint64_t now,const LiveTelemetry& s,float target,float tolerance,std::string_view name,
-                            bool displayReadable,DisplayPrefsValues display,webbench::ClockReading reading,bool stopReadable,StopTargetValues stop){
+                            bool displayReadable,DisplayPrefsValues display,webbench::ClockReading reading,bool stopReadable,StopTargetValues stop,bool showSavedStops=true){
     HmiPageWire b;const bool prefs=displayReadable&&DisplayPreferenceJournal::valid(display);
     auto clock=prefs?deviceClockText(reading,display):std::array<char,10>{};b.text(HmiField::Clock,clock.data());b.text(HmiField::Status,homeStatus(now,s,target,tolerance));
     auto alias=control::displayAlias(name);b.text(HmiField::Profile,alias.data());
     const bool live=s.committed&&displayFresh(now,s);
     if(live&&displaySample(now,s.pressure,s.pressureAge))b.decimal(HmiField::Pressure,std::fmax(0.f,s.pressure.value)," bar");else b.text(HmiField::Pressure,"");
     if(live&&prefs&&displaySample(now,s.temperature,s.tempAge))b.decimal(HmiField::Temperature,display.fahrenheit?s.temperature.value*1.8f+32:s.temperature.value,display.fahrenheit?" F":" C");else b.text(HmiField::Temperature,"");
+    if(!showSavedStops)return b;
     if(stopReadable){b.integer(HmiField::WeightTarget,stop.weightG," g");b.integer(HmiField::VolumeTarget,stop.volumeMl," mL");b.integer(HmiField::TimeTarget,stop.seconds," s");}
     else{b.text(HmiField::WeightTarget,"");b.text(HmiField::VolumeTarget,"");b.text(HmiField::TimeTarget,"");}return b;
 }

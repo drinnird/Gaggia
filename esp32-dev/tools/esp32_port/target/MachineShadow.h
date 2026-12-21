@@ -73,6 +73,8 @@ public:
         if(mode==AutoStopMode::Volume&&(!std::isfinite(s_.phaseLimits.water)||double(value)>s_.phaseLimits.water))return false;
         return brew_.armStop(mode,value,{value,value,s_.maxFlowInterval});
     }
+    AutoStopMode armedStopMode()const{return brew_.armedStopMode();}
+    uint32_t armedStopValue()const{return brew_.armedStopValue();}
     bool rinseCanPrepare()const{return view_.mode==MachineMode::Idle&&brew_.state()==SessionState::Ready&&released_&&!view_.relief.active&&!view_.relief.inhibitHeat;}
     void requestSave(){savePending_=true;}
     // Only from the same owner, after a tick that withdrew ALL demands. The

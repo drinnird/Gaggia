@@ -1,0 +1,37 @@
+mode.val=0
+if(mode.val==1)
+{
+targetlabel.txt="Pressure target: "
+limitlabel.txt="Flow limit: "
+pressure.bco=4942
+flow.bco=12809
+}else
+{
+targetlabel.txt="Flow target: "
+limitlabel.txt="Pressure limit: "
+pressure.bco=12809
+flow.bco=4942
+}
+sys0=target.val/10
+cov sys0,digits.txt,0
+targetlabel.txt+=digits.txt
+targetlabel.txt+="."
+sys0=target.val%10
+cov sys0,digits.txt,0
+targetlabel.txt+=digits.txt
+sys0=limit.val/10
+cov sys0,digits.txt,0
+limitlabel.txt+=digits.txt
+limitlabel.txt+="."
+sys0=limit.val%10
+cov sys0,digits.txt,0
+limitlabel.txt+=digits.txt
+if(mode.val==1)
+{
+targetlabel.txt+=" bar"
+limitlabel.txt+=" mL/s"
+}else
+{
+targetlabel.txt+=" mL/s"
+limitlabel.txt+=" bar"
+}

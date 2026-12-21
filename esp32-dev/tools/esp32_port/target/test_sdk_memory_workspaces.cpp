@@ -7,9 +7,11 @@
 #include <iostream>
 #include <new>
 
-namespace { bool denyAllocation=false; }
+namespace { bool denyAllocation=false; int remainingAllocations=-1; size_t maxRequest=0; }
 void* operator new(std::size_t n,const std::nothrow_t&) noexcept {
-    if(denyAllocation)return nullptr;
+    if(denyAllocation||remainingAllocations==0)return nullptr;
+    if(remainingAllocations>0)--remainingAllocations;
+    maxRequest=std::max(maxRequest,n);
     try{return ::operator new(n);}catch(...){return nullptr;}
 }
 void* operator new[](std::size_t n,const std::nothrow_t&) noexcept {
@@ -35,12 +37,12 @@ int main(){
     // Allocation failure on a fresh online request stays idle at the mailbox.
     OnlineProfileService online;online.workerAvailable(true);StationLink link{1,2};online.poll(1,link,true,true);
     assert(!online.refresh(2)&&!online.busy()&&online.view()==OnlineView::Failed&&!online.catalog().count);
-    denyAllocation=false;assert(online.refresh(3));OnlineProfileService::Request req{};assert(online.takeWork(req)&&req.catalog);
-    auto& reply=online.workerReply();reply.catalog.count=1;assert(reply.catalog.rows[0].name.assign("a.json",6));reply.ok=true;
-    const auto* catalogAddress=&reply.catalog;online.finishWork();online.poll(4,link,true,true);
+    denyAllocation=false;remainingAllocations=1;assert(!online.refresh(3)&&!online.busy()&&!online.catalog().count);remainingAllocations=-1;assert(online.refresh(3));OnlineProfileService::Request req{};assert(online.takeWork(req)&&req.catalog);
+    auto& reply=online.workerReply();reply.catalog->count=1;assert(reply.catalog->rows[0].name.assign("a.json",6));reply.ok=true;
+    const auto* catalogAddress=reply.catalog.get();online.finishWork();online.poll(4,link,true,true);
     assert(&online.catalog()==catalogAddress&&online.catalog().count==1&&!online.busy()); // zero-copy transfer
     denyAllocation=true;assert(!online.open(0,5)&&online.catalog().count==1&&!online.busy());online.backToCatalog();
-    denyAllocation=false;assert(online.open(0,6)&&online.takeWork(req));online.cancel();
+    denyAllocation=false;maxRequest=0;remainingAllocations=1;assert(online.open(0,6)&&online.takeWork(req));assert(!online.workerReply().catalog&&maxRequest==sizeof(OnlineProfileService::Reply));assert(maxRequest<sizeof(OnlineCatalog));remainingAllocations=-1;online.cancel();
     // Cancellation may free the previous catalog, but not the worker's in-flight reply.
     assert(online.cancelled()&&online.busy());online.workerReply().ok=true;online.finishWork();online.poll(7,link,true,true);
     assert(!online.busy()&&!online.catalog().count&&!online.preview());

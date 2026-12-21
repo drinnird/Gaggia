@@ -30,6 +30,7 @@ struct LiveTelemetry {
     // Local delivery commissioning receipt. Actual timing-owner count, not
     // a measured hydraulic volume/current and never populated by synthetic runs.
     CountSnapshot deliveryCount{};
+    AutoStopMode armedStopMode=AutoStopMode::None;uint32_t armedStopValue=0;
 };
 static_assert(std::is_trivially_copyable<LiveTelemetry>::value,"mailbox value required");
 class TelemetryCapture {
@@ -43,6 +44,7 @@ public:
         auto e=machine.estimate();if(running_&&view.mode!=MachineMode::Brew&&view.mode!=MachineMode::Critical&&view.mode!=MachineMode::Recover)e=machine.completedEstimate();
         auto out=capture(now,view,in,e,machine.telemetryPolicy(),committed,static_cast<uint8_t>(machine.phase()),machine.manualSelected(),source);
         out.selectedId=id;out.selectedRevision=revision;out.idleTarget=machine.idleTemperature();out.selectedManual=machine.manualSelected();out.temporaryConsumed=machine.temporaryConsumed();
+        if(committed&&view.mode==MachineMode::Idle){out.armedStopMode=machine.armedStopMode();out.armedStopValue=machine.armedStopValue();}
         if(out.shotRunning&&out.source.adaptive&&out.source.phaseKnown&&out.source.recipeId){
             out.adaptiveFrame.plan=AdaptiveRunPlan::fromSelected(machine.selectedProgram(),machine.phaseLimits());
             if(out.source.flowStampUs)out.adaptiveFrame.flow=machine.flowPhase();

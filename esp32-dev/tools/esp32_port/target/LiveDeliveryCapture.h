@@ -43,6 +43,8 @@ public:
         if(state_!=State::Recording||!size_)return false;
         state_=State::Complete;return true;
     }
+    const FlowEvidenceWindow* windows()const{return windows_.get();}
+    bool release(uint32_t token){if(state_!=State::Complete||token!=token_)return false;windows_.reset();state_=State::Empty;size_=0;return true;}
     void cancel(){if(state_==State::Recording||state_==State::Complete)interrupt();}
     // Exported or interrupted evidence may release its workspace without
     // resetting the monotonically increasing capture token.

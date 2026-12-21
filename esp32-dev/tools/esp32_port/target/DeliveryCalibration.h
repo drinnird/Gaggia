@@ -73,13 +73,16 @@ inline bool replay(const FlowEvidenceRun& run,const PumpCalibration& calibration
 // Fit only the existing zero-flow-per-click constant, retaining the original
 // pressure-dependent curve. Candidate value uses the existing 60-Hz-normalized
 // units. Reference is measured delivered water, NOT estimated cup weight.
-inline DeliveryPreview previewFlowDelivery(const FlowEvidenceRun* runs,size_t count,const PumpCalibration& baseline,const FlowPreviewPolicy& policy,const DeliveryPermit& permit){
+// Shared coefficient fit for original raw-window replay and bounded runtime
+// capture summaries. The provider must validate each original run before
+// returning totals; its second pass recomputes volume with the candidate.
+template<class First,class Second> inline DeliveryPreview fitFlowReferences(size_t count,const PumpCalibration& baseline,const FlowPreviewPolicy& policy,const DeliveryPermit& permit,First first,Second second){
     using namespace delivery_detail;
     if(!permit.allowed())return {};
-    if(!runs||count!=DeliveryRuns||!baseline.valid()||!policy.valid())return reject(DeliveryStatus::InvalidEvidence);
+    if(count!=DeliveryRuns||!baseline.valid()||!policy.valid())return reject(DeliveryStatus::InvalidEvidence);
     double refs[DeliveryRuns]{},old[DeliveryRuns]{},next[DeliveryRuns]{},pressure[DeliveryRuns]{},num=0,den=0;uint64_t lastId=0,lastEnd=0;
-    for(size_t i=0;i<count;++i){const auto& run=runs[i];FlowTotals f{};
-        if(!distinct(run.id,run.referenceStart,run.referenceEnd,lastId,lastEnd)||!replay(run,baseline,policy,f))return reject(DeliveryStatus::InvalidEvidence);
+    for(size_t i=0;i<count;++i){FlowEvidenceRun run{};FlowTotals f{};
+        if(!first(i,run,f)||!distinct(run.id,run.referenceStart,run.referenceEnd,lastId,lastEnd))return reject(DeliveryStatus::InvalidEvidence);
         lastId=run.id;lastEnd=run.referenceEnd;refs[i]=run.referenceMl;old[i]=f.volume;pressure[i]=f.meanPressure;
         if(i<FitRuns){const unsigned rate=run.initial.edgeRate;const unsigned hz=rate>60?rate/2:rate;const double x=double(f.clicks)*60.0/double(hz);num+=x*(refs[i]-old[i]);den+=x*x;}
     }
@@ -89,8 +92,15 @@ inline DeliveryPreview previewFlowDelivery(const FlowEvidenceRun* runs,size_t co
     if(!std::isfinite(shift)||std::fabs(shift)>policy.maxZeroFlowShift||!finitePositive(value)||value>std::numeric_limits<float>::max())return reject(DeliveryStatus::ModelOutsidePolicy);
     auto candidate=baseline;candidate.zeroFlowPerClick=static_cast<float>(value);
     if(!candidate.valid()||std::fabs(double(candidate.zeroFlowPerClick)-double(baseline.zeroFlowPerClick))>policy.maxZeroFlowShift)return reject(DeliveryStatus::ModelOutsidePolicy);
-    for(size_t i=0;i<count;++i){FlowTotals f{};if(!replay(runs[i],candidate,policy,f))return reject(DeliveryStatus::ModelOutsidePolicy);next[i]=f.volume;}
+    for(size_t i=0;i<count;++i)if(!second(i,candidate,next[i]))return reject(DeliveryStatus::ModelOutsidePolicy);
     return evaluate(double(candidate.zeroFlowPerClick),refs,old,next,policy.fit);
+}
+inline DeliveryPreview previewFlowDelivery(const FlowEvidenceRun* runs,size_t count,const PumpCalibration& baseline,const FlowPreviewPolicy& policy,const DeliveryPermit& permit){
+    if(!permit.allowed())return {};
+    if(!runs)return delivery_detail::reject(DeliveryStatus::InvalidEvidence);
+    return fitFlowReferences(count,baseline,policy,permit,
+        [&](size_t i,FlowEvidenceRun& run,delivery_detail::FlowTotals& f){run=runs[i];return delivery_detail::replay(run,baseline,policy,f);},
+        [&](size_t i,const PumpCalibration& candidate,double& volume){delivery_detail::FlowTotals f{};if(!delivery_detail::replay(runs[i],candidate,policy,f))return false;volume=f.volume;return true;});
 }
 struct WeightEvidenceRun {
     uint64_t id=0,begin=0,end=0,predictionAt=0,referenceStart=0,referenceEnd=0;

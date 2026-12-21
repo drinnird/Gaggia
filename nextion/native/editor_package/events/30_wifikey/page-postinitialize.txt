@@ -1,0 +1,8 @@
+ssid.txt=""
+mask.txt=""
+status.txt=""
+upper.val=0
+symbols.val=0
+lastmode.val=255
+tsw 5,0
+sendme

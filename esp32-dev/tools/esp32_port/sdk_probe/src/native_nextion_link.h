@@ -17,7 +17,7 @@ struct RinsePanelRequest {uint64_t at=0,shot=0;uint32_t ticket=0;bool home=false
 struct RinsePanelReply {uint32_t ticket=0;bool accepted=false;};
 HmiSlot<RinsePanelRequest>& rinsePanelRequests();
 HmiSlot<RinsePanelReply>& rinsePanelReplies();
-inline bool nativePanelPage(int p){return p==20||p==21||p==22||p==23||p==24||p==26||p==27||p==28||p==29||p==30||p==31||p==32;}
+inline bool nativePanelPage(int p){return p==20||p==21||p==22||p==23||p==24||p==26||p==27||p==28||p==29||p==30||p==31||p==32||p==33||p==34;}
 class NativePanelTransport {
 public:
     bool active()const{return active_;}

@@ -1,0 +1,174 @@
+RC10 R3 combined local verification
+All tests are host or simulated browser tests. No target compile or physical operation.
+PASS: 562 locked files, audited legacy hashes; all 10 R3 hooks and 113 other overlay files (excluding regenerated manifest) preserved.
+PASS: R3 static package 14 pages, 161 contract objects, 114 paired controls, 59 UART destinations; 236 synthetic commands.
+PASS: regenerated 3 embedded assets and CSP; 91-input isolated candidate source inspection.
+
+=== combined-preview: exit 0 ===
+PASS: 3 wizards, all 12 reference entries, invalid input, failed holdout and correction, cancellation, local save, no calibration API writes, navigation and mobile layout. Simulation only.
+
+=== retest-test_browser_preview.py: exit 0 ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+
+=== retest-test_delivery_wizard_dom.py: exit 0 ===
+PASS: native embedded wizard DOM under hash CSP, six measured runs, bundle download, no historical wizard polling (synthetic API).
+
+=== retest-test_device_display_dom.py: exit 0 ===
+PASS: shared device display reads, six-field Done-only save, machine clock uses saved zone, stale write rejection, refresh, bounds, blank clock on signout, no network.
+
+=== retest-test_wifi_panel.py: exit 0 ===
+PASS: offline browser with mocked API; embedded network menu, scan/status/connect/forget, password field clearing and CSRF headers. Mock radio only.
+
+=== run_wp34_dashboard.py: exit 0 ===
+Embedded dashboard 207387 bytes; CSP hashes verified.
+769 exact graph bounds comparisons, including full history and missing values.
+PASS: shared time axis, independent scales, optional series and observed phase markers; missing values and invalid extra fields verified.
+PASS: coherent shot export and import, missing samples, exact ordinals, bounded and hostile file rejection.
+PASS: graph preferences round trip, invalid storage defaults, storage denial and no token persistence.
+PASS: display preference validation and storage, temperature conversion, untouched canonical exports.
+PASS: clock schema, projection, connection expiry, holdover, stale status and malformed reply rejection.
+PASS: clock preferences, storage denial, 12/24 hour display, Pacific daylight saving and cached formatter equivalence.
+PASS: bounded stop-target web values and revision encoding.
+PASS: 769 overlay comparison cases; identical scales, independent segments, no redundant live/reference reconstruction.
+150 point trace, explicit gaps, replacement, overwritten history, exact 64-bit cursors, invalid page rejection, serial requests, cancellation and timeout passed.
+39 fragmented dashboard responses; CSP, content length, host/origin checks, immutable flash asset, partial writes, cancellation and unauthenticated API denial verified.
+PASS: 10000 wall-clock projections, invalid epochs, offline/reconnect holdover, invalid resync, stale sync, correction, overflow, reboot.
+
+=== run_wp41_calibration.py: exit 0 ===
+4096 ADS1015 codes and 16384 MAX31855 codes: identical timestamp, value, validity and bus operation counts with/without optional raw evidence; failed reads clear receipts.
+1000 synthetic three-reference pressure fits and 1000 thermocouple offset fits passed independent reference calculations (48000 captured samples).
+7 denied permission masks, 12 invalid receipt cases, duplicate/stale/early receipts, noise, clock rollback, invalid policies, overlapping evidence, span, slope, offset and residual rejection passed.
+Compile-only replay entry: exact receipt count, successful replay, stale evidence and null buffer checks passed.
+PASS: sensor diagnostic endpoint access, method, capacity, freshness and 256 integrity combinations
+
+=== run_wp42_delivery.py: exit 0 ===
+1000 independent synthetic flow fits (6000 runs, 3600000 distinct windows across 50/60/100/120 edge rates), 1000 predictive-weight fits (6000 paired reference runs) passed.
+PASS: 60-Hz-normalized delivery fit with actual 50 Hz reference runs and mixed-rate sessions; intra-run rate change rejected.
+31 denied authorization combinations, 36 invalid/insufficient/model/residual cases, and two degraded-holdout rejection checks passed.
+Inert replay anchor: both model modes, null evidence, wrong run count and cleared rejected results passed.
+PASS: local reviewed delivery fit, verified A/B persistence, boot restore, incompatible baseline/policy rejection, interrupted record recovery and normalized pump-model application. Synthetic reference fixture only.
+PASS: live delivery capture timestamp markers, exact count/pressure samples, duplicate suppression, gap, changed shot/rate, invalid sensor, switch release and buffer limit rejection. Synthetic telemetry only.
+48300 bytes prepared for local review; no approval or calibration applied.
+48300 bytes prepared for local review; no approval or calibration applied.
+PASS: native wizard bundle matches existing GDI1 bytes; mixed boot rejected
+PASS: dashboard JSON interchange -> binary parser -> reviewed fit -> durable journal -> reboot pump model, corruption/truncation and denied permit. Synthetic reference data only.
+PASS: six-run browser wizard evidence validation, 10 invalid capture mutations, unmeasured reference rejection. Synthetic data only.
+PASS: source defaults, incomplete review refusal, five factory profile admission, pressure/temperature/timing cross-validation (host only)
+PASS: review manifest rejection, generated header syntax and startup compatibility checks; host test data only
+
+=== run_wp47_wizard_service.py: exit 0 ===
+2400 standalone existing/factory frozen holdouts, 400 batches each, reboot-local IDs, wrong mode/revision and duplicate rejection passed.
+100000 SPSC threaded transfers, full slot drops, stale/non-authorizing receipts, seven missing provenance permutations passed.
+1000 shadow sequences via receipt mailbox; 3000 prediction/measurement transitions and duplicate/wrong-revision rejection passed.
+7200 exact interval interpolation comparisons against checked public correction path passed.
+
+=== run_wp48_wizard_capture.py: exit 0 ===
+Capture recorder: exact stage boundary, session and ticket joins passed.
+12 complete actual shadow-controller sessions with service receipt mailbox, local authorization and schedule joins across all four event paths.
+Capture recorder: exact stage boundary, session and ticket joins passed.
+12 complete shadow sessions via coordinated measurement API, frozen predictions and controller receipts across all four event paths.
+1200 complete service sessions through trusted shadow records; 3200 captured training records; 3600 frozen holdouts; peak 120 retained windows; stale, duplicate, capacity and failed holdout rejection passed.
+Host sizeof service 8944, window 48; no heap allocation in service; standalone requires no capture pool.
+
+=== test_delivery_wizard_dom.py: exit 1 ===
+Traceback (most recent call last):
+  File "/tmp/gaggia-final/esp32-dev/tools/esp32_port/web/test_delivery_wizard_dom.py", line 39, in <module>
+    page.locator('#controlPanel').click();page.locator('#calibration').click();expect(page.locator('#wizardStatus')).to_contain_text('Use the guided delivery calibration above.')
+                                                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/sync_api/_generated.py", line 19319, in to_contain_text
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.to_contain_text(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        )
+        ^
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_assertions.py", line 229, in to_contain_text
+    await self._expect_impl(
+    ...<9 lines>...
+    )
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_assertions.py", line 85, in _expect_impl
+    raise AssertionError(
+        f"{out_message}\nActual value: {actual}{error_message} {format_call_log(result.get('log'))}"
+    )
+AssertionError: Locator expected to contain text 'Use the guided delivery calibration above.'
+Actual value: Calibration status unavailable. Local controls remain authoritative. 
+Call log:
+  - Expect "to_contain_text" with timeout 5000ms
+  - waiting for locator("#wizardStatus")
+    9 × locator resolved to <p role="status" id="wizardStatus">Calibration status unavailable. Local controls re…</p>
+      - unexpected value "Calibration status unavailable. Local controls remain authoritative."
+
+
+=== test_device_display_dom.py: exit 1 ===
+Traceback (most recent call last):
+  File "/tmp/gaggia-final/esp32-dev/tools/esp32_port/web/test_device_display_dom.py", line 20, in <module>
+    assert page.evaluate('fixture.displayPrefs')==dict(revision=1,zone=1,hour12=0,brightness=60,sleep_minutes=10,fahrenheit=1,return_home=1)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+=== test_machine_shadow: exit 0 ===
+PASS: storage handoff admission, cancellation, I/O completion, failure and held-switch release interlock across four line rates. No physical inhibit asserted.
+Auto-stop shadow integration: 4 line rates, time/volume completion, held-switch nonrestart, one-shot arming, local Done bridge receipts/expiry, physical release, profile precedence and sensor shutdown passed.
+Manual pressure: 4 line rates, pressure regulation, release, mode switch and sensor fault shutdown passed (shadow).
+4 exact transition samples; 4 mixed-phase exclusions; 4 restored whole-phase intervals; 4 canonical recipe recovery and repeat extraction checks; 4 held-pressure intervals excluded even after transport recovery.
+WP14 integrated relief completion and brew preemption: 4/4 passed
+WP16 adaptive shadow integration: manual pressure reduction before ready and after exhaustion, silent advisory, persistent counters, held-switch high warning; 4/4 warmup deferral, ready relief, lease cap, brew preemption, high-pressure guard, bounded retry, hot inhibit, sensor fault shutdown passed
+PASS: 4 held-switch cold starts with zero-rise refill and idle heat, 4 complete profiles with display/network loss and queued save, 8 steam/hot-water transitions, 4 storage retry cycles, 4 sensor recoveries with no automatic restart, 4 adjustable manual pulls, 4 interrupted-brew nonrestart cases, 4 held-switch storage completions, 4 rejected-commit shutdowns, 4 warm starts, 6080 integrated control releases
+
+=== test_native_wifi_panel: exit 0 ===
+PASS: R3 armed stop rendering, unavailable snapshot, and settings parent navigation.
+PASS: actual native panel service, exact SSID versus display alias, masked key entry, mode mapping, one-shot join, reset/release/timeout wiping.
+
+=== test_profile_dom.py: exit 0 ===
+Profile Studio DOM: named stage insertion, actual pointer drag, keyboard ramp edit, toggles remove all handles and restore values, filtered save passed.
+Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. Guided adaptive draft validation and explicit save/reopen also passed. Calibration frozen/actual units, both errors, uncertainty, one measurement and malformed-report clearing also passed. No actual target network.
+
+=== test_stop_preferences_dom.py: exit 0 ===
+PASS: blank initial and signed-out clock, authenticated target read, Done-only write, conflict rejection, explicit refresh, invalid target rejection, no network or browser errors.
+
+=== test_wifi_panel.py: exit 1 ===
+Traceback (most recent call last):
+  File "/tmp/gaggia-final/esp32-dev/tools/esp32_port/web/test_wifi_panel.py", line 43, in <module>
+    page.get_by_role('button',name='Scan for networks').click();expect(page.locator('#wifiStatus')).to_contain_text('Scan complete',timeout=10000)
+                                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/sync_api/_generated.py", line 19319, in to_contain_text
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.to_contain_text(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        )
+        ^
+    )
+    ^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_assertions.py", line 229, in to_contain_text
+    await self._expect_impl(
+    ...<9 lines>...
+    )
+  File "/opt/pyvenv/lib/python3.13/site-packages/playwright/_impl/_assertions.py", line 85, in _expect_impl
+    raise AssertionError(
+        f"{out_message}\nActual value: {actual}{error_message} {format_call_log(result.get('log'))}"
+    )
+AssertionError: Locator expected to contain text 'Scan complete'
+Actual value: Select a network 
+Call log:
+  - Expect "to_contain_text" with timeout 10000ms
+  - waiting for locator("#wifiStatus")
+    5 × locator resolved to <p role="status" id="wifiStatus">Fallback AP · 192.168.4.1 · No saved network</p>
+      - unexpected value "Fallback AP · 192.168.4.1 · No saved network"
+    - locator resolved to <p role="status" id="wifiStatus">Scanning…</p>
+    - unexpected value "Scanning…"
+    8 × locator resolved to <p role="status" id="wifiStatus">Select a network</p>
+      - unexpected value "Select a network"
+
+
+Full native browser/HTTPS fixture: not completed at packaging; no pass claimed.

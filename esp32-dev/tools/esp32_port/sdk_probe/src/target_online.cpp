@@ -88,7 +88,7 @@ void execute(const OnlineProfileService::Request& r,OnlineProfileService::Reply&
     // The service clears the reply after the previous receipt; never publish
     // an old recipe if fetch/conversion fails.
     out.ok=out.incompatible=false;if(!alive(r.deadline))return;
-    char url[160]{};if(r.catalog){std::snprintf(url,sizeof url,"%s/contents/profiles?ref=community",origin);CatalogParser parser(out.catalog);
+    char url[160]{};if(r.catalog){std::snprintf(url,sizeof url,"%s/contents/profiles?ref=community",origin);if(!out.catalog)return;CatalogParser parser(*out.catalog);
         out.ok=get(url,"application/vnd.github+json",r.deadline,[&](const char* b,size_t n){return parser.feed(b,n);})&&parser.complete();return;}
     if(!hexSha(r.entry.sha.data())||!r.entry.size||r.entry.size>NativeProfileJson::MaxBytes)return;
     // Exact-size, request-owned workspace. A low-memory failure is a failed

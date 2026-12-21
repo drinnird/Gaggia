@@ -59,7 +59,7 @@ public:
             wifiEntryPending_=false;
             context_=r.context;page_=r.page;catalog_.invalidate();graphId_=0;displayEdit_.close();
             if(page_==21){online_=false;offset_=0;openCatalog(api);}
-            if(page_==26)displayEdit_.open(now,prefs);
+            if(page_==26||page_==34||page_==32)displayEdit_.open(now,prefs);
             if(page_==31&&thermal){thermalDraft_=thermal->snapshot();thermalDirty_=false;thermalNotice_="Apply when idle";}
             forgetConfirmAt_=0;
             if(page_==27){wifiOffset_=0;wifiToken_=0;wifiNoticeAt_=0;}
@@ -106,11 +106,11 @@ public:
             if(page_==20&&idle){
                 if(c==1){navigate(21);}
                 else if(c==2){navigate(29);}
-                else if(c==3){navigate(26);}
-                else if(c>=4&&c<=6&&!ticket_){
+                else if(c==3){navigate(33);}
+                else if(((c>=5&&c<=6)||c==11||c==12)&&!ticket_){
                     if(stops.readable()){
-                        stopField_=static_cast<StopPreferenceEdit::Field>(c-4);const auto v=stops.value();
-                        stopDraft_=c==4?v.weightG:c==5?v.volumeMl:v.seconds;stopRevision_=stops.revision();
+                        const uint8_t stopId=c>=11?c-6:c;stopField_=static_cast<StopPreferenceEdit::Field>(stopId-4);const auto v=stops.value();
+                        stopDraft_=stopId==5?v.volumeMl:v.seconds;stopRevision_=stops.revision();
                         stopOpen_=stopPending_=true;stopOpened_=now;navigate(22);
                     }else note("Stop targets unavailable");
                 }
@@ -144,7 +144,8 @@ public:
                     }
                 }
             }else if(page_==22&&stopOpen_&&stopContext_==context_&&idle&&!ticket_&&now>=stopOpened_&&now-stopOpened_<30000000){
-                if(c>=1&&c<=4){const int delta=c==1?-5:c==2?-1:c==3?1:5;const uint32_t max=stopField_==StopPreferenceEdit::Time?120:200;
+                if(c==9){stopOpen_=false;navigate(20);}
+                else if(c>=1&&c<=4){const int delta=c==1?-5:c==2?-1:c==3?1:5;const uint32_t max=stopField_==StopPreferenceEdit::Time?120:200;
                     stopDraft_=uint32_t(std::max<int64_t>(1,std::min<int64_t>(max,int64_t(stopDraft_)+delta)));}
                 else if(c==5){uint32_t ticket=0;auto result=api.submitLocalStop(AutoStopMode::None,0,now,ticket);submit(result,ticket);stopOpen_=false;navigate(20);}
                 else if(c==6){
@@ -158,18 +159,23 @@ public:
                     }else note("Save unavailable");
                     stopOpen_=false;navigate(20);
                 }
-            }else if(page_==26&&idle){
-                if(c==11&&brewing){displayEdit_.close();navigate(32);}
-                else if(c==10&&thermal){displayEdit_.close();navigate(31);}
-                else if(c==9){displayEdit_.close();navigate(27);}
-                else if(c==7){displayEdit_.close();navigate(20);}
-                else if(((c>=1&&c<=8)||c==12)&&displayEdit_.context()){
-                    BenchTouchInput edge{displayEdit_.context(),26,c,1};displayEdit_.touch(now,edge,true,prefs,permit,deferredSaves);edge.edge=0;
+            }else if(page_==33&&idle){
+                if(c==1)navigate(20);
+                else if(c==2)navigate(26);
+                else if(c==3)navigate(34);
+                else if(c==4)navigate(27);
+                else if(c==5&&thermal)navigate(31);
+                else if(c==6&&brewing)navigate(32);
+            }else if((page_==26||page_==34)&&idle){
+                const uint8_t mapped=page_==26?((c>=3&&c<=5)||c==7||c==8?c:0):(c==1?7:c==2?1:c==3?2:c==4?8:0);
+                if(mapped==7){displayEdit_.close();navigate(33);}
+                else if(mapped&&displayEdit_.context()){
+                    BenchTouchInput edge{displayEdit_.context(),26,mapped,1};displayEdit_.touch(now,edge,true,prefs,permit,deferredSaves);edge.edge=0;
                     const auto result=displayEdit_.touch(now,edge,true,prefs,permit,deferredSaves);
-                    if(c==8){if(result.result==BenchTouchResult::Submitted){displaySaveWaiting_=true;note("Await local save");}else note(result.result==BenchTouchResult::Saved?"Saved":"Save unavailable");navigate(20);}
+                    if(mapped==8){if(result.result==BenchTouchResult::Submitted){displaySaveWaiting_=true;note("Await local save");}else note(result.result==BenchTouchResult::Saved?"Saved":"Save unavailable");navigate(33);}
                 }
             }else if(page_==31&&thermal){
-                if(c==1&&!thermalTicket_)navigate(26);
+                if(c==1&&!thermalTicket_)navigate(33);
                 else if(wifiIdle&&thermalDraft_.revision&&!thermalTicket_&&!thermal->pending()){
                     if(c==2&&thermalDraft_.value.steamC>110){--thermalDraft_.value.steamC;thermalDirty_=true;}
                     else if(c==3&&thermalDraft_.value.steamC<140){++thermalDraft_.value.steamC;thermalDirty_=true;}
@@ -177,7 +183,13 @@ public:
                     else if(c==5){uint32_t ticket=0;if(thermal->submit(thermalDraft_.revision,thermalDraft_.value,ticket)){thermalTicket_=ticket;thermalNotice_="Waiting for controller";}else{thermalDraft_=thermal->snapshot();thermalDirty_=false;thermalNotice_="Changed elsewhere - review";}}
                 }
             }else if(page_==32&&brewing){
-                if(c==1)navigate(26);
+                if(c==1)navigate(33);
+                else if(c>=6&&c<=8&&idle&&displayEdit_.context()){
+                    const uint8_t mapped=c==6?6:c==7?12:8;
+                    BenchTouchInput edge{displayEdit_.context(),26,mapped,1};displayEdit_.touch(now,edge,true,prefs,permit,deferredSaves);edge.edge=0;
+                    const auto result=displayEdit_.touch(now,edge,true,prefs,permit,deferredSaves);
+                    if(c==8){if(result.result==BenchTouchResult::Submitted){displaySaveWaiting_=true;note("Await local save");}else note(result.result==BenchTouchResult::Saved?"Saved":"Save unavailable");navigate(33);}
+                }
                 else if(wifiIdle&&brewing->revision()&&!brewing->pending()){
                     auto v=brewing->value();
                     if(c==2){v.prefill^=1;brewing->submit(bank,brewing->revision(),bank.generation(),v,now);}
@@ -187,7 +199,7 @@ public:
                 const auto& scan=operationalWifiScan();
                 const auto join=operationalWifiJoinState();
                 const bool joining=join==RejoinState::Connecting||join==RejoinState::Restoring;
-                if(c==11){if(joining)cancelOperationalWifiJoin(now);navigate(26);}
+                if(c==11){if(joining)cancelOperationalWifiJoin(now);navigate(33);}
                 else if(c>=1&&c<=3&&wifiIdle&&!joining&&wifiToken_==scan.token()){
                     const auto* row=scan.row(wifiToken_,wifiOffset_+c-1);
                     if(row&&row->supported){
@@ -242,7 +254,21 @@ public:
             else if(s.selectedId){const auto* rec=bank.find(s.selectedId);if(rec&&rec->revision==s.selectedRevision)name={rec->name.bytes.data(),rec->name.size};}
             else if(s.selectedRevision&&!s.temporaryConsumed)name=s.selectedRevision==onlineRevision_?std::string_view(onlineName_.bytes.data(),onlineName_.size):std::string_view("Temporary profile");
             else name="Select profile";
-            frame=homeWire(now,s,s.idleTarget,0.5f,name,prefs.readable(),prefs.value(),clock,stops.readable(),stops.value());
+            frame=homeWire(now,s,s.idleTarget,0.5f,name,prefs.readable(),prefs.value(),clock,stops.readable(),stops.value(),false);
+            const bool volumeArmed=fresh&&idle&&s.armedStopMode==AutoStopMode::Volume&&s.armedStopValue;
+            const bool timeArmed=fresh&&idle&&s.armedStopMode==AutoStopMode::Time&&s.armedStopValue;
+            if(volumeArmed)frame.integer(HmiField::VolumeTarget,s.armedStopValue," mL");else frame.text(HmiField::VolumeTarget,"--");
+            if(timeArmed)frame.integer(HmiField::TimeTarget,s.armedStopValue," s");else frame.text(HmiField::TimeTarget,"--");
+            frame.command(volumeArmed?"volume.bco=8648":"volume.bco=6437");
+            frame.command(volumeArmed?"volume.pco=61342":"volume.pco=33971");
+            frame.command(volumeArmed?"volume.font=5":"volume.font=2");
+            frame.command(timeArmed?"time.bco=8648":"time.bco=6437");
+            frame.command(timeArmed?"time.pco=61342":"time.pco=33971");
+            frame.command(timeArmed?"time.font=5":"time.font=2");
+            frame.command(volumeArmed?"vollabel.bco=8648":"vollabel.bco=6437");
+            frame.command(volumeArmed?"vollabel.pco=61342":"vollabel.pco=33971");
+            frame.command(timeArmed?"timlabel.bco=8648":"timlabel.bco=6437");
+            frame.command(timeArmed?"timlabel.pco=61342":"timlabel.pco=33971");
             if(idle&&(stops.pending()||prefs.pending()))frame.text(HmiField::Status,"Await local save");
             else if(idle&&notice_&&now>=noticeAt_&&now-noticeAt_<3000000)frame.text(HmiField::Status,notice_);
         }else if(page_==21){
@@ -272,23 +298,28 @@ public:
         }else if(page_==22){
             if(!stopOpen_||!idle||now<stopOpened_||now-stopOpened_>=30000000){stopOpen_=false;navigate(20);}
             else frame=stopEditWire(unsigned(stopField_),stopDraft_);
-        }else if(page_==26){frame=displayWire(prefs.readable(),displayEdit_.context()?displayEdit_.draft():prefs.value());frame.command(thermal?"tsw 10,1":"tsw 10,0");frame.command(brewing?"tsw 11,1":"tsw 11,0");}
+        }else if(page_==33){frame.command(thermal?"tsw 5,1":"tsw 5,0");frame.command(brewing?"tsw 6,1":"tsw 6,0");}
+        else if(page_==26){frame=displayWire(prefs.readable(),displayEdit_.context()?displayEdit_.draft():prefs.value());}
+        else if(page_==34){const auto p=displayEdit_.context()?displayEdit_.draft():prefs.value();constexpr const char* zones[]={"UTC","Pacific","Mountain","Central","Eastern","London","Paris","Tokyo","Sydney"};const bool valid=prefs.readable()&&DisplayPreferenceJournal::valid(p);frame.text(HmiField::DateZone,valid?zones[p.zone]:"");frame.text(HmiField::DateFormat,valid?(p.hour12?"12-hour":"24-hour"):"");}
         else if(page_==31){
-            if(!thermal){navigate(26);}else{
+            if(!thermal){navigate(33);}else{
                 if(!thermalDirty_&&!thermalTicket_)thermalDraft_=thermal->snapshot();
                 if(thermalDraft_.revision){frame.integer(HmiField::SteamTarget,thermalDraft_.value.steamC," C");frame.text(HmiField::BrewDelta,thermalDraft_.value.delta?"On":"Off");}
                 else{frame.text(HmiField::SteamTarget,"");frame.text(HmiField::BrewDelta,"");}
-                frame.text(HmiField::ThermalStatus,thermalTicket_?"Waiting for controller":thermalDirty_?"Unsaved draft":thermal->durable()?"Stored values":thermalNotice_?thermalNotice_:"Unavailable");
+                frame.text(HmiField::ThermalStatus,thermalTicket_?"Waiting for controller":thermalDirty_?"Unsaved draft":thermalNotice_&&std::string_view(thermalNotice_)=="Controller rejected"?thermalNotice_:thermal->durable()?"":thermalNotice_?thermalNotice_:"Unavailable");
                 frame.command(wifiIdle&&thermalDraft_.revision&&!thermalTicket_&&!thermal->pending()?"tsw 5,1":"tsw 5,0");
             }
         }
         else if(page_==32){
-            if(!brewing){navigate(26);}else{
+            if(!brewing){navigate(33);}else{
                 const auto v=brewing->value();const auto* record=bank.find(v.id);
                 const bool valid=record&&record->revision==v.recipeRevision;
                 const auto alias=valid?control::displayAlias({record->name.bytes.data(),record->name.size}):control::displayAlias("Choose startup profile");
                 frame.text(HmiField::StartupProfile,alias.data());frame.text(HmiField::BasketPrefill,v.prefill?"On":"Off");
-                frame.text(HmiField::BrewingStatus,brewing->pending()?"Waiting for controller":!valid?"Startup profile changed":brewing->fallback()?"Factory fallback":brewing->durable()?"Stored values":"RAM - not stored");
+                frame.text(HmiField::BrewingStatus,brewing->pending()?"Waiting for controller":!valid?"Startup profile changed":brewing->fallback()?"Factory fallback":brewing->durable()?"":"RAM - not stored");
+                const auto p=displayEdit_.context()?displayEdit_.draft():prefs.value();
+                const bool displayValid=prefs.readable()&&DisplayPreferenceJournal::valid(p);
+                frame.text(HmiField::BrewReturn,displayValid?(p.returnHome?"On":"Off"):"");frame.text(HmiField::BrewTimer,displayValid?(p.shotTimer?"On":"Off"):"");
                 frame.command(wifiIdle&&brewing->revision()&&!brewing->pending()?"tsw 2,1":"tsw 2,0");
                 frame.command(wifiIdle&&brewing->revision()&&!brewing->pending()&&live->selectedId&&!live->selectedManual?"tsw 3,1":"tsw 3,0");
             }

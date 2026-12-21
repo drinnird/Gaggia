@@ -111,8 +111,10 @@ static void autoStopIntegration(){
         bridge.consume(r.now+500001,r.machine,released);assert(bridge.take(receipt)&&receipt.ticket==ticket&&receipt.context==1&&receipt.outcome==HmiStopOutcome::Expired);
         assert(bridge.submit({2,AutoStopMode::Weight,40,r.now},ticket));bridge.consume(r.now,r.machine,released);assert(bridge.take(receipt)&&receipt.outcome==HmiStopOutcome::Rejected);
         assert(bridge.submit({3,AutoStopMode::Time,1,r.now},ticket));bridge.consume(r.now,r.machine,released);assert(bridge.take(receipt)&&receipt.ticket==ticket&&receipt.context==3&&receipt.outcome==HmiStopOutcome::Applied);
+        assert(r.machine.armedStopMode()==AutoStopMode::Time&&r.machine.armedStopValue()==1);
         r.run(100000);assert(!r.demand().pump);
         r.brew=true;r.until(MachineMode::Brew);auto start=r.now;
+        assert(r.machine.armedStopMode()==AutoStopMode::None&&r.machine.armedStopValue()==0);
         assert(!r.machine.armAutomaticStop(AutoStopMode::Time,2,released));
         r.until(MachineMode::ShotComplete,1100000);assert(r.now-start>=1000000&&r.now-start<=1005000&&!r.demand().pump);
         auto clicks=r.pump.stats().activations;r.run(200000);assert(r.pump.stats().activations==clicks);

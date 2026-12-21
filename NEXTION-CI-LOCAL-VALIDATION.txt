@@ -1,0 +1,79 @@
+Verified 562 development files and audited legacy source. Extra development files: []
+PASS: 14 native pages; 161 runtime contract objects (original IDs preserved); 3 appended local helper objects; 114 paired touch controls; 59 global UART text destinations.
+PASS: all visual bounds valid, zero intersecting visible component rectangles, no graph rectangle overlay, all postinitialize page reports, exact original keyboard timer prefix, manual query order and range retained.
+LIMIT: static source/package checks only; Nextion compiler, actual font metrics, serial timing and panel behavior NOT tested.
+PASS: 236 offline synthetic commands checked for field capacity and framing. No panel connected.
+--- r3-test_hmi_graph_display.log
+Graph transport: 3937 trace/mask combinations; bounded line coordinates, gap and invalid samples, cursor and window validation passed.
+Display edit: all six fields, Done/Back, reboot, concurrent web update, stale touch, expiry, denied admission and cycling bounds passed.
+Manual selection: pressure and flow through real profile mailbox, busy physical switch, controller receipt, malformed and out-of-policy requests passed. No pull started.
+--- r3-test_hmi_page_wire.log
+HMI wire: 256 byte cases (93 accepted), bounded fail-closed batches, blank clock and stale telemetry, readiness, C/F, saved targets, catalog tokens, display preferences, retained summary, Wi-Fi scan projection passed.
+--- r3-test_live_display.log
+Live display: 131 partial-write interleavings; 1201 legacy pressure encoding checks; snapshot, stale-data, page framing, fault and consecutive-shot tests passed
+--- r3-test_machine_shadow.log
+PASS: storage handoff admission, cancellation, I/O completion, failure and held-switch release interlock across four line rates. No physical inhibit asserted.
+Auto-stop shadow integration: 4 line rates, time/volume completion, held-switch nonrestart, one-shot arming, local Done bridge receipts/expiry, physical release, profile precedence and sensor shutdown passed.
+Manual pressure: 4 line rates, pressure regulation, release, mode switch and sensor fault shutdown passed (shadow).
+4 exact transition samples; 4 mixed-phase exclusions; 4 restored whole-phase intervals; 4 canonical recipe recovery and repeat extraction checks; 4 held-pressure intervals excluded even after transport recovery.
+WP14 integrated relief completion and brew preemption: 4/4 passed
+WP16 adaptive shadow integration: manual pressure reduction before ready and after exhaustion, silent advisory, persistent counters, held-switch high warning; 4/4 warmup deferral, ready relief, lease cap, brew preemption, high-pressure guard, bounded retry, hot inhibit, sensor fault shutdown passed
+PASS: 4 held-switch cold starts with zero-rise refill and idle heat, 4 complete profiles with display/network loss and queued save, 8 steam/hot-water transitions, 4 storage retry cycles, 4 sensor recoveries with no automatic restart, 4 adjustable manual pulls, 4 interrupted-brew nonrestart cases, 4 held-switch storage completions, 4 rejected-commit shutdowns, 4 warm starts, 6080 integrated control releases
+--- r3-test_native_wifi_panel.log
+PASS: R3 armed stop rendering, unavailable snapshot, and settings parent navigation.
+PASS: actual native panel service, exact SSID versus display alias, masked key entry, mode mapping, one-shot join, reset/release/timeout wiping.
+{
+  "sha256": "2589571015662a86c7e179e910f881e4841c904ea72b6f864d3acab52dc89928",
+  "series_mark": 100,
+  "direction_raw": 1,
+  "model_crc_hex": "bcc1495b",
+  "header_editor_version": "1.65.1",
+  "pages": 35,
+  "native_pages": 14,
+  "components": 164,
+  "paired_controls": 114,
+  "pictures": 30,
+  "fonts": [
+    {
+      "id": 0,
+      "height": 12,
+      "sha256": "eb73aa94d274e385c3948293deb21f894677a38af25b4a0627294321f08c9947",
+      "glyph_count": 224
+    },
+    {
+      "id": 1,
+      "height": 16,
+      "sha256": "5a8b7ec693d5dcb0e545580ff509183107c5dab8ad4ec81964e9f4a02de78b64",
+      "glyph_count": 224
+    },
+    {
+      "id": 2,
+      "height": 20,
+      "sha256": "c98ac57bb81cc4e677cec4aa53ce25c62f73197dd1ca132dda24cd567f1f81e4",
+      "glyph_count": 224
+    },
+    {
+      "id": 3,
+      "height": 32,
+      "sha256": "110833f1a8f9271fea3c9ac8e48173c9deba3cdb8883bd97ebff27be70ed9d76",
+      "glyph_count": 224
+    },
+    {
+      "id": 4,
+      "height": 24,
+      "sha256": "d6cf810bdafd8e8458c758dd2e4c3540473e0be208bf53697c8722e0771b814f",
+      "glyph_count": 224
+    },
+    {
+      "id": 5,
+      "height": 20,
+      "sha256": "fe876154095e73cb97f67b6e23cc99505d8894e31a199cffc228f5833e0d4aa3",
+      "glyph_count": 224
+    }
+  ],
+  "status": "structural/semantic pass only; not physical validation"
+}
+PASS rejected tampered 20.pa : page 20/home: event scripts differ
+PASS rejected tampered main.HMI : device series/direction mismatch
+No Editor, hardware, or TFT compilation performed in these tests.
+Real Editor / ESP32 cross-compile / GitHub Actions / panel / machine: NOT RUN

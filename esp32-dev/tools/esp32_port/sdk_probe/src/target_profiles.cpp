@@ -24,6 +24,7 @@
 namespace gaggia::target {WifiSaveState operationalWifiSaveState();bool requestOperationalWifiSave(uint64_t,bool);bool operationalWifiStoragePending();JournalResult flushOperationalWifiSave(const MaintenanceStoragePermit&);void cancelOperationalWifiSave();bool peekTelemetry(LiveTelemetry&);const webbench::ScanSession& operationalWifiScan();bool operationalWifiReady();bool startOperationalWifiScan(uint64_t);webbench::ClockReading readOperationalClock(uint64_t);bool readPressureDiagnostic(SensorDiagnostic&);bool readTemperatureDiagnostic(SensorDiagnostic&);bool peekPressure(SamplePublication&);bool peekTemperature(SamplePublication&);}
 #include <LittleFS.h>
 #include <esp_system.h>
+#include "runtime_calibration_service.h"
 namespace {
 using namespace gaggia::target;
 PhaseLimits limits{12,12,100,200,180000,85,98};
@@ -47,8 +48,11 @@ ProfileSlotIo settingSlots("/littlefs/settings-a.bin","/littlefs/settings-b.bin"
 PersistenceOwner persistence(journal,settingsJournal);
 RuntimeStorageHandoff storageHandoff;
 LiveDeliveryCapture deliveryCapture;
+RuntimeCalibrationService runtimeCalibration;
+ProfileSlotIo runtimeDeliverySlots("/littlefs/delivery-a.bin","/littlefs/delivery-b.bin");
 // Boot correlation only, not an authorization token. Generated on first capture request.
 char deliveryBootId[17]{};
+void ensureCalibrationBootId(){if(!deliveryBootId[0]){uint32_t words[2]{};esp_fill_random(words,sizeof words);snprintf(deliveryBootId,sizeof deliveryBootId,"%08lx%08lx",static_cast<unsigned long>(words[0]),static_cast<unsigned long>(words[1]));}}
 RuntimeStorageAuthority storageAuthority{};
 bool ordinaryStorage=false;
 bool storageAvailable(){return ordinaryStorage||storageAuthority.valid();}
@@ -103,16 +107,23 @@ ProfileApiReply routeDevicePreferences(const ProfileApiRequest& req,const Verifi
         }else return {405,0};
         return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
     }
+    if(runtimeCalibration.handles(req.path)){
+        if(!access.authenticated)return {401,0};
+        if(!access.read)return {403,0};
+        ensureCalibrationBootId();LiveTelemetry live{};(void)peekTelemetry(live);
+        return runtimeCalibration.handle(req,access,now,live,storageAvailable()&&storageHandoff.state()==StorageHandoffState::Idle,deliveryCapture,deliveryBootId,out,cap);
+    }
     constexpr std::string_view capturePath="/api/v1/calibration/delivery-capture";
     if(req.path==capturePath||req.path.substr(0,capturePath.size()+1)=="/api/v1/calibration/delivery-capture/"){
         if(!access.authenticated)return {401,0};
         if(!access.read)return {403,0};
         if(!req.body.empty())return {400,0};
         if(!out||cap<512)return {507,0};
-        if(!deliveryBootId[0]){uint32_t words[2]{};esp_fill_random(words,sizeof words);snprintf(deliveryBootId,sizeof deliveryBootId,"%08lx%08lx",static_cast<unsigned long>(words[0]),static_cast<unsigned long>(words[1]));}
+        ensureCalibrationBootId();
         auto suffix=req.path.substr(capturePath.size());
         if(req.method==ApiMethod::Post){
             if(!access.write||!access.sameOrigin||!access.csrf)return {403,0};
+            if(runtimeCalibration.captureExclusive())return {409,0};
             LiveTelemetry live{};
             if(suffix=="/start"){if(!peekTelemetry(live)||!deliveryCapture.begin(now,live))return {409,0};}
             else if(suffix=="/finish"){if(!peekTelemetry(live)||!deliveryCapture.finish(now,live))return {409,0};}
@@ -179,6 +190,7 @@ bool stageRuntimeStorageAuthority(const RuntimeStorageAuthority& authority){
     if(shadowLaunchState()!=LaunchState::Dormant||storageAvailable()||!authority.valid())return false;
     storageAuthority=authority;return true;
 }
+bool stageRuntimeCalibration(const RuntimeCalibrationPolicy& policy,const PumpCalibration& base,const DeliveryBootInput& input){return shadowLaunchState()==LaunchState::Dormant&&runtimeCalibration.configure(policy,base,input);}
 bool stageOrdinaryRuntimeStorage(){if(shadowLaunchState()!=LaunchState::Dormant||storageAvailable())return false;ordinaryStorage=true;return true;}
 void discardRuntimeStorageAuthority(){if(shadowLaunchState()==LaunchState::Dormant){storageAuthority={};ordinaryStorage=false;}}
 // Trusted service-owner endpoints only; external authentication not installed.
@@ -276,7 +288,8 @@ void pollRuntimeStorage(uint64_t now){
         (status.settings==DurabilityState::NoRecord&&settings.revision>1)||
         (thermal.revision>1&&!thermalApi.durable())||
         (brewingPreferences.revision()>1&&!brewingPreferences.durable());
-    const bool dirty=(settingsDirty&&(!failedStorage||revisions!=failedStorageRevisions))||stopPreferences.pending()||displayPreferences.pending()||machineName.pending()||operationalWifiStoragePending();
+    if(storageHandoff.state()==StorageHandoffState::Idle&&runtimeCalibration.expired(now))runtimeCalibration.finish(false);
+    const bool dirty=(settingsDirty&&(!failedStorage||revisions!=failedStorageRevisions))||stopPreferences.pending()||displayPreferences.pending()||machineName.pending()||operationalWifiStoragePending()||runtimeCalibration.pending();
     // Ordinary mode requests a save, not actuation permission. Only the
     // controller enters Storage after revoking output grants, and cannot
     // resume until all synchronous I/O has returned and switches release.
@@ -301,11 +314,24 @@ void pollRuntimeStorage(uint64_t now){
     if(state==StorageHandoffState::Requested){if(!requested||!held||expired)storageHandoff.cancel();return;}
     if(state==StorageHandoffState::Active){
         if(!requested||!held||expired){storageHandoff.complete(false);return;}
+        if(runtimeCalibration.pending()&&(!fresh||!live.switchesReleased||live.view.fault!=MachineFault::None)){storageHandoff.complete(false);return;}
         if(!fresh||live.view.mode!=MachineMode::Storage||live.view.grant.allowed||!live.switchesReleased)return;
         // Same service owner, no concurrent profile or preference mutation.
         // Recheck held contact immediately before and after blocking I/O.
         if(!heldNow()){storageHandoff.complete(false);return;}
-        MaintenanceStoragePermit permit{true,true,true,live.view};PersistenceResult r{};
+        MaintenanceStoragePermit permit{true,true,true,live.view};
+        if(runtimeCalibration.pending()){
+            SamplePublication latest{};SensorDiagnostic raw{};
+            if(runtimeCalibration.work()==RuntimeCalibrationService::Work::Point){
+                const bool pressure=runtimeCalibration.pressureSelected();
+                if(!(pressure?peekPressure(latest):peekTemperature(latest)))latest={};
+                if(!(pressure?readPressureDiagnostic(raw):readTemperatureDiagnostic(raw)))raw={};
+            }
+            const auto result=runtimeCalibration.step(now,permit,latest,raw,runtimeDeliverySlots);
+            if(result!=RuntimeCalibrationService::Step::Waiting)storageHandoff.complete(result==RuntimeCalibrationService::Step::Ok&&heldNow());
+            return;
+        }
+        PersistenceResult r{};
         gaggia_storage_link_check(false,bootRuntimeConfig(),{},permit,r);
         // These are independent journal records: report each own verified
         // result, and a failed overall maintenance receipt if any fail.
@@ -317,7 +343,7 @@ void pollRuntimeStorage(uint64_t now){
         storageHandoff.complete(ok(r.profiles)&&ok(r.settings)&&ok(stop)&&ok(display)&&ok(name)&&ok(wifi)&&heldNow());return;
     }
     if(state==StorageHandoffState::FinishedOk||state==StorageHandoffState::FinishedFailed){
-        if(!storageReceiptSent){if(state==StorageHandoffState::FinishedFailed){stopPreferences.cancelPending();displayPreferences.cancelPending();machineName.cancelPending();cancelOperationalWifiSave();}storageReceiptSent=true;if(!ordinaryStorage)a.completed(a.context,state==StorageHandoffState::FinishedOk&&held);else {retryStorageAfter=now+5000000;failedStorage=state==StorageHandoffState::FinishedFailed;failedStorageRevisions=revisions;}}
+        if(!storageReceiptSent){const bool calibrationWork=runtimeCalibration.pending();runtimeCalibration.finish(state==StorageHandoffState::FinishedOk);if(!calibrationWork&&state==StorageHandoffState::FinishedFailed){stopPreferences.cancelPending();displayPreferences.cancelPending();machineName.cancelPending();cancelOperationalWifiSave();}storageReceiptSent=true;if(!ordinaryStorage)a.completed(a.context,state==StorageHandoffState::FinishedOk&&held);else {retryStorageAfter=now+5000000;if(!calibrationWork){failedStorage=state==StorageHandoffState::FinishedFailed;failedStorageRevisions=revisions;}}}
         // No repeated transaction until the physical request is released.
         if(ordinaryStorage||!requested){storageHandoff.clear();storageRequestLatched=false;}
     }

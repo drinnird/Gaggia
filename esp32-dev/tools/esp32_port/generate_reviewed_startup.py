@@ -46,7 +46,7 @@ EVIDENCE = (
 
 def template():
     return {'schema': 1, **{k: dict.fromkeys(v) for k, v in FIELDS.items()},
-            'deliverySource': None, 'reviewConfirmed': False, 'reviewEvidence': dict.fromkeys(EVIDENCE)}
+            'deliverySource': None, 'runtimeCalibration': None, 'reviewConfirmed': False, 'reviewEvidence': dict.fromkeys(EVIDENCE)}
 
 
 def require(ok, message):
@@ -68,7 +68,7 @@ def literal(value, kind, name):
 
 
 def generate(doc):
-    require(type(doc) is dict and doc.get('schema') == 1 and set(doc) == set(template()), 'Invalid reviewed configuration schema')
+    require(type(doc) is dict and doc.get('schema') == 1 and (set(doc) == set(template()) or set(doc) == set(template())-{'runtimeCalibration'}), 'Invalid reviewed configuration schema')
     lines = ['#pragma once', '// Generated from explicit local review. Not a qualification certificate.',
              'inline bool loadReviewedLocalConfig(gaggia::target::MachineSettings& c,',
              '    gaggia::target::Pcbv3aOutputApproval& output, gaggia::target::DeliveryBootInput& delivery){']
@@ -94,6 +94,22 @@ def generate(doc):
               '    delivery.review.requireUsableDomain=true;',
               '    delivery.useLocalImport=' + ('true;' if doc['deliverySource']=='local-import' else 'false;'),
               '    return gaggia::target::reviewedStartupConsistent(c)&&output.allowed()&&delivery.review.allowed();', '}', '']
+    rc=doc.get('runtimeCalibration')
+    lines += ['#define GAGGIA_REVIEWED_RECALIBRATION 1','inline bool loadReviewedRuntimeCalibration(gaggia::target::RuntimeCalibrationPolicy& out){','    out={};']
+    if rc is not None:
+        require(type(rc) is dict and set(rc)=={'pressure','temperature','pump','reviewReference'}, 'Invalid recalibration section')
+        ref=rc['reviewReference'];require(isinstance(ref,str) and 1<=len(ref.strip())<=256 and not any(ord(c)<32 for c in ref),'Actual reference procedure review required')
+        require(type(rc['pump']) is bool and (not rc['pump'] or doc['deliverySource']=='stored'),'Runtime pump recalibration requires stored delivery startup source')
+        fields=('minReferenceSpan','minInteriorFraction','minSlope','maxSlope','maxResidual','maxAbsOffset')
+        for sensor in ('pressure','temperature'):
+            q=rc[sensor]
+            if q is None:continue
+            require(type(q) is dict and set(q)==set(fields),sensor+': all reviewed fit limits required')
+            vals=[literal(q[k],'d',sensor+'.'+k) for k in fields]
+            require(q['minReferenceSpan']>0 and 0<q['minInteriorFraction']<=.5 and 0<q['minSlope']<=q['maxSlope'] and q['maxResidual']>=0 and q['maxAbsOffset']>=0,sensor+': invalid fit limits')
+            lines.append('    out.'+sensor+'={'+','.join(vals)+'};')
+        lines += ['    out.reviewed=true;', '    out.pump='+('true;' if rc['pump'] else 'false;'), '    return out.valid();','}']
+    else:lines += ['    return true;','}']
     # Review references are explicit inputs, not verified by this generator.
     digest = hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(',',':')).encode()).hexdigest()
     lines.insert(2, '// Review manifest SHA256: ' + digest)

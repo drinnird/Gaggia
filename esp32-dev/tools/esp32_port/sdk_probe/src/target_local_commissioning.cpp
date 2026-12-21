@@ -12,6 +12,9 @@ extern "C" bool gaggia_read_local_commissioning(gaggia::target::BootStoragePermi
 #if __has_include("reviewed_local_config.h")
     local.config=legacyStartupDefaults();
     if(ESP.getFlashChipSize()!=4194304UL||!loadReviewedLocalConfig(local.config,local.output,local.delivery))return false;
+#if defined(GAGGIA_REVIEWED_RECALIBRATION)
+    if(!loadReviewedRuntimeCalibration(local.recalibration))return false;
+#endif
     local.ordinaryStorage=true;
     local.delivery.review.requireUsableDomain=true;
     // Only the existing three actuator pads. Verify their output latches are

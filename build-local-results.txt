@@ -1,0 +1,123 @@
+Local host and synthetic-browser checks only; not ESP32 compilation or qualification.
+
+=== chart.log: 0 ===
+PASS: actual adaptive SVG phase clicks, distinct fields, exact save, reopen, mobile width, no JS errors
+
+
+=== compile_orchestration.log: 0 ===
+Preserved primary SDK outputs in disposable project
+Compile-only additional target: esp32-wroom-peripheral-commissioning
+Compile and partition audit PASS: esp32-wroom-peripheral-commissioning
+Compile-only additional target: esp32-wroom-local-commissioned
+Compile and partition audit PASS: esp32-wroom-local-commissioned
+.Preserved primary SDK outputs in disposable project
+Compile-only additional target: esp32-wroom-peripheral-commissioning
+Compile and partition audit PASS: esp32-wroom-peripheral-commissioning
+Compile-only additional target: esp32-wroom-local-commissioned
+Saved failed linker map: esp32-wroom-local-commissioned-failed-link.map.gz
+..Preserved primary SDK outputs in disposable project
+Compile-only additional target: esp32-wroom-peripheral-commissioning
+..Saved failed linker map: esp32-wroom-sdk-probe-failed-link.map.gz
+.Preserved primary SDK outputs in disposable project
+Compile-only additional target: esp32-wroom-peripheral-commissioning
+Compile and partition audit PASS: esp32-wroom-peripheral-commissioning
+Compile-only additional target: esp32-wroom-local-commissioned
+Compile and partition audit PASS: esp32-wroom-local-commissioned
+.Preserved primary SDK outputs in disposable project
+Compile-only additional target: esp32-wroom-peripheral-commissioning
+Compile and partition audit PASS: esp32-wroom-peripheral-commissioning
+Compile-only additional target: esp32-wroom-local-commissioned
+Compile and partition audit PASS: esp32-wroom-local-commissioned
+.Preserved primary SDK outputs in disposable project
+Compile-only additional target: esp32-wroom-peripheral-commissioning
+.
+----------------------------------------------------------------------
+Ran 9 tests in 0.044s
+
+OK
+
+
+=== cost_guard.log: 0 ===
+PASS: five injected host failures/timeouts block all SDK subprocesses and release output; diagnostic reports/archives retained. No actual SDK or firmware build.
+
+
+=== editor.log: 0 ===
+PASS: global stop in recipe settings, selected learning-phase controls, explicit template customization, remove metadata without losing phases, save exact 38g stop, no JS errors
+
+
+=== isolated_source.log: 0 ===
+PASS: isolated source staging, forbidden source/symbols, distinct package identity, provenance, authority, layout and checksum rejection fixtures. No SDK or firmware.
+
+
+=== nextion_fixture.log: 0 ===
+PASS: 236 offline synthetic commands checked for field capacity and framing. No panel connected.
+
+
+=== nextion_package.log: 0 ===
+PASS: 14 native pages; 161 runtime contract objects (original IDs preserved); 3 appended local helper objects; 114 paired touch controls; 59 global UART text destinations.
+PASS: all visual bounds valid, zero intersecting visible component rectangles, no graph rectangle overlay, all postinitialize page reports, exact original keyboard timer prefix, manual query order and range retained.
+LIMIT: static source/package checks only; Nextion compiler, actual font metrics, serial timing and panel behavior NOT tested.
+
+
+=== partition.log: 0 ===
+test_all_single_bit_table_corruption (__main__.TestBudget.test_all_single_bit_table_corruption) ... ok
+test_bad_padding_truncation (__main__.TestBudget.test_bad_padding_truncation) ... ok
+test_exact (__main__.TestBudget.test_exact) ... ok
+test_recomputed_checksum_layout_errors (__main__.TestBudget.test_recomputed_checksum_layout_errors) ... ok
+test_size_report (__main__.TestBudget.test_size_report) ... ok
+test_symbols (__main__.TestBudget.test_symbols) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.021s
+
+OK
+
+
+=== release_gate.log: 0 ===
+PASS: 71-stage release-gate synthetic fixture; 21 rejection cases (flat ZIP, diagnostics, provenance, image, authority and checksum). No actual firmware or device.
+
+
+=== test_browser_preview.py.log: no completion receipt ===
+PASS: standalone offline HTML, demo login rejection/admission, synthetic live readings and trace, stale telemetry, profile create, settings receipt, calibration form, session revocation, CSV/JSON download, reference overlay/import and malformed reference rejection, zero HTTP(S) requests; graph preference controls and reset.
+
+
+=== test_delivery_wizard_dom.py.log: 0 ===
+pressure
+temperature reject
+temperature accept
+pump
+run 1
+run 2
+run 3
+run 4
+run 5
+run 6
+PASS: native wizard interface with simulated responses: all three capture/fit/save workflows, rejected middle reference, explicit approval, simulated restart, responsive layout, no script/CSP errors.
+PASS: native embedded wizard DOM under hash CSP, six measured runs, bundle download, no historical wizard polling (synthetic API).
+
+
+=== test_native_web.py.log: no completion receipt ===
+
+
+=== test_profile_dom.py.log: 0 ===
+Profile Studio DOM: named stage insertion, actual pointer drag, keyboard ramp edit, toggles remove all handles and restore values, filtered save passed.
+Real Chromium DOM under embedded hash CSP, synthetic API: create/edit/revisit, v2 temperature fields, phase duplication/reordering/removal, favorites, pending/busy/applied selection, export, raw duplicate import, UTF-8 and size rejection, native file import, lost write, stale draft, explicit copy, delete, hidden queued cancellation, logout; community inspection, exact raw file, invalid UTF-8/oversize/duplicate rejection and no mutation; max one in-flight request. Guided adaptive draft validation and explicit save/reopen also passed. Calibration frozen/actual units, both errors, uncertainty, one measurement and malformed-report clearing also passed. No actual target network.
+
+
+=== test_runtime_calibration_dom.py.log: 0 ===
+pressure
+temperature reject
+temperature accept
+pump
+run 1
+run 2
+run 3
+run 4
+run 5
+run 6
+PASS: native wizard interface with simulated responses: all three capture/fit/save workflows, rejected middle reference, explicit approval, simulated restart, responsive layout, no script/CSP errors.
+
+
+=== test_wifi_panel.py.log: 0 ===
+PASS: offline browser with mocked API; embedded network menu, scan/status/connect/forget, password field clearing and CSRF headers. Mock radio only.
+

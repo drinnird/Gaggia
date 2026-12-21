@@ -1,0 +1,15 @@
+row0.txt=""
+row1.txt=""
+row2.txt=""
+info0.txt=""
+info1.txt=""
+info2.txt=""
+pg.txt=""
+token.txt=""
+status.txt=""
+machine.txt=""
+vis 8,0
+tsw 15,0
+tsw 16,0
+tsw 17,0
+sendme

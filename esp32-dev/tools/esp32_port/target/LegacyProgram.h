@@ -208,6 +208,8 @@ public:
     }
     template<class Pump> void tickManual(uint64_t now,SessionInput in,const BrewCommand& command,Pump& backend){program_.end();brew_->tick(now,in,command,backend);}
     bool armStop(AutoStopMode mode,uint32_t value,AutoStopLimits limits){return brew_->armStop(mode,value,limits);}
+    AutoStopMode armedStopMode()const{return brew_->armedStopMode();}
+    uint32_t armedStopValue()const{return brew_->armedStopValue();}
     control::Grant grant()const{return brew_->grant();}
     template<class Pump> void abort(uint64_t now,Pump& backend){brew_->abort(now,backend);program_.end();}
     bool pressureHeld()const{return brew_->pressureHeld();}

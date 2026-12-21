@@ -36,7 +36,8 @@ with sync_playwright() as p:
     page=browser.new_page(accept_downloads=True);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.evaluate(mock);page.set_content(html)
     page.get_by_label('Owner password').fill('synthetic-only');page.get_by_role('button',name='Sign in',exact=True).click()
-    page.locator('#calibration').click();expect(page.locator('#wizardStatus')).to_contain_text('Use the guided delivery calibration above.')
+    page.locator('#controlPanel').click();page.locator('#calibration').click();expect(page.locator('#wizardStatus')).to_contain_text('Use the guided delivery calibration above.')
+    page.locator('#deliveryPrepareNext').click()
     for i in range(6):
         page.locator('#deliveryBegin').click();expect(page.locator('#deliveryFinish')).to_be_enabled()
         page.locator('#deliveryFinish').click();expect(page.locator('#deliveryVolume')).to_be_enabled()
@@ -49,3 +50,7 @@ with sync_playwright() as p:
     assert not errors,errors
     browser.close()
 print('PASS: native embedded wizard DOM under hash CSP, six measured runs, bundle download, no historical wizard polling (synthetic API).')
+
+# Reuse this existing mandatory browser stage for the native save workflow.
+import subprocess,sys
+subprocess.run([sys.executable,"-B",str(HERE/"test_runtime_calibration_dom.py")],check=True,timeout=90)

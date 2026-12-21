@@ -25,7 +25,16 @@ with tempfile.TemporaryDirectory() as tmp:
     t=Path(tmp);(t/'reviewed_local_config.h').write_text(generate(d))
     # Compile the real startup adapter against host SDK declarations, no link or execution.
     subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DGAGGIA_LOCAL_COMMISSIONED_RUNTIME=1','-fsyntax-only','-I',str(t),'-idirafter',str(HERE/'runtime_bench_tests/commissioning_stubs'),'-idirafter',str(HERE/'runtime_bench_tests/sdk_stubs'),str(HERE/'sdk_probe/src/target_local_commissioning.cpp')],check=True)
-    exe=t/'defaults'
+    rc=copy.deepcopy(d);rc['deliverySource']='stored'
+    q=dict(zip(('minReferenceSpan','minInteriorFraction','minSlope','maxSlope','maxResidual','maxAbsOffset'),(1,.2,.5,200,1,5)))
+    rc['runtimeCalibration']={'pressure':q,'temperature':q,'pump':True,'reviewReference':'HOST TEST ONLY'}
+    (t/'reviewed_local_config.h').write_text(generate(rc))
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DGAGGIA_LOCAL_COMMISSIONED_RUNTIME=1','-fsyntax-only','-I',str(t),'-idirafter',str(HERE/'runtime_bench_tests/commissioning_stubs'),'-idirafter',str(HERE/'runtime_bench_tests/sdk_stubs'),str(HERE/'sdk_probe/src/target_local_commissioning.cpp')],check=True)
+    for bad in (dict(rc,deliverySource='local-import'),dict(rc,runtimeCalibration=dict(rc['runtimeCalibration'],reviewReference=''))):
+        try: generate(bad)
+        except ValueError: pass
+        else: raise AssertionError('Invalid runtime review accepted')
+    exe=t/'defaults' 
     subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror',str(HERE/'target/test_legacy_startup_defaults.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print('PASS: review manifest rejection, generated header syntax and startup compatibility checks; host test data only')

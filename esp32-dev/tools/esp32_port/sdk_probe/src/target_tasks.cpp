@@ -81,6 +81,7 @@ bool stageQualifiedController(const MachineSettings&,const Pcbv3aOutputApproval&
 void discardQualifiedController();
 bool stageRuntimeStorageAuthority(const RuntimeStorageAuthority&);
 bool stageOrdinaryRuntimeStorage();
+bool stageRuntimeCalibration(const RuntimeCalibrationPolicy&,const PumpCalibration&,const DeliveryBootInput&);
 void discardRuntimeStorageAuthority();
 bool stageOperationalEnrollment(const EnrollmentInput&,bool);
 bool stageOperationalStoredEnrollment(const uint8_t*,size_t,bool,bool);
@@ -168,5 +169,6 @@ extern "C" __attribute__((noinline)) unsigned gaggia_qualified_runtime_boot_prot
 extern "C" __attribute__((noinline)) unsigned gaggia_local_commissioned_boot(const gaggia::target::BootStoragePermit& permit,const gaggia::target::LocalCommissioning& local,gaggia::target::DeliveryPreview& preview){
     using namespace gaggia::target;preview={};
     if(!permit.allowed()||!local.valid())return unsigned(OperationalBootResult::Denied);
+    if(local.recalibration.valid()&&(!local.ordinaryStorage||!stageRuntimeCalibration(local.recalibration,local.config.calibration,local.delivery)))return unsigned(OperationalBootResult::Denied);
     return unsigned(startOperationalShadowInterfaces(permit,nullptr,nullptr,0,false,&local.config,&local.output,&local.delivery,&preview,local.ordinaryStorage?nullptr:&local.maintenance,nullptr,local.ordinaryStorage?nullptr:&local.enrollment,local.initialEnrollment,local.ordinaryStorage));
 }

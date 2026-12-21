@@ -12,7 +12,7 @@ with sync_playwright() as p:
     expect(page.locator('#machineClock')).to_have_text('')
     page.locator('#password').fill('demo');page.get_by_role('button',name='Sign in',exact=True).click()
     expect(page.locator('#machineClock')).to_contain_text('Network time',timeout=10000)
-    page.get_by_role('button',name='Machine settings',exact=True).click()
+    page.locator('#controlPanel').click();page.get_by_role('button',name='Machine settings',exact=True).click()
     field=page.locator('#stopPrefField');value=page.locator('#stopPrefValue');done=page.locator('#stopPrefDone');status=page.locator('#stopPrefStatus')
     expect(value).to_have_value('40',timeout=10000);field.select_option('volume');value.fill('65');page.wait_for_timeout(1600);assert page.evaluate('fixture.stopPrefs.volume_ml')==60
     done.click();expect(done).to_be_enabled(timeout=10000);expect(status).to_have_text('Saved targets');assert page.evaluate('fixture.stopPrefs.volume_ml')==65

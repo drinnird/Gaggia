@@ -32,7 +32,16 @@ public:
     bool present()const{return ready()&&active_>=0;}
     float coefficient()const{return coefficient_;}
     template<class Io> JournalResult boot(Io& io,const PumpCalibration& baseline,const DeliveryBootReview& review,const BootStoragePermit& permit){
-        if(!permit.allowed()||!review.allowed()||ready_)return JournalResult::Busy;
+        if(!permit.allowed())return JournalResult::Busy;
+        return load(io,baseline,review);
+    }
+    template<class Io> JournalResult openForMaintenance(Io& io,const PumpCalibration& baseline,const DeliveryBootReview& review,const MaintenanceStoragePermit& permit){
+        if(!permit.allowed())return JournalResult::Busy;
+        return load(io,baseline,review);
+    }
+private:
+    template<class Io> JournalResult load(Io& io,const PumpCalibration& baseline,const DeliveryBootReview& review){
+        if(!review.allowed()||ready_)return JournalResult::Busy;
         if(!baseline.valid())return JournalResult::Corrupt;
         auto a=inspect(io,0,baseline,review),b=inspect(io,1,baseline,review);
         if(a.status==SlotRead::IoError||b.status==SlotRead::IoError)return JournalResult::IoError;
@@ -41,12 +50,24 @@ public:
         active_=a.valid&&(!b.valid||a.seq>=b.seq)?0:1;auto c=active_==0?a:b;
         baseline_=baseline;sequence_=c.seq;coefficient_=c.value;ready_=true;return JournalResult::Ok;
     }
+public:
     template<class Io> JournalResult fitAndCommit(Io& io,const FlowEvidenceRun* runs,size_t count,const DeliveryBootReview& review,const BootStoragePermit& permit,DeliveryPreview& preview){
         preview={};if(!permit.allowed()||!review.allowed())return JournalResult::Busy;
         if(!ready())return JournalResult::Unavailable;
         // Recompute from independent, interval-matched reference data, not an
         // arbitrary number supplied by a web field or a previous preview.
         preview=previewFlowDelivery(runs,count,baseline_,review.policy,review.evidencePermit);
+        return commitEvaluated(io,review,preview);
+    }
+    // Called only with a firmware-generated result, in the exclusive storage
+    // owner. Never expose a coefficient setter to the HTTP request parser.
+    template<class Io> JournalResult commitReviewed(Io& io,const DeliveryBootReview& review,const MaintenanceStoragePermit& permit,DeliveryPreview& preview){
+        if(!permit.allowed()||!review.allowed())return JournalResult::Busy;
+        if(!ready())return JournalResult::Unavailable;
+        return commitEvaluated(io,review,preview);
+    }
+private:
+    template<class Io> JournalResult commitEvaluated(Io& io,const DeliveryBootReview& review,DeliveryPreview& preview){
         if(preview.status!=DeliveryStatus::AcceptedPreview)return JournalResult::Corrupt;
         if(!admit(baseline_,static_cast<float>(preview.candidate),review)){preview.status=DeliveryStatus::ModelOutsidePolicy;return JournalResult::Corrupt;}
         const auto value=static_cast<float>(preview.candidate);
@@ -57,6 +78,7 @@ public:
         if(io.matches(dest,bytes.data(),bytes.size())!=SlotMatch::Equal){uncertain_=true;return JournalResult::VerifyFailed;}
         active_=dest;++sequence_;coefficient_=value;return JournalResult::Ok;
     }
+public:
     bool apply(PumpCalibration& calibration,const DeliveryBootReview& review,const BootStoragePermit& permit)const{
         if(!permit.allowed()||!review.allowed()||!present()||!same(calibration,baseline_)||!admit(baseline_,coefficient_,review))return false;
         calibration.zeroFlowPerClick=coefficient_;return true;
