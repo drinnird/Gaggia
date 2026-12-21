@@ -4,7 +4,7 @@
 namespace gaggia::target {
 // Fixed schema, no user-controlled strings, no HTML, no actuator commands.
 // Bounded encoder for Core-0 service owner, not an HTTP endpoint.
-inline const char* modeName(MachineMode v){switch(v){case MachineMode::Startup:return "startup";case MachineMode::Idle:return "idle";case MachineMode::Brew:return "brew";case MachineMode::Steam:return "steam";case MachineMode::HotWater:return "hot_water";case MachineMode::ShotComplete:return "shot_complete";case MachineMode::WaitBrewRelease:return "wait_brew_release";case MachineMode::WaitRelease:return "wait_release";case MachineMode::Recover:return "recover";case MachineMode::Critical:return "critical";case MachineMode::Storage:return "storage";case MachineMode::Rinse:return "rinse";}return "unknown";}
+inline const char* modeName(MachineMode v){switch(v){case MachineMode::Startup:return "startup";case MachineMode::Idle:return "idle";case MachineMode::Brew:return "brew";case MachineMode::Steam:return "steam";case MachineMode::HotWater:return "hot_water";case MachineMode::ShotComplete:return "shot_complete";case MachineMode::WaitBrewRelease:return "wait_brew_release";case MachineMode::WaitRelease:return "wait_release";case MachineMode::Recover:return "recover";case MachineMode::Critical:return "critical";case MachineMode::Storage:return "storage";case MachineMode::Rinse:return "rinse";case MachineMode::PumpMaintenance:return "pump_maintenance";}return "unknown";}
 inline const char* shotEndName(ShotEnd e){switch(e){case ShotEnd::None:return "none";case ShotEnd::Running:return "running";case ShotEnd::ProfileComplete:return "profile_complete";case ShotEnd::SwitchReleased:return "switch_released";case ShotEnd::ModeChanged:return "mode_changed";case ShotEnd::Fault:return "fault";case ShotEnd::Unknown:return "unknown";}return "unknown";}
 inline const char* faultName(MachineFault f){switch(f){case MachineFault::None:return "none";case MachineFault::Sensor:return "sensor";case MachineFault::Timing:return "timing";case MachineFault::Pump:return "pump";case MachineFault::Planner:return "planner";case MachineFault::Configuration:return "configuration";case MachineFault::Stop:return "stop";}return "unknown";}
 inline void jsonNumber(char (&out)[24],bool valid,float value){
@@ -26,7 +26,8 @@ inline bool appendRecipeSource(int n,char* out,size_t cap,uint32_t id,uint32_t r
 inline bool telemetryJson(uint64_t now,const LiveTelemetry* s,char* out,size_t cap,const AdaptiveRuntimeReport* observer=nullptr){
     if(!out||!cap)return false;
     if(!s||!displayFresh(now,*s))return jsonDone(std::snprintf(out,cap,"{\"schema\":1,\"fresh\":false}"),out,cap);
-    char p[24],t[24],f[24],w[24],v[24],pump[24];
+    char p[24],t[24],f[24],w[24],v[24],pump[24],idle[24];
+    jsonNumber(idle,s->committed&&s->idleTarget>0,s->idleTarget);
     jsonNumber(p,s->committed&&displaySample(now,s->pressure,s->pressureAge),s->pressure.value);
     jsonNumber(t,s->committed&&displaySample(now,s->temperature,s->tempAge),s->temperature.value);
     const bool estimated=s->committed&&s->shotAvailable&&s->shot.valid;
@@ -34,7 +35,7 @@ inline bool telemetryJson(uint64_t now,const LiveTelemetry* s,char* out,size_t c
     const auto& g=s->view.grant;
     jsonNumber(pump,s->committed&&(!g.allowed||(g.issued<=now&&now<g.expires&&g.demand.pump>=0&&g.demand.pump<=100)),g.allowed?g.demand.pump:0.f);
     const char* heat=s->committed&&logicalHeatKnown(g,now)?(g.allowed&&g.demand.heat?"1":"0"):"null";
-    int n=std::snprintf(out,cap,"{\"schema\":1,\"fresh\":true,\"age_us\":%llu,\"mode\":\"%s\",\"fault\":\"%s\",\"pressure_bar\":%s,\"temperature_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"logical_heater_request\":%s,\"shot_id\":\"%llu\",\"shot_elapsed_us\":%llu,\"shot_state\":\"%s\",\"pressure_held\":%s}",static_cast<unsigned long long>(now-s->captured),modeName(s->view.mode),faultName(s->view.fault),p,t,f,w,v,pump,heat,static_cast<unsigned long long>(s->shotId),static_cast<unsigned long long>(s->shotUs),shotEndName(s->shotEnd),s->view.pressureHeld?"true":"false");
+    int n=std::snprintf(out,cap,"{\"schema\":1,\"fresh\":true,\"age_us\":%llu,\"mode\":\"%s\",\"fault\":\"%s\",\"pressure_bar\":%s,\"temperature_c\":%s,\"idle_target_c\":%s,\"estimated_flow_ml_s\":%s,\"estimated_weight_g\":%s,\"estimated_water_ml\":%s,\"logical_pump_pct\":%s,\"logical_heater_request\":%s,\"shot_id\":\"%llu\",\"shot_elapsed_us\":%llu,\"shot_state\":\"%s\",\"pressure_held\":%s}",static_cast<unsigned long long>(now-s->captured),modeName(s->view.mode),faultName(s->view.fault),p,t,idle,f,w,v,pump,heat,static_cast<unsigned long long>(s->shotId),static_cast<unsigned long long>(s->shotUs),shotEndName(s->shotEnd),s->view.pressureHeld?"true":"false");
     if(!appendRecipeSource(n,out,cap,s->source.recipeId,s->source.recipeRevision,s->source.adaptive))return false;
     if(s->shotRunning&&s->source.adaptive&&s->source.phaseKnown){
         char stamp[24]{};

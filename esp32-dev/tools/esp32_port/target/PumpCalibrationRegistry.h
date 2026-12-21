@@ -19,7 +19,9 @@ public:
     using Image=std::array<uint8_t,ImageSize>;
     PumpCalibrationRegistry(PumpCalibration factory,uint32_t factoryRevision,unsigned edgeRate,const Policy& policy):factory_(factory),policy_(policy),factoryRevision_(factoryRevision),edgeRate_(edgeRate),high_(factoryRevision){}
     bool configured()const{return factoryRevision_&&policy_.valid(factory_)&&(edgeRate_==factory_.mainsHz||edgeRate_==2*factory_.mainsHz);}
+    bool matchesConfiguration(const PumpCalibration& factory,uint32_t factoryRevision,unsigned edgeRate)const{return configured()&&factoryRevision_==factoryRevision&&edgeRate_==edgeRate&&sameBaseline(factory_,factory);}
     uint32_t generation()const{return generation_;}
+    bool canRollback()const{return !uncertain_&&generation_&&generation_!=UINT32_MAX&&!pending_.revision&&(active_.revision||previous_.revision);}
     uint32_t observationRevision()const{return !uncertain_&&active_.revision?active_.revision:factoryRevision_;}
     bool recoveryRequired()const{return uncertain_;}
     uint32_t highestRevision()const{return high_;}
@@ -41,7 +43,7 @@ public:
     bool stage(uint32_t expected,const WizardCaptureService& service,const ReviewPermit& permit){
         if(uncertain_||!configured()||!permit.allowed()||expected!=generation_||pending_.revision)return false;
         const auto* candidate=service.reviewedCandidate(policy_);
-        if(!candidate||!compatible(*candidate)||candidate->revision<=high_)return false;
+        if(!candidate||!service.comparisonMatches(observationRevision(),observationModel())||!compatible(*candidate)||candidate->revision<=high_)return false;
         pending_=*candidate;return true;
     }
     bool approve(uint32_t expected,uint32_t revision,const ReviewPermit& permit){

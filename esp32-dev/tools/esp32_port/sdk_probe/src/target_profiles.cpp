@@ -25,6 +25,7 @@ namespace gaggia::target {WifiSaveState operationalWifiSaveState();bool requestO
 #include <LittleFS.h>
 #include <esp_system.h>
 #include "runtime_calibration_service.h"
+#include "../../target/OperationalPumpService.h"
 namespace {
 using namespace gaggia::target;
 PhaseLimits limits{12,12,100,200,180000,85,98};
@@ -49,6 +50,12 @@ PersistenceOwner persistence(journal,settingsJournal);
 RuntimeStorageHandoff storageHandoff;
 LiveDeliveryCapture deliveryCapture;
 RuntimeCalibrationService runtimeCalibration;
+std::unique_ptr<wizard::OperationalPumpService> operationalPump;
+ProfileSlotIo automatedPumpSlots("/littlefs/pump-wizard-a.bin","/littlefs/pump-wizard-b.bin");
+HmiSlot<PumpDeliveryCurve> pumpCurveHandoff;
+bool wizardStorage=false;
+bool pumpAvailable(){return !runtimeCalibration.pending()&&deliveryCapture.state()!=LiveDeliveryCapture::State::Recording&&(storageHandoff.state()==StorageHandoffState::Idle||wizardStorage);}
+
 ProfileSlotIo runtimeDeliverySlots("/littlefs/delivery-a.bin","/littlefs/delivery-b.bin");
 // Boot correlation only, not an authorization token. Generated on first capture request.
 char deliveryBootId[17]{};
@@ -73,6 +80,15 @@ MachineNameService<ProfileSlotIo> machineName(nameSlots);
 // UI edits stage data; the controller independently withdraws demands
 // and owns the Storage transition before service I/O.
 ProfileApiReply routeDevicePreferences(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* out,size_t cap){
+    if(wizard::OperationalPumpService::handles(req.path)){
+        if(!access.authenticated)return {401,0};
+        if(!access.read)return {403,0};
+        if(!operationalPump){
+            if(req.method!=ApiMethod::Get||req.path!="/api/v1/calibration/automated"||!req.body.empty())return {409,0};
+            BoundedTextWriter w{out,cap};w.append("{\"simulation\":false,\"ready\":false,\"active\":false,\"outcome\":\"idle\",\"saved_revision\":1,\"fixture_ml\":0,\"fixture_g\":0,\"stage_progress\":0,\"state\":0,\"kind\":0,\"stage\":0,\"total\":0,\"session\":\"0\",\"ticket\":\"0\",\"expected_ml\":0,\"flow_level\":0,\"wizard\":{\"schema\":1,\"available\":false}}");return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
+        }
+        return operationalPump->handle(req,access,now,pumpAvailable(),out,cap);
+    }
     if(req.path=="/api/v1/machine-name")return machineName.handle(req,access,storageAvailable(),out,cap);
     if(req.path=="/api/v1/wifi/save"||req.path=="/api/v1/wifi/forget"){
         if(!access.authenticated)return {401,0};
@@ -111,7 +127,7 @@ ProfileApiReply routeDevicePreferences(const ProfileApiRequest& req,const Verifi
         if(!access.authenticated)return {401,0};
         if(!access.read)return {403,0};
         ensureCalibrationBootId();LiveTelemetry live{};(void)peekTelemetry(live);
-        return runtimeCalibration.handle(req,access,now,live,storageAvailable()&&storageHandoff.state()==StorageHandoffState::Idle,deliveryCapture,deliveryBootId,out,cap);
+        return runtimeCalibration.handle(req,access,now,live,storageAvailable()&&storageHandoff.state()==StorageHandoffState::Idle&&(!operationalPump||!operationalPump->active()),deliveryCapture,deliveryBootId,out,cap);
     }
     constexpr std::string_view capturePath="/api/v1/calibration/delivery-capture";
     if(req.path==capturePath||req.path.substr(0,capturePath.size()+1)=="/api/v1/calibration/delivery-capture/"){
@@ -123,7 +139,7 @@ ProfileApiReply routeDevicePreferences(const ProfileApiRequest& req,const Verifi
         auto suffix=req.path.substr(capturePath.size());
         if(req.method==ApiMethod::Post){
             if(!access.write||!access.sameOrigin||!access.csrf)return {403,0};
-            if(runtimeCalibration.captureExclusive())return {409,0};
+            if(runtimeCalibration.captureExclusive()||(operationalPump&&operationalPump->active()))return {409,0};
             LiveTelemetry live{};
             if(suffix=="/start"){if(!peekTelemetry(live)||!deliveryCapture.begin(now,live))return {409,0};}
             else if(suffix=="/finish"){if(!peekTelemetry(live)||!deliveryCapture.finish(now,live))return {409,0};}
@@ -219,7 +235,18 @@ JournalResult restoreBootDelivery(MachineSettings& config,const DeliveryBootInpu
     auto resolved=input;resolved.useLocalImport=false;resolved.captureBundle=bytes.get();resolved.captureBundleSize=n;
     return restoreDeliveryCalibration(io,config.calibration,resolved,permit,preview);
 }
+bool restoreOperationalPump(const wizard::OperationalPumpPolicy& policy,const MachineSettings& config,const BootStoragePermit& permit){
+    if(!policy.reviewed)return true;
+    if(!ordinaryStorage||!policy.valid(config)||operationalPump)return false;
+    operationalPump.reset(new(std::nothrow) wizard::OperationalPumpService(policy,config.calibration));
+    if(!operationalPump)return false;
+    const auto r=operationalPump->boot(automatedPumpSlots,permit);
+    return r==JournalResult::Ok||r==JournalResult::Empty;
+}
+wizard::OperationalPumpLink* operationalPumpLink(){return operationalPump?&operationalPump->link():nullptr;}
+bool takeOperationalPumpCurve(PumpDeliveryCurve& c){return pumpCurveHandoff.take(c);}
 bool applyBootMachinePreferences(MachineShadow& machine){
+    if(operationalPump&&!machine.installDeliveryCurve(operationalPump->curve()))return false;
     if(!thermalJournal.ready()||!bootProfile.id)return false;
     const auto p=thermalJournal.value();
     return machine.applyThermalPreferences(float(p.steamC),p.delta!=0,{},true)&&machine.applyBasketPrefill(brewingPreferences.value().prefill!=0,{},true)&&selection.loadStartup(machine,bootProfile);
@@ -289,7 +316,10 @@ void pollRuntimeStorage(uint64_t now){
         (thermal.revision>1&&!thermalApi.durable())||
         (brewingPreferences.revision()>1&&!brewingPreferences.durable());
     if(storageHandoff.state()==StorageHandoffState::Idle&&runtimeCalibration.expired(now))runtimeCalibration.finish(false);
-    const bool dirty=(settingsDirty&&(!failedStorage||revisions!=failedStorageRevisions))||stopPreferences.pending()||displayPreferences.pending()||machineName.pending()||operationalWifiStoragePending()||runtimeCalibration.pending();
+    const bool ordinaryDirty=(settingsDirty&&(!failedStorage||revisions!=failedStorageRevisions))||stopPreferences.pending()||displayPreferences.pending()||machineName.pending()||operationalWifiStoragePending()||runtimeCalibration.pending();
+    const bool wizardActive=operationalPump&&operationalPump->active();
+    const bool wizardSave=operationalPump&&operationalPump->savePending();
+    const bool dirty=wizardActive?wizardSave:ordinaryDirty;
     // Ordinary mode requests a save, not actuation permission. Only the
     // controller enters Storage after revoking output grants, and cannot
     // resume until all synchronous I/O has returned and switches release.
@@ -305,21 +335,27 @@ void pollRuntimeStorage(uint64_t now){
     const bool fresh=peekTelemetry(live)&&live.committed&&displayFresh(now,live);
     if(state==StorageHandoffState::Idle){
         storageReceiptSent=false;
-        if(requested&&!storageRequestLatched&&held&&fresh&&live.switchesReleased&&live.view.mode==MachineMode::Idle&&live.view.rinse==RinseState::Disarmed){
-            if(storageHandoff.request()){storageRequestLatched=true;storageRequestedAt=now;}
+        if(requested&&!storageRequestLatched&&held&&fresh&&live.switchesReleased&&(wizardSave?live.view.mode==MachineMode::PumpMaintenance:live.view.mode==MachineMode::Idle)&&live.view.rinse==RinseState::Disarmed){
+            if(storageHandoff.request()){wizardStorage=wizardSave;storageRequestLatched=true;storageRequestedAt=now;}
         }
         return;
     }
     const bool expired=now<storageRequestedAt||now-storageRequestedAt>5000000;
-    if(state==StorageHandoffState::Requested){if(!requested||!held||expired)storageHandoff.cancel();return;}
+    if(state==StorageHandoffState::Requested){if(!requested||!held||expired||(wizardStorage&&!wizardSave))storageHandoff.cancel();return;}
     if(state==StorageHandoffState::Active){
-        if(!requested||!held||expired){storageHandoff.complete(false);return;}
+        if(!requested||!held||expired||(wizardStorage&&!wizardSave)){storageHandoff.complete(false);return;}
         if(runtimeCalibration.pending()&&(!fresh||!live.switchesReleased||live.view.fault!=MachineFault::None)){storageHandoff.complete(false);return;}
         if(!fresh||live.view.mode!=MachineMode::Storage||live.view.grant.allowed||!live.switchesReleased)return;
         // Same service owner, no concurrent profile or preference mutation.
         // Recheck held contact immediately before and after blocking I/O.
         if(!heldNow()){storageHandoff.complete(false);return;}
         MaintenanceStoragePermit permit{true,true,true,live.view};
+        if(wizardStorage){
+            const auto result=operationalPump->write(automatedPumpSlots,permit,now);
+            if(result==JournalResult::Busy&&!operationalPump->saveWritten())return;
+            const bool ok=(result==JournalResult::Ok||result==JournalResult::Unchanged)&&heldNow();
+            storageHandoff.complete(ok&&pumpCurveHandoff.put(operationalPump->curve()));return;
+        }
         if(runtimeCalibration.pending()){
             SamplePublication latest{};SensorDiagnostic raw{};
             if(runtimeCalibration.work()==RuntimeCalibrationService::Work::Point){
@@ -343,6 +379,7 @@ void pollRuntimeStorage(uint64_t now){
         storageHandoff.complete(ok(r.profiles)&&ok(r.settings)&&ok(stop)&&ok(display)&&ok(name)&&ok(wifi)&&heldNow());return;
     }
     if(state==StorageHandoffState::FinishedOk||state==StorageHandoffState::FinishedFailed){
+        if(wizardStorage){if(!storageReceiptSent){operationalPump->storageFinished(state==StorageHandoffState::FinishedOk);storageReceiptSent=true;}storageHandoff.clear();storageRequestLatched=false;wizardStorage=false;retryStorageAfter=now+5000000;return;}
         if(!storageReceiptSent){const bool calibrationWork=runtimeCalibration.pending();runtimeCalibration.finish(state==StorageHandoffState::FinishedOk);if(!calibrationWork&&state==StorageHandoffState::FinishedFailed){stopPreferences.cancelPending();displayPreferences.cancelPending();machineName.cancelPending();cancelOperationalWifiSave();}storageReceiptSent=true;if(!ordinaryStorage)a.completed(a.context,state==StorageHandoffState::FinishedOk&&held);else {retryStorageAfter=now+5000000;if(!calibrationWork){failedStorage=state==StorageHandoffState::FinishedFailed;failedStorageRevisions=revisions;}}}
         // No repeated transaction until the physical request is released.
         if(ordinaryStorage||!requested){storageHandoff.clear();storageRequestLatched=false;}
@@ -426,7 +463,7 @@ namespace gaggia::target {bool peekTelemetry(LiveTelemetry&);bool readShotSummar
 namespace {
 gaggia::target::WebSessions webSessions({"gaggia.local","https://gaggia.local",900000000,28800000000ULL,1000000,10});
 bool readRuntimeStatus(gaggia::target::OperationalStatus& out){out={gaggia::target::shadowLaunchState(),gaggia::target::shadowTaskHealth(),gaggia::target::readOperationalEnrollmentStatus(),persistence.status(bank,settingsMailbox.snapshot())};return true;}
-gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage,gaggia::target::readAdaptiveRuntimeReport,readRuntimeStatus});
+gaggia::target::MonitorApi monitorApi({gaggia::target::peekTelemetry,gaggia::target::readShotSummary,gaggia::target::readShotPage,gaggia::target::readAdaptiveRuntimeReport,readRuntimeStatus},&bank);
 // Screening envelope from WP26 fixture, not hardware safety limits.
 gaggia::target::CommunityPreviewApi communityApi({80000,100000,12000,8000,180000,200000,100000,30000,5000});
 #if !defined(GAGGIA_LOCAL_COMMISSIONED_RUNTIME) || GAGGIA_LOCAL_COMMISSIONED_RUNTIME != 1
@@ -471,8 +508,9 @@ void pollProfileService(){profileApi.pollSelection();hmiSelection.poll(static_ca
     LiveTelemetry live{};TraceSummary summary{};
     const bool have=peekTelemetry(live),haveSummary=readShotSummary(summary);
     const auto now=static_cast<uint64_t>(esp_timer_get_time());
+    if(operationalPump)operationalPump->poll(now,pumpAvailable());
     if(deliveryCapture.state()==LiveDeliveryCapture::State::Recording)deliveryCapture.observe(now,live);
     // No qualified maintenance window yet. This is the same fail-closed
     // permit passed to the authenticated web preference route.
-    nativePanel.poll(now,profileApi,bank,stopPreferences,displayPreferences,limits,have?&live:nullptr,haveSummary?&summary:nullptr,readShotPage,{},readOperationalClock(now),&thermalApi,&brewingPreferences,&operationalOnlineProfiles(),storageAvailable(),operationalMachineName().data());
+    nativePanel.poll(now,profileApi,bank,stopPreferences,displayPreferences,limits,have?&live:nullptr,haveSummary?&summary:nullptr,readShotPage,{},readOperationalClock(now),&thermalApi,&brewingPreferences,&operationalOnlineProfiles(),storageAvailable(),operationalMachineName().data(),operationalPump.get());
 } WebSessions& profileWebSessionsForLocalAuth(){return webSessions;} HeaderAuthenticatedProfileApi& profileHeadersForTransport(){return headerApi;} }

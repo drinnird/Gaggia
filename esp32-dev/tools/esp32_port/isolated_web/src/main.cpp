@@ -36,6 +36,7 @@
 #include "../../target/PersistenceOwner.h"
 #include "../../target/FactoryProfiles.h"
 #include "SyntheticBrewRuntime.h"
+#include "SyntheticPumpWizard.h"
 #include "IsolatedApEndpoint.h"
 #include "IsolatedHmac.h"
 static_assert(ESP_ARDUINO_VERSION==ESP_ARDUINO_VERSION_VAL(2,0,17),"Pinned SDK");
@@ -182,9 +183,10 @@ bool live(LiveTelemetry& out){out=latest;return true;}
 bool summary(TraceSummary& out){return trace.summary(out);}
 TraceRead tracePage(uint64_t id,uint64_t ordinal,TracePage& out){return trace.page(id,ordinal,out);}
 bool status(OperationalStatus& out){out=runtime;return true;}
-MonitorApi monitor({live,summary,tracePage,nullptr,status});
+MonitorApi monitor({live,summary,tracePage,nullptr,status},&bank);
 CommunityPreviewApi community({80000,100000,12000,8000,180000,200000,100000,30000,5000});
 wizard::WizardUiApi calibration;
+TestPumpNvs pumpCalibrationIo;SyntheticPumpWizard pumpWizard(calibration);
 struct WebRuntime {
     WebSessions sessions{{authority,origin,900000000,28800000000ULL,1000000,10,true}};
     AuthenticatedProfileApi auth{sessions,profile,&monitor,&community,&settings,&calibration,&temporaryProfiles};
@@ -257,9 +259,10 @@ void usbScanList(){
 void clearPending(){wipeWifi(pendingWifi.record);pendingWifi=WifiPending{};}
 ProfileApiReply networkReply(char* out,size_t cap,const char* text,unsigned status=200){size_t n=strlen(text);if(n>=cap)return {500,0};memcpy(out,text,n);return {status,n};}
 ProfileApiReply networkRoute(const FramedRequest& req,bool tls,WebSessions& sessions,uint64_t now,char* out,size_t cap){
-    if(req.path!="/api/v1/display-preferences"&&req.path!="/api/v1/stop-preferences"&&req.path!="/api/v1/clock"&&req.path!="/api/v1/wifi/status"&&req.path!="/api/v1/wifi/scan"&&req.path!="/api/v1/wifi/connect"&&req.path!="/api/v1/wifi/forget")return {0,0};
+    if(!SyntheticPumpWizard::handles(req.path)&&req.path!="/api/v1/display-preferences"&&req.path!="/api/v1/stop-preferences"&&req.path!="/api/v1/clock"&&req.path!="/api/v1/wifi/status"&&req.path!="/api/v1/wifi/scan"&&req.path!="/api/v1/wifi/connect"&&req.path!="/api/v1/wifi/forget")return {0,0};
     WebRequestSecurity sec{};std::string_view type{};auto code=WebHeaders::extract(tls,req.headers.data(),req.count,sec,type,!tls);if(code)return {code,0};
     VerifiedAccess access{};code=sessions.authorize(sec,req.method,now,access);if(code)return {code,0};
+    if(SyntheticPumpWizard::handles(req.path))return pumpWizard.handle({req.method,req.path,type,req.body},access,now,brewRuntime.editable(machine),pumpCalibrationIo,out,cap);
     if(req.path=="/api/v1/display-preferences")return displayPrefs.handle({req.method,req.path,type,req.body},access,testPreferencePermit(),out,cap);
     if(req.path=="/api/v1/stop-preferences")return stopPrefs.handle({req.method,req.path,type,req.body},access,testPreferencePermit(),out,cap);
     if(req.path=="/api/v1/clock"){
@@ -307,13 +310,13 @@ private:
 };
 TestSlotIo profileIo(0),settingIo(0x8000);ProfileJournal profileJournal;BrewSettingsJournal settingJournal;PersistenceOwner persistence(profileJournal,settingJournal);
 MachineSettings savedConfig=config();
-void storageBoot(){auto display=displayPrefs.boot({true,true,true});Serial.printf("WEB_USB_DISPLAY_BOOT %u\r\n",unsigned(display));auto stop=stopPrefs.boot({200,200,120},{},{true,true,true});Serial.printf("WEB_USB_STOP_BOOT %u\r\n",unsigned(stop));auto r=persistence.boot(profileIo,settingIo,bank,savedConfig,{true,true,true});Serial.printf("WEB_USB_STORAGE_BOOT profiles=%u settings=%u\r\n",unsigned(r.profiles),unsigned(r.settings));}
-void storagePoll(uint64_t now){static uint32_t prevGen=0,prevRev=0;static uint64_t changed=0;const auto snapshot=mailbox.snapshot();if(prevGen!=bank.generation()||prevRev!=snapshot.revision){prevGen=bank.generation();prevRev=snapshot.revision;changed=now;}runtime.storage=persistence.status(bank,snapshot);if(!changed||now-changed<2000000||!snapshot.revision)return;changed=0;
+void storageBoot(){auto pump=pumpWizard.boot(pumpCalibrationIo);Serial.printf("WEB_USB_PUMP_CAL_BOOT %u\r\n",unsigned(pump));auto display=displayPrefs.boot({true,true,true});Serial.printf("WEB_USB_DISPLAY_BOOT %u\r\n",unsigned(display));auto stop=stopPrefs.boot({200,200,120},{},{true,true,true});Serial.printf("WEB_USB_STOP_BOOT %u\r\n",unsigned(stop));auto r=persistence.boot(profileIo,settingIo,bank,savedConfig,{true,true,true});Serial.printf("WEB_USB_STORAGE_BOOT profiles=%u settings=%u\r\n",unsigned(r.profiles),unsigned(r.settings));}
+void storagePoll(uint64_t now){static uint32_t prevGen=0,prevRev=0;static uint64_t changed=0,nextSettingsSave=0;const auto snapshot=mailbox.snapshot();if(prevRev!=snapshot.revision)nextSettingsSave=0;if(prevGen!=bank.generation()||prevRev!=snapshot.revision){prevGen=bank.generation();prevRev=snapshot.revision;changed=now;}runtime.storage=persistence.status(bank,snapshot);if(!snapshot.revision)return;const bool saveProfiles=changed&&now-changed>=2000000;if(saveProfiles)changed=0;
     // This is an isolated synthetic owner, with no physical controller or outputs.
     // Never reuse this manufactured maintenance view in operational firmware.
     MaintenanceStoragePermit permit{true,true,true,{}};permit.view.mode=MachineMode::Storage;
-    if(runtime.storage.profiles==DurabilityState::Changed||(runtime.storage.profiles==DurabilityState::NoRecord&&bank.generation())){auto r=profileJournal.commit(profileIo,bank,permit.view,true);Serial.printf("WEB_USB_PROFILE_SAVE %u\r\n",unsigned(r));}
-    if(runtime.storage.settings==DurabilityState::Changed||runtime.storage.settings==DurabilityState::NoRecord){auto r=settingJournal.commit(settingIo,snapshot,savedConfig,permit);Serial.printf("WEB_USB_SETTINGS_SAVE %u\r\n",unsigned(r));}runtime.storage=persistence.status(bank,snapshot);
+    if(saveProfiles&&(runtime.storage.profiles==DurabilityState::Changed||(runtime.storage.profiles==DurabilityState::NoRecord&&bank.generation()))){auto r=profileJournal.commit(profileIo,bank,permit.view,true);Serial.printf("WEB_USB_PROFILE_SAVE %u\r\n",unsigned(r));}
+    if(now>=nextSettingsSave&&(runtime.storage.settings==DurabilityState::Changed||runtime.storage.settings==DurabilityState::NoRecord)){nextSettingsSave=now+2000000;auto r=settingJournal.commit(settingIo,snapshot,savedConfig,permit);Serial.printf("WEB_USB_SETTINGS_SAVE %u\r\n",unsigned(r));}runtime.storage=persistence.status(bank,snapshot);
 }
 void stopWeb(){hmiDisplay.close();hmiBench.close();localCatalog.invalidate();stopNetworkClock();if(dnsRunning){dns.stop();dnsRunning=false;}if(scanActive)esp_wifi_scan_stop();WiFi.scanDelete();scanActive=false;scanSession.clear();clearPending();if(web){web->https.stop();web->sessions.revokeAll();web.reset();}WiFi.mode(WIFI_OFF);runtime.network={};}
 // Single-owner station transition. Never wait for association or DHCP in a loop.
@@ -385,7 +388,7 @@ void webWorker(void*){storageBoot();if(!brewRuntime.boot(machine)){Serial.printl
         else if(action==1&&!beginStation(&request,remember,true)){Serial.println("WEB_USB_WIFI_NOT_CONNECTED");startAp();}wipeWifi(request);
         pollStation(clockUs());
         if(web){if(apMode()){uint32_t next=linkEpoch.load();if(next!=epoch){web->sessions.revokeAll();epoch=next;}}if(!web->https.step(clockUs(),web->endpoint.linkReady())){Serial.println("WEB_USB_FAILED network/listener; returning to AP");startAp();}}
-        now=clockUs();if(!stationJoin.active())pollNetworkClock(now);if(selection.consume(machine,brewRuntime.serviceInput(),now)&&(selection.selected().id||selection.selected().revision||machine.manualSelected()))brewRuntime.selected();profile.pollSelection();mailbox.consume(machine,brewRuntime.serviceInput());settings.poll();if(now>=nextControl){nextControl=now+5000;if(!brewRuntime.failed()&&!brewRuntime.step(now,machine,selection.selected(),trace,latest))Serial.println("WEB_USB_BENCH_STEP_FAILED");}if(brewRuntime.editable(machine))storagePoll(now);
+        now=clockUs();pumpWizard.poll(now,brewRuntime.editable(machine));if(!stationJoin.active())pollNetworkClock(now);if(selection.consume(machine,brewRuntime.serviceInput(),now)&&(selection.selected().id||selection.selected().revision||machine.manualSelected()))brewRuntime.selected();profile.pollSelection();mailbox.consume(machine,brewRuntime.serviceInput());if(brewRuntime.editable(machine))storagePoll(now);settings.poll();if(now>=nextControl){nextControl=now+5000;if(!brewRuntime.failed()&&!brewRuntime.step(now,machine,selection.selected(),trace,latest))Serial.println("WEB_USB_BENCH_STEP_FAILED");}
         if(now-lastReport>=10000000){lastReport=now;Serial.printf("WEB_USB_HEALTH heap=%lu stack=%lu\r\n",static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),static_cast<unsigned long>(uxTaskGetStackHighWaterMark(nullptr)));}vTaskDelay(1);
     }
 }

@@ -54,7 +54,7 @@ public:
     // Four uint64 cursors; per point uint64 time, six bounded numeric strings,
     // phase, flag and keys. Includes terminator and spare margin.
     static constexpr size_t MaxReplyBytes=512+TracePageCapacity*(224+6*24);
-    explicit MonitorApi(MonitorSources sources):sources_(sources){}
+    explicit MonitorApi(MonitorSources sources,const ProfileLibrary* bank=nullptr):sources_(sources),bank_(bank){}
     static bool handles(std::string_view path){return path=="/api/v1/runtime"||path=="/api/v1/telemetry"||path=="/api/v1/shot"||path.substr(0,13)=="/api/v1/shot/";}
     ProfileApiReply handle(const ProfileApiRequest& req,const VerifiedAccess& access,uint64_t now,char* out,size_t cap)const{
         if(!access.authenticated)return {401,0};
@@ -73,7 +73,20 @@ public:
         if(req.path=="/api/v1/telemetry"){
             LiveTelemetry v{};const bool have=sources_.live&&sources_.live(v);
             AdaptiveRuntimeReport observation{};const bool observed=have&&v.source.adaptive&&sources_.adaptive&&sources_.adaptive(observation);
-            return telemetryJson(now,have?&v:nullptr,out,cap,observed?&observation:nullptr)?ProfileApiReply{200,std::strlen(out)}:ProfileApiReply{507,0};
+            if(!telemetryJson(now,have?&v:nullptr,out,cap,observed?&observation:nullptr))return {507,0};
+            if(have&&displayFresh(now,v)&&v.committed&&bank_){
+                const size_t len=std::strlen(out);BoundedTextWriter w{out,cap,len-1};
+                const auto* r=bank_->find(v.selectedId);
+                std::string_view name;
+                if(v.selectedManual)name="Manual brew";
+                else if(r&&r->revision==v.selectedRevision)name={r->name.bytes.data(),r->name.size};
+                else if(v.selectedId)name="Selected profile (library changed)";
+                else if(v.selectedRevision&&!v.temporaryConsumed)name="Temporary profile";
+                w.format(",\"selected_id\":%u,\"selected_revision\":%u,\"selected_name\":\"",unsigned(v.selectedId),unsigned(v.selectedRevision));
+                for(char c:name){if(c=='"'||c=='\\')w.append("\\");w.append(std::string_view(&c,1));}
+                w.append("\"}");if(!w.ok)return {507,0};
+            }
+            return {200,std::strlen(out)};
         }
         if(req.path=="/api/v1/shot"){
             TraceSummary s{};if(!sources_.summary||!sources_.summary(s))return {503,0};
@@ -100,6 +113,6 @@ private:
         }
         w.append("]}");return w.ok;
     }
-    const MonitorSources sources_;
+    const MonitorSources sources_;const ProfileLibrary* bank_;
 };
 }

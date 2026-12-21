@@ -82,10 +82,11 @@ void discardQualifiedController();
 bool stageRuntimeStorageAuthority(const RuntimeStorageAuthority&);
 bool stageOrdinaryRuntimeStorage();
 bool stageRuntimeCalibration(const RuntimeCalibrationPolicy&,const PumpCalibration&,const DeliveryBootInput&);
+bool restoreOperationalPump(const wizard::OperationalPumpPolicy&,const MachineSettings&,const BootStoragePermit&);
 void discardRuntimeStorageAuthority();
 bool stageOperationalEnrollment(const EnrollmentInput&,bool);
 bool stageOperationalStoredEnrollment(const uint8_t*,size_t,bool,bool);
-OperationalBootResult startOperationalShadowInterfaces(const BootStoragePermit& permit,const EnrollmentInput* input,const uint8_t* stored=nullptr,size_t storedSize=0,bool authenticated=false,const MachineSettings* qualifiedConfig=nullptr,const Pcbv3aOutputApproval* qualifiedOutput=nullptr,const DeliveryBootInput* delivery=nullptr,DeliveryPreview* deliveryPreview=nullptr,const RuntimeStorageAuthority* maintenance=nullptr,const ProtectedEnrollmentBootInput* protectedInput=nullptr,const EnrollmentAuthority* enrollmentAuthority=nullptr,const StoredEnrollmentInput* initialEnrollment=nullptr,bool ordinaryEnrollment=false){
+OperationalBootResult startOperationalShadowInterfaces(const BootStoragePermit& permit,const EnrollmentInput* input,const uint8_t* stored=nullptr,size_t storedSize=0,bool authenticated=false,const MachineSettings* qualifiedConfig=nullptr,const Pcbv3aOutputApproval* qualifiedOutput=nullptr,const DeliveryBootInput* delivery=nullptr,DeliveryPreview* deliveryPreview=nullptr,const RuntimeStorageAuthority* maintenance=nullptr,const ProtectedEnrollmentBootInput* protectedInput=nullptr,const EnrollmentAuthority* enrollmentAuthority=nullptr,const StoredEnrollmentInput* initialEnrollment=nullptr,bool ordinaryEnrollment=false,const wizard::OperationalPumpPolicy* automatedPump=nullptr){
     // Serialized trusted local owner only. Default call is shadow-only;
     // explicit qualified input stages installation on the actual controller core.
     static OperationalBoot boot;
@@ -113,6 +114,7 @@ OperationalBootResult startOperationalShadowInterfaces(const BootStoragePermit& 
             const auto d=restoreBootDelivery(bootRuntimeConfig(),*delivery,permit,*deliveryPreview);
             if(d!=JournalResult::Ok)r.settings=d;
         }
+        if(automatedPump&&usable(r.profiles)&&usable(r.settings)&&!restoreOperationalPump(*automatedPump,bootRuntimeConfig(),permit))r.settings=JournalResult::Unavailable;
         if(usable(r.profiles)&&usable(r.settings)&&!restoreControllerCalibration(bootRuntimeConfig().policy)){
             r.settings=JournalResult::Unavailable;
         }
@@ -169,6 +171,8 @@ extern "C" __attribute__((noinline)) unsigned gaggia_qualified_runtime_boot_prot
 extern "C" __attribute__((noinline)) unsigned gaggia_local_commissioned_boot(const gaggia::target::BootStoragePermit& permit,const gaggia::target::LocalCommissioning& local,gaggia::target::DeliveryPreview& preview){
     using namespace gaggia::target;preview={};
     if(!permit.allowed()||!local.valid())return unsigned(OperationalBootResult::Denied);
-    if(local.recalibration.valid()&&(!local.ordinaryStorage||!stageRuntimeCalibration(local.recalibration,local.config.calibration,local.delivery)))return unsigned(OperationalBootResult::Denied);
-    return unsigned(startOperationalShadowInterfaces(permit,nullptr,nullptr,0,false,&local.config,&local.output,&local.delivery,&preview,local.ordinaryStorage?nullptr:&local.maintenance,nullptr,local.ordinaryStorage?nullptr:&local.enrollment,local.initialEnrollment,local.ordinaryStorage));
+    auto recalibration=local.recalibration;
+    if(local.automatedPump.reviewed)recalibration.pump=false; // one active delivery calibration authority
+    if(recalibration.valid()&&(!local.ordinaryStorage||!stageRuntimeCalibration(recalibration,local.config.calibration,local.delivery)))return unsigned(OperationalBootResult::Denied);
+    return unsigned(startOperationalShadowInterfaces(permit,nullptr,nullptr,0,false,&local.config,&local.output,&local.delivery,&preview,local.ordinaryStorage?nullptr:&local.maintenance,nullptr,local.ordinaryStorage?nullptr:&local.enrollment,local.initialEnrollment,local.ordinaryStorage,&local.automatedPump));
 }

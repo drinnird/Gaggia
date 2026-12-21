@@ -61,6 +61,8 @@ public:
         for(unsigned i=0;i<2;++i){tls_=i==0?preferTls_:!preferTls_;peer_=lwip_accept(tls_?listener_:plainListener_,nullptr,nullptr);if(peer_>=0)break;if(!wouldWait())return AcceptState::Error;}
         if(peer_<0)return AcceptState::Wait;
         preferTls_=!tls_;
+        int noDelay=1;
+        (void)lwip_setsockopt(peer_,IPPROTO_TCP,TCP_NODELAY,&noDelay,sizeof noDelay);
         if(!nonblocking(peer_)||(tls_&&mbedtls_ssl_setup(&ssl_,&conf_)!=0)){drop();return AcceptState::Error;}
         if(tls_)mbedtls_ssl_set_bio(&ssl_,this,sendBytes,receiveBytes,nullptr);
         return AcceptState::Accepted;

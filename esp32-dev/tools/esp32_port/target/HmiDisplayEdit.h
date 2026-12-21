@@ -10,6 +10,7 @@ public:
     uint32_t context()const{return context_;} DisplayPrefsValues draft()const{return draft_;}
     template<class S> bool open(uint64_t now,const S& s){close();if(now<last_||next_==UINT32_MAX||!s.readable()||!DisplayPreferenceJournal::valid(s.value()))return false;
         context_=++next_;revision_=s.revision();draft_=s.value();opened_=last_=now;return true;}
+    template<class S> bool refreshIfChanged(uint64_t now,const S& s){return context_&&s.revision()!=revision_&&open(now,s);}
     template<class S> BenchTouchReply touch(uint64_t now,const BenchTouchInput& in,bool admitted,S& s,const MaintenanceStoragePermit& permit,bool deferred=false){
         using R=BenchTouchResult;
         if(!admitted||!context_||now<last_||now-opened_>=HmiBenchSession::Lifetime){close();return {R::Rejected};}last_=now;

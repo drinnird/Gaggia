@@ -89,6 +89,7 @@ jobs:
           python -B "$PORT/web/embed_dashboard.py" --check
           python -B "$PORT/web/test_profile_dom.py"
           python -B "$PORT/web/test_delivery_wizard_dom.py"
+          python -B "$PORT/web/test_automated_calibration_dom.py"
           python -B "$PORT/diagnostics/build_isolated_web.py"
           python -B "$PORT/diagnostics/test_isolated_web.py"
           GAGGIA_NATIVE_DIRECT=1 python -u -B "$PORT/web/test_native_web.py"

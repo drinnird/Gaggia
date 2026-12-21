@@ -2,6 +2,7 @@
 // Included by target_profiles.cpp, with the existing service-owned catalog,
 // journals, and ProfileApi. No additional storage or controller owner.
 #include "native_nextion_link.h"
+#include "../../target/OperationalPumpService.h"
 #include "../../target/HmiDisplayEdit.h"
 #include "../../target/HmiManualSelection.h"
 #include "../../target/HmiGraphWire.h"
@@ -30,7 +31,9 @@ public:
               StopService& stops,DisplayService& prefs,PhaseLimits limits,
               const LiveTelemetry* live,const TraceSummary* summary,
               TraceRead (*readPage)(uint64_t,uint64_t,TracePage&),
-              const MaintenanceStoragePermit& permit,webbench::ClockReading clock,ThermalPreferenceApi* thermal=nullptr,BrewingPreferenceService* brewing=nullptr,OnlineProfileService* onlineService=nullptr,bool deferredSaves=false,std::string_view machineLabel={}){
+              const MaintenanceStoragePermit& permit,webbench::ClockReading clock,ThermalPreferenceApi* thermal=nullptr,BrewingPreferenceService* brewing=nullptr,OnlineProfileService* onlineService=nullptr,bool deferredSaves=false,std::string_view machineLabel={},wizard::OperationalPumpService* pump=nullptr){
+        if((page_==26||page_==34||page_==32)&&displayEdit_.context())displayEdit_.refreshIfChanged(now,prefs);
+        if(stopOpen_&&!stopPending_&&stops.readable()&&stops.revision()!=stopRevision_){const auto v=stops.value();stopRevision_=stops.revision();stopDraft_=stopField_==StopPreferenceEdit::Time?v.seconds:stopField_==StopPreferenceEdit::Volume?v.volumeMl:v.weightG;}
         if(stopSaveWaiting_&&!stops.pending()){stopSaveWaiting_=false;notice_=stops.lastSave()==JournalResult::Ok||stops.lastSave()==JournalResult::Unchanged?"Saved - select stop again":"Save failed";noticeAt_=now;}
         if(displaySaveWaiting_&&!prefs.pending()){displaySaveWaiting_=false;notice_=prefs.lastSave()==JournalResult::Ok||prefs.lastSave()==JournalResult::Unchanged?"Display saved":"Save failed";noticeAt_=now;}
         if(thermal&&thermalTicket_){ThermalReceipt r{};if(thermal->receipt(thermalTicket_,r)){
@@ -94,6 +97,33 @@ public:
             if(!rinsePanelRequests().put({now,live->shotId,ticket,home})){note("Rinse unavailable");return;}
             rinseTicket_=ticket;rinseHome_=home;rinseContext_=context_;rinsePage_=page_;note("Waiting for controller");
         };
+        // Reuse the existing maintenance page and its confirmed physical touch.
+        // Only the previously advertised session/ticket can authorize a stage.
+        if(pump&&pump->active()){
+            if(page_!=24){pumpPanelSession_=pumpPanelTicket_=0;navigate(24);publishFrame(frame);return;}
+            if(!changed&&!wakeTouch_&&r.component==1&&pumpPanelSession_==pump->sessionId()){
+                if(pumpPanelConfirm_)pump->localConfirm(now,pumpPanelSession_,pumpPanelTicket_,r.at);
+                else if(!pump->savePending())pump->localCancel();
+            }
+            if(pump->active()){
+                const auto step=pump->snapshot();const bool confirm=pump->awaitingLocal();
+                frame=rinseWire(now,live,prefs.readable(),prefs.value());
+                char label[41]{};const char* action=pump->restoring()?"Restoring calibration":pump->savePending()?"Saving calibration":confirm?"Confirm ready":step.state==wizard::SequenceState::Running?(step.kind==wizard::StageKind::Prime?"Priming":"Dispensing"):step.state==wizard::SequenceState::AwaitMeasurement?"Measure in WebUI":step.state==wizard::SequenceState::PreviewDone?"Review in WebUI":step.state==wizard::SequenceState::Failed?"Verification failed":"Pump calibration";
+                if(step.total&&!pump->savePending()&&!pump->restoring()){
+                    const unsigned i=unsigned(std::min(step.index+1,step.total)),n=unsigned(step.total);
+                    if(step.state==wizard::SequenceState::Running)std::snprintf(label,sizeof label,"%s %u/%u %u%%",action,i,n,pump->progressPercent());
+                    else std::snprintf(label,sizeof label,"%s %u/%u",action,i,n);
+                }else std::snprintf(label,sizeof label,"%s",action);
+                frame.text(HmiField::RinseStatus,label);
+                frame.command(confirm?"rinse.ret.txt=\"Confirm\"":"rinse.ret.txt=\"Cancel\"");
+                frame.command(pump->savePending()?"tsw 1,0":"tsw 1,1");
+                pumpPanelSession_=pump->sessionId();pumpPanelTicket_=step.ticket;pumpPanelConfirm_=confirm;
+                publishFrame(frame);return;
+            }
+        }
+        if(pumpPanelSession_){pumpPanelSession_=pumpPanelTicket_=0;pumpPanelConfirm_=false;
+            if(pump){const std::string_view result=pump->outcome();note(result=="saved"?"Calibration saved":result=="restored"?"Calibration restored":result=="verified"?"Verification complete":result=="verification_failed"?"Verification failed":result=="save_failed"?"Calibration save failed":result=="failed"?"Calibration failed":"Calibration cancelled");}
+            if(page_==24){frame.command("rinse.ret.txt=\"Return Home\"");navigate(20);publishFrame(frame);return;}}
         // Navigate on a matching controller receipt, never simply on touch.
         if(rinseNavigate_){const auto dest=rinseNavigate_;rinseNavigate_=0;if(context_==rinseContext_&&page_==rinsePage_){navigate(dest);publishFrame(frame);return;}}
         if(fresh&&live->view.mode==MachineMode::Rinse&&live->view.rinse!=RinseState::Disarmed&&page_!=24){navigate(24);publishFrame(frame);return;}
@@ -303,7 +333,7 @@ public:
         else if(page_==34){const auto p=displayEdit_.context()?displayEdit_.draft():prefs.value();constexpr const char* zones[]={"UTC","Pacific","Mountain","Central","Eastern","London","Paris","Tokyo","Sydney"};const bool valid=prefs.readable()&&DisplayPreferenceJournal::valid(p);frame.text(HmiField::DateZone,valid?zones[p.zone]:"");frame.text(HmiField::DateFormat,valid?(p.hour12?"12-hour":"24-hour"):"");}
         else if(page_==31){
             if(!thermal){navigate(33);}else{
-                if(!thermalDirty_&&!thermalTicket_)thermalDraft_=thermal->snapshot();
+                if(!thermalTicket_&&(!thermalDirty_||thermalDraft_.revision!=thermal->snapshot().revision)){thermalDraft_=thermal->snapshot();thermalDirty_=false;}
                 if(thermalDraft_.revision){frame.integer(HmiField::SteamTarget,thermalDraft_.value.steamC," C");frame.text(HmiField::BrewDelta,thermalDraft_.value.delta?"On":"Off");}
                 else{frame.text(HmiField::SteamTarget,"");frame.text(HmiField::BrewDelta,"");}
                 frame.text(HmiField::ThermalStatus,thermalTicket_?"Waiting for controller":thermalDirty_?"Unsaved draft":thermalNotice_&&std::string_view(thermalNotice_)=="Controller rejected"?thermalNotice_:thermal->durable()?"":thermalNotice_?thermalNotice_:"Unavailable");
@@ -325,7 +355,7 @@ public:
             }
         }
         else if(page_==23){frame=summaryWire(summary);appendGraph(frame,summary,readPage);}
-        else if(page_==24){frame=rinseWire(now,live,prefs.readable(),prefs.value());if(rinseTicket_)frame.command("tsw 1,0");}
+        else if(page_==24){frame=rinseWire(now,live,prefs.readable(),prefs.value());frame.command("rinse.ret.txt=\"Return Home\"");if(rinseTicket_)frame.command("tsw 1,0");}
         else if(page_==28){LiveTelemetry empty{};frame=extractionWire(now,live?*live:empty,prefs.readable(),prefs.value());appendGraph(frame,summary,readPage);}
         else if(page_==27){
             const auto& scan=operationalWifiScan();
@@ -358,6 +388,7 @@ public:
         publishFrame(frame);
     }
 private:
+    uint64_t pumpPanelSession_=0,pumpPanelTicket_=0;bool pumpPanelConfirm_=false;
     ThermalSnapshot thermalDraft_{};bool thermalDirty_=false;uint32_t thermalTicket_=0;const char* thermalNotice_=nullptr;
     void clearWifiDraft(){volatile char* p=wifiPassword_.data();for(size_t i=0;i<wifiPassword_.size();++i)p[i]=0;wifiLength_=0;wifiName_={};wifiSsid_={};wifiSsidSize_=0;wifiDraftToken_=0;wifiDraftIndex_=0;wifiDraftAt_=0;wifiEntryPending_=wifiDraftOpen_=wifiUpper_=wifiSymbols_=wifiManual_=wifiSsidEntry_=false;}
     std::array<char,63> wifiPassword_{};std::array<char,33> wifiName_{},wifiSsid_{};size_t wifiLength_=0,wifiSsidSize_=0,wifiDraftIndex_=0;uint64_t wifiDraftToken_=0;bool wifiEntryPending_=false,wifiJoinRejected_=false;uint64_t wifiDraftAt_=0;bool wifiDraftOpen_=false,wifiUpper_=false,wifiSymbols_=false,wifiManual_=false,wifiSsidEntry_=false;

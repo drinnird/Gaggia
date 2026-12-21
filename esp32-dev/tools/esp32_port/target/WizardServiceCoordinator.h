@@ -24,7 +24,11 @@ public:
     // or close. Missing capture is never substituted with synthetic evidence.
     bool poll(const SequenceSnapshot& s,const Run* run,const MeasurementProvenance& provenance,const DeliveryPermit& permit,uint64_t now){
         if(!bound_||s.session!=session_||now<last_||s.ticket<ticket_)return false;
-        if(!permit.allowed()||s.state==SequenceState::Failed||s.state==SequenceState::Cancelled){close();return false;}
+        if(!permit.allowed()||s.state==SequenceState::Cancelled){close();return false;}
+        if(s.state==SequenceState::Failed){
+            if(capture_.state()!=WizardCaptureState::Failed){close();return false;}
+            return ui_.publish(s,nullptr,{},permit,now);
+        }
         last_=now;ticket_=s.ticket;
         ui_.poll();
         if(pending_.session){if(box_.submit(pending_))pending_={};return true;}

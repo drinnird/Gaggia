@@ -70,4 +70,17 @@ static void writerChecks(){
     char b[12];std::memset(b,0x5a,sizeof b);BoundedTextWriter w{b,11};w.append("100%");w.format("%s:%u","x",2u);assert(w.ok&&w.pos==7&&std::string(b)=="100%x:2"&&b[11]==0x5a);w.append("long");assert(!w.ok&&!b[0]&&b[11]==0x5a);w.format("%d",9);assert(!b[0]);BoundedTextWriter no{nullptr,0};no.append("x");assert(!no.ok);BoundedTextWriter zero{b,0};b[0]='z';zero.format("%d",1);assert(!zero.ok&&b[0]=='z');
     std::cout<<"Shared response writer literal percent, exact terminator, sticky failure, null and zero-capacity passed.\n";
 }
-int main(){writerChecks();routes();concurrency();}
+static void selectionMetadata(){
+    constexpr PhaseLimits limits{12,12,100,200,180000};ProfileLibrary bank(limits);ProfileName name{};
+    const char label[]="Cafe \"special\"";assert(name.assign(label,sizeof(label)-1));Program program{};program.count=1;program.phases[0].end=2;program.phases[0].stop.timeMs=500;
+    uint32_t id=0;assert(bank.create(0,name,program,id)==ProfileResult::Ok);MonitorApi monitor({live,summary,page,nullptr,runtime},&bank);
+    latest=point(1,0,false);latest.selectedId=id;latest.selectedRevision=1;liveAvailable=true;char out[8192]{};
+    auto get=[&](size_t cap=8192){return monitor.handle({M::Get,"/api/v1/telemetry",{},{}},{true,true,false,false,false},latest.captured,out,cap);};
+    const auto reply=get();assert(reply.status==200);const std::string doc(out);assert(doc.find("\"selected_id\":1,\"selected_revision\":1,\"selected_name\":\"Cafe \\\"special\\\"\"")!=std::string::npos);
+    assert(get(reply.length).status==507&&!out[0]);assert(get(reply.length+1).status==200&&std::string(out)==doc);
+    latest.selectedRevision=2;assert(get().status==200&&std::string(out).find("library changed")!=std::string::npos);
+    latest.selectedId=0;latest.selectedRevision=0;latest.selectedManual=true;assert(get().status==200&&std::string(out).find("Manual brew")!=std::string::npos);
+    latest.selectedManual=false;latest.selectedRevision=1;latest.temporaryConsumed=true;assert(get().status==200&&std::string(out).find("\"selected_name\":\"\"")!=std::string::npos);
+    std::cout<<"Selection metadata, escaped profile name, exact revision, manual and consumed temporary state, bounded response passed.\n";
+}
+int main(){writerChecks();routes();concurrency();selectionMetadata();}

@@ -45,6 +45,10 @@ public:
         }
         return true;
     }
+    // Installed/cleared only by the machine transaction under the timing mux.
+    // Count cap blocks further accepted pulse arms, including a race between
+    // controller capture and commit. A cap never grants output authority.
+    GAGGIA_TIMING_INLINE void setCountCeiling(uint64_t n){countCeiling_=n;}
     template<class Arm> GAGGIA_TIMING_INLINE void edge(uint64_t now,Arm&& arm) {
         poll(now);
         if(fault_!=ShadowFault::None) return;
@@ -57,6 +61,7 @@ public:
         // A valid following edge must be later than the expiry deadline.
         if(pending_||!phase_.accepts(now))return;
         if(!phase_.commit(now)){trip(ShadowFault::PhaseLost);return;}
+        if(countCeiling_&&model_.totalCount()>=countCeiling_)model_.stop(now);
         auto next=model_;
         const auto d=next.edge(now);
         if(d.leaseSkipped)++leaseSkipped_;
@@ -91,7 +96,7 @@ private:
     simulation::LineTiming timing_{};
     bool haveTime_=false,pending_=false;
     uint64_t last_=0,deadline_=0,generation_=0,arms_=0,callbacks_=0,maxLate_=0,leaseSkipped_=0;
-    unsigned rate_=0;
+    unsigned rate_=0;uint64_t countCeiling_=0;
     ShadowFault fault_=ShadowFault::None;
 };
 }

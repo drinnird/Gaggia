@@ -40,6 +40,7 @@ host/lcd_preview/WifiScanCatalog.h
 host/lcd_preview/WifiProvisioningGate.h
 isolated_web/src/SyntheticWebInputs.h
 isolated_web/src/SyntheticBrewRuntime.h
+isolated_web/src/SyntheticPumpWizard.h
 target/RinseIntent.h
 isolated_web/src/main.cpp
 psm/PsmCore.h
@@ -86,6 +87,7 @@ target/LiveTelemetry.h
 target/LocalInputs.h
 target/MachineSettingsApi.h
 target/MachineShadow.h
+target/PumpMaintenanceControl.h
 target/MonitorApi.h
 target/NativeProfileJson.h
 target/OperationalStatus.h
@@ -100,6 +102,11 @@ target/ProfileSelection.h
 target/PumpRegulation.h
 target/PumpWizardEvidence.h
 target/PumpWizardSequence.h
+target/PumpMaintenanceSession.h
+target/PumpCalibrationRegistry.h
+target/WizardServiceCoordinator.h
+target/WizardRuntimeHandoff.h
+target/WizardStageRecorder.h
 target/SessionCoordinator.h
 target/ShadowPump.h
 target/ShadowTransaction.h

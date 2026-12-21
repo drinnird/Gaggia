@@ -5,6 +5,7 @@
 #include "../../target/OperationalBoot.h"
 #include "pcbv3a_actuator_port.h"
 #include "../../target/RuntimeCalibration.h"
+#include "../../target/OperationalPumpLink.h"
 namespace gaggia::target {
 // The caller must be local, trusted and serialized before setup tasks launch.
 // Ordinary PCBv3a mode uses the existing controller-owned output-off
@@ -17,6 +18,7 @@ struct LocalCommissioning {
     RuntimeStorageAuthority maintenance{};
     EnrollmentAuthority enrollment{};
     RuntimeCalibrationPolicy recalibration{};
+    wizard::OperationalPumpPolicy automatedPump{};
     bool ordinaryStorage=true; // default for PCBv3a: no encryption key or counter
     const StoredEnrollmentInput* initialEnrollment=nullptr; // explicit local identity-only replacement, optional
     bool valid()const{return output.allowed()&&delivery.review.allowed()&&(ordinaryStorage||(maintenance.valid()&&maintenance.held(maintenance.context)&&enrollment.valid()&&enrollment.held(enrollment.context)))&&(!initialEnrollment||(initialEnrollment->offline&&validStoredEnrollment(*initialEnrollment)));}

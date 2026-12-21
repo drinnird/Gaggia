@@ -172,6 +172,7 @@ public:
     ProfileBrew(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval,PhaseLimits limits):brew_(std::in_place,p,c,period,maxInterval),program_(limits),limits_(limits){}
     bool load(const Program& p,uint32_t prefillDeadlineMs=0){return (brew_->state()==SessionState::WaitRelease||brew_->state()==SessionState::Ready)&&program_.load(p,prefillDeadlineMs);}
     void recover(control::Policy p,PumpCalibration c,uint64_t period,uint64_t maxInterval){brew_.emplace(p,c,period,maxInterval);program_.resetRuntime();command_={};flowPhase_={};intervalHeld_=false;adaptiveTarget_.reset();}
+    bool installDeliveryCurve(const PumpDeliveryCurve& curve){return brew_->installDeliveryCurve(curve);}
     const Program& selectedProgram()const{return program_.selectedProgram();}
     uint32_t previousPhaseElapsedMs()const{return program_.previousPhaseElapsedMs();}
     FlowPhaseSource flowPhase()const{return flowPhase_;}

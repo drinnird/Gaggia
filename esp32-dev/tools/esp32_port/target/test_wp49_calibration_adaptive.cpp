@@ -2,6 +2,7 @@
 #include "test_wizard_capture.cpp"
 #undef WP48_CAPTURE_MAIN
 #include "PumpCalibrationRegistry.h"
+#include "PumpMaintenanceSession.h"
 #include "AdaptiveProfilePreview.h"
 #include "PatternCalibrationPreview.h"
 #include "ProfileSlotIo.h"
@@ -118,4 +119,168 @@ static void ui(){
     for(size_t n=0;n<body.size();++n){post.body=std::string_view(body).substr(0,n);assert(api.handle(post,owner,now,out,sizeof out).status==400);}post.body=body;assert(api.handle(post,owner,now+1001,out,sizeof out).status==503);assert(api.handle(post,owner,now,out,8).status==507);assert(api.handle(post,owner,now,out,sizeof out).status==202);assert(api.handle(post,owner,now,out,sizeof out).status==409);assert(api.handle(get,owner,now,out,sizeof out).status==200&&std::string(out).find("\"actual_ml\":null")==std::string::npos&&std::string(out).find("\"can_measure\":false")!=std::string::npos);api.bind(nullptr);assert(api.handle(post,owner,now,out,sizeof out).status==503);
     std::cout<<"Wizard measurement API: frozen prediction before measurement, 31 denied access combinations, "<<body.size()<<" truncated inputs, stale/duplicate/buffer/detachment rejection passed. No actuator route.\n";
 }
-int main(int argc,char** argv){assert(argc==2);registry(argv[1]);adaptive();pattern();ui();return 0;}
+// Full counted-volume path using independently synthesized physical receipts.
+// No actuator port or fake local grant is linked into the device firmware.
+static void guidedVolume(){
+    constexpr LocalGuards guards{true,true,true,true,true,true,true,true,true,true,true};
+    unsigned training=0,verified=0;
+    for(unsigned edge:{50u,60u,100u,120u})for(bool bad:{false,true}){
+        const PumpCalibration b{edge>60?edge/2:edge,.27f,-.2f,12.f};
+        SequencePlan p{};p.mode=Mode::GuidedVolume;p.prime={25,10,12,2000000};p.demands={20,40,50,0,0};p.edgeRate=edge;p.baselineRevision=1;
+        p.settleUs=200000;p.waitUs=10000000;p.maxSessionUs=900000000;p.verificationHardClicks=400;
+        for(size_t i=0;i<3;++i){
+            p.volumeTraining[i]={20,0,400,30000000};
+            auto& h=p.holdouts[i];h.id=101+i;h.hardClicks=400;h.maxUs=30000000;
+        }
+        assert(configureGuidedVolumes(p,b,policy,.2f));
+        for(auto& l:p.volumeTraining)l.hardClicks=l.targetClicks+1;
+        auto invalid=p;invalid.volumeTraining[1].targetClicks=invalid.volumeTraining[0].targetClicks;assert(!invalid.valid(policy));
+        invalid=p;invalid.holdouts[1].knot=0;assert(!invalid.valid(policy));
+        assert(p.valid(policy)&&p.trainingCount()==9&&p.stages()==13);
+        std::array<FlowEvidenceWindow,512> pool{};PumpWizardSequence sequence;WizardCaptureService service;WizardRuntimeHandoff join;ServiceReceipt receipt{};uint64_t now=1000,total=0;
+        PumpCalibrationRegistry registry(b,1,edge,policy);PumpCalibrationJournal journal;Slots slots;assert(journal.boot(slots,registry,bootPermit)==R::Empty);
+        assert(sequence.begin(p,policy,b,1,now,guards));assert(service.begin(1,p,policy,b,2,nullptr,pool.data(),pool.size(),permitted));
+        auto count=[&]{return CountSnapshot{now,total,true,edge};};
+        auto tick=[&](uint64_t dt,uint64_t clicks){now+=dt;total+=clicks;assert(sequence.tick(now,count(),guards));};
+        auto acknowledge=[&]{WizardServiceMailbox box;assert(box.submit(receipt));assert(box.consume(sequence,++now,guards)==receipt.accepted);};
+        for(size_t i=0;i<p.stages();++i){
+            auto s=sequence.snapshot();assert(s.state==SequenceState::AwaitReady&&s.index==i&&s.shadowDemand==0);
+            assert(!registry.stage(0,service,review)&&slots.writes==0&&registry.observationRevision()==1);
+            const unsigned rate=std::array<unsigned,3>{10,20,25}[s.knot];
+            if(s.kind==StageKind::Verification){
+                assert(s.expectedMl==30&&s.revision==2&&!s.targetClicks);
+                assert(!sequence.authorize(1,s.ticket,true,now,count(),guards));
+                assert(join.offer(sequence)&&join.prepare(service,now,permitted));
+                assert(!join.authorize(sequence,1,s.ticket,false,now,count(),guards));
+                const auto clicks=sequence.snapshot().targetClicks;
+                assert(clicks>uint64_t(std::round(30/perClick(.2,b.mainsHz)))&&clicks==service.preparedClicks());
+                assert(!sequence.prepareVolume(1,s.ticket,1,clicks));
+                assert(!sequence.prepareVolume(1,s.ticket,2,clicks+1));
+            }
+            assert(join.authorize(sequence,1,s.ticket,true,now,count(),guards));s=sequence.snapshot();
+            const auto target=s.targetClicks;assert(target);auto initial=count();
+            std::array<FlowEvidenceWindow,64> windows{};WizardStageRecorder recorder;
+            if(s.kind==StageKind::Prime){tick(1000000,target);tick(p.settleUs,0);continue;}
+            if(s.kind==StageKind::Training)assert(s.expectedMl==p.expectedMl[(i-1)/3]&&target==p.volumeTraining[(i-1)/3].targetClicks);
+            assert(recorder.begin(s,initial,policy,guards,permitted,true,windows.data(),windows.size()));
+            uint64_t left=target;double actual=0;
+            while(left){const auto n=std::min<uint64_t>(left,rate);tick(n*1000000/rate,n);left-=n;
+                assert(recorder.append(count(),{.2f,now-1000,true},guards,permitted,true));actual+=n*perClick(.2,b.mainsHz)*trueFactor(rate,.82);
+            }
+            assert(sequence.snapshot().state==SequenceState::Settling&&!sequence.snapshot().shadowDemand);
+            assert(recorder.seal(sequence.snapshot(),guards,permitted,true));tick(p.settleUs,0);s=sequence.snapshot();
+            const Run* run=recorder.run(s.session,s.ticket);assert(run&&stageMatchesRun(s.record,*run));
+            if(s.kind==StageKind::Training){
+                assert(service.training(s,*run,entry(s,measured(actual,i%2)),provenance,permitted,receipt));acknowledge();++training;
+                if(i==p.trainingCount()){assert(service.fitCandidate(sequence.snapshot(),permitted,receipt));acknowledge();assert(service.fitReport().model.revision==2);}
+            }else{
+                assert(service.freeze(s,*run,now,permitted,receipt));acknowledge();s=sequence.snapshot();
+                auto prediction=service.verification(i-1-p.trainingCount())->prediction();assert(std::fabs(prediction.summary.candidateMl-30)<.2&&std::fabs(prediction.summary.legacyMl-30)>3);
+                assert(service.measure(s,entry(s,measured(bad&&i==p.stages()-1?actual*1.2:actual,i%2)),provenance,++now,permitted,receipt));acknowledge();++verified;
+            }
+        }
+        assert(service.review(sequence.snapshot(),receipt)&&receipt.accepted==!bad);acknowledge();
+        assert(slots.writes==0&&registry.observationRevision()==1);
+        assert(registry.stage(0,service,review)==!bad);
+        if(!bad){assert(registry.changeDurably(journal,slots,CalibrationChange::Approve,0,2,review,storePermit())==R::Ok&&registry.observationRevision()==2&&slots.writes==1);
+            PumpCalibrationRegistry reload(b,1,edge,policy);PumpCalibrationJournal reader;assert(reader.boot(slots,reload,bootPermit)==R::Ok&&reload.observationRevision()==2);}
+        else assert(!slots.writes&&registry.observationRevision()==1);
+    }
+    std::cout<<"Guided volume: "<<training<<" varied-count training runs, "<<verified<<" candidate-calculated 30 mL checks, four durable commits and reloads, four failed verifications retaining old calibration; all four edge-rate paths.\n";
+}
+// Two-measurement sessions, first from factory then from a saved curve.
+// The second verification is deliberately imperfect, but significantly
+// better than the saved model on the very same independent evidence.
+static void quickVolume(){
+    constexpr LocalGuards guards{true,true,true,true,true,true,true,true,true,true,true};
+    for(unsigned edge:{50u,60u,100u,120u}){
+        const PumpCalibration b{edge>60?edge/2:edge,.27f,-.2f,12.f};
+        PumpCalibrationRegistry registry(b,1,edge,policy);PumpCalibrationJournal journal;Slots slots;assert(journal.boot(slots,registry,bootPermit)==R::Empty);
+        for(unsigned attempt=0;attempt<3;++attempt){
+            const auto generation=registry.generation();const auto savedRevision=registry.observationRevision();const auto* prior=registry.observationModel();const uint32_t revision=registry.highestRevision()+1;
+            SequencePlan p{};p.mode=Mode::QuickVolume;p.prime={25,10,12,2000000};p.demands[0]=40;p.training={40,0,500,30000000};p.edgeRate=edge;p.baselineRevision=1;p.existingRevision=savedRevision;
+            p.settleUs=200000;p.waitUs=10000000;p.maxSessionUs=900000000;p.verificationHardClicks=500;p.holdouts[0].id=101;p.holdouts[0].hardClicks=500;p.holdouts[0].maxUs=30000000;
+            assert(configureQuickVolume(p,b,prior,policy,.2f)&&p.stages()==3&&p.trainingCount()==1&&p.verificationCount()==1);
+            auto wrong=p;wrong.existingRevision=999;assert(!configureQuickVolume(wrong,b,prior,policy,.2f));
+            std::array<FlowEvidenceWindow,64> pool{};PumpWizardSequence sequence;WizardCaptureService service;WizardRuntimeHandoff join;ServiceReceipt receipt{};uint64_t now=1000,total=0;
+            assert(sequence.begin(p,policy,b,1,now,guards)&&service.begin(1,p,policy,b,revision,prior,pool.data(),pool.size(),permitted));
+            auto count=[&]{return CountSnapshot{now,total,true,edge};};
+            auto tick=[&](uint64_t dt,uint64_t clicks){now+=dt;total+=clicks;assert(sequence.tick(now,count(),guards));};
+            auto ack=[&]{WizardServiceMailbox box;assert(box.submit(receipt));assert(box.consume(sequence,++now,guards)==receipt.accepted);};
+            const double factor=attempt==0?.82:attempt==1?.96:.82; // third fit deliberately wrong
+            for(size_t i=0;i<p.stages();++i){
+                auto s=sequence.snapshot();assert(s.index==i&&s.state==SequenceState::AwaitReady&&!s.shadowDemand);
+                assert(!registry.stage(generation,service,review)&&slots.writes==generation);
+                if(i==2){assert(s.expectedMl==30&&join.offer(sequence)&&join.prepare(service,now,permitted));assert(!join.authorize(sequence,1,s.ticket,false,now,count(),guards));}
+                assert(join.authorize(sequence,1,s.ticket,true,now,count(),guards));s=sequence.snapshot();auto initial=count();const auto target=s.targetClicks;
+                if(i==0){tick(1000000,target);tick(p.settleUs,0);continue;}
+                if(i==1)assert(s.expectedMl==60);
+                std::array<FlowEvidenceWindow,64> windows{};WizardStageRecorder recorder;assert(recorder.begin(s,initial,policy,guards,permitted,true,windows.data(),windows.size()));
+                uint64_t left=target;double factoryMl=0;while(left){const auto n=std::min<uint64_t>(left,20);tick(n*50000,n);left-=n;assert(recorder.append(count(),{.2f,now-1000,true},guards,permitted,true));factoryMl+=n*perClick(.2,b.mainsHz);}
+                assert(recorder.seal(sequence.snapshot(),guards,permitted,true));tick(p.settleUs,0);s=sequence.snapshot();const auto* run=recorder.run(s.session,s.ticket);assert(run);
+                if(i==1){assert(service.training(s,*run,entry(s,measured(factoryMl*factor,edge>60)),provenance,permitted,receipt));ack();assert(service.fitCandidate(sequence.snapshot(),permitted,receipt));ack();const auto& fitted=service.fitReport().model;assert(std::fabs(fitted.knots[1].factor-factor)<.00001);if(prior){assert(fitted.count==prior->count&&fitted.knots[0].rate==prior->knots[0].rate&&fitted.lowPressure==prior->lowPressure);}}
+                else{
+                    assert(service.freeze(s,*run,now,permitted,receipt));ack();s=sequence.snapshot();const auto* v=service.verification(0);assert(v&&std::fabs(v->prediction().summary.candidateMl-30)<.2&&v->previousRevision()==savedRevision);
+                    const double actual=attempt==0?factoryMl*factor:attempt==1?factoryMl*factor*.966:v->previousMl();
+                    assert(service.measure(s,entry(s,measured(actual,edge<=60)),provenance,++now,permitted,receipt));ack();v=service.verification(0);assert(v->review().accepted==(attempt!=2));if(attempt==1){assert(!v->review().recommended&&v->review().upperRelative>policy.maxMeanError);assert(std::fabs(v->previousMl()-factoryMl*.82)<.001);}
+                }
+            }
+            assert(service.review(sequence.snapshot(),receipt)&&receipt.accepted==(attempt!=2));ack();assert(slots.writes==generation&&registry.observationRevision()==savedRevision);
+            assert(registry.stage(generation,service,review)==(attempt!=2));if(attempt!=2){assert(registry.changeDurably(journal,slots,CalibrationChange::Approve,generation,revision,review,storePermit())==R::Ok);PumpCalibrationRegistry reload(b,1,edge,policy);PumpCalibrationJournal reader;assert(reader.boot(slots,reload,bootPermit)==R::Ok&&reload.observationRevision()==revision);}
+            else assert(registry.observationRevision()==savedRevision&&slots.writes==generation);
+        }
+    }
+    std::cout<<"Quick volume: 12 two-measurement sessions, 4 imperfect but improved saves, 4 rejected regressions; four event paths, saved-model comparison and journal reload.\n";
+}
+// New local maintenance adapter through the authenticated measurement API.
+// Synthetic host evidence ONLY. No board output grants are exercised.
+static void maintenanceOwner(){
+    constexpr LocalGuards guards{true,true,true,true,true,true,true,true,true,true,true};
+    constexpr VerifiedAccess owner{true,true,true,true,true};
+    for(unsigned edge:{50u,60u,100u,120u})for(bool advanced:{false,true}){
+        const PumpCalibration b{edge>60?edge/2:edge,.27f,-.2f,12.f};
+        PumpCalibrationRegistry registry(b,1,edge,policy);PumpCalibrationJournal journal;Slots slots;assert(journal.boot(slots,registry,bootPermit)==R::Empty);
+        for(unsigned attempt=0;attempt<(advanced?2u:4u);++attempt){
+            SequencePlan p{};p.mode=Mode::QuickVolume;p.prime={25,10,12,2000000};p.demands[0]=40;p.training={40,0,500,30000000};p.edgeRate=edge;p.baselineRevision=1;p.existingRevision=registry.observationRevision();p.settleUs=200000;p.waitUs=10000000;p.maxSessionUs=900000000;p.verificationHardClicks=500;p.holdouts[0].id=101;p.holdouts[0].hardClicks=500;p.holdouts[0].maxUs=30000000;
+            if(advanced){
+                p.mode=Mode::GuidedVolume;p.demands={20,40,50,0,0};
+                for(size_t k=0;k<3;++k){p.volumeTraining[k]={20,0,400,30000000};p.holdouts[k].id=101+k;p.holdouts[k].hardClicks=400;p.holdouts[k].maxUs=30000000;}
+                assert(configureGuidedVolumes(p,b,policy,.2f));
+            }else assert(configureQuickVolume(p,b,registry.observationModel(),policy,.2f));
+            std::array<FlowEvidenceWindow,512> training{};std::array<FlowEvidenceWindow,64> stage{};WizardUiApi api;PumpMaintenanceSession session(api);uint64_t now=1000,total=0;const auto generation=registry.generation();
+            auto count=[&]{return CountSnapshot{now,total,true,edge};};
+            auto start=[&](const LocalGuards& g,FlowEvidenceWindow* output){return session.begin(1,p,policy,b,registry,training.data(),training.size(),output,stage.size(),count(),g,permitted,true);};
+            auto unsafe=guards;unsafe.heaterInhibited=false;assert(!start(unsafe,stage.data()));assert(!start(guards,training.data()));assert(start(guards,stage.data()));
+            auto poll=[&]{++now;assert(session.service(now,true,guards,permitted,true,provenance));};
+            auto tick=[&](uint64_t dt,uint64_t clicks){now+=dt;total+=clicks;assert(session.tick(count(),{.2f,now-1000,true},guards,permitted,true));};
+            auto save=[&](const ReviewPermit& approval){return session.save(registry,journal,slots,guards,permitted,true,approval,storePermit());};
+            auto read=[&](char* out){return api.handle({ApiMethod::Get,"/api/v1/calibration",{},{}},owner,now,out,4096).status;};
+            const double factor=attempt==0?.82:attempt==1?.96:.82;
+            for(size_t i=0;i<p.stages();++i){
+                auto s=session.snapshot();assert(s.state==SequenceState::AwaitReady&&s.index==i);assert(save(review)==R::Busy&&slots.writes==generation);
+                poll();assert(!session.authorize(1,s.ticket,false,count(),guards,permitted,true));assert(!session.authorize(1,s.ticket+1,true,count(),guards,permitted,true));
+                assert(session.authorize(1,s.ticket,true,count(),guards,permitted,true));s=session.snapshot();assert(s.shadowDemand);
+                assert(!session.service(now,false,guards,permitted,true,provenance));
+                if(attempt==3){unsafe=guards;unsafe.switchesReleased=false;assert(!session.tick(count(),{.2f,now,true},unsafe,permitted,true));assert(!session.snapshot().shadowDemand);break;}
+                uint64_t left=s.targetClicks;double factoryMl=0;
+                if(i==0){tick(1000000,left);tick(p.settleUs,0);continue;}
+                const unsigned rate=advanced?std::array<unsigned,3>{10,20,25}[s.knot]:20;
+                while(left){auto n=std::min<uint64_t>(left,rate);tick(n*1000000/rate,n);left-=n;factoryMl+=n*perClick(.2,b.mainsHz);}
+                assert(!session.snapshot().shadowDemand);tick(p.settleUs,0);
+                if(s.kind==StageKind::Verification){assert(session.snapshot().state==SequenceState::AwaitPrediction);poll();}
+                poll();s=session.snapshot();assert(s.state==SequenceState::AwaitMeasurement);char out[4096],body[512];assert(read(out)==200&&std::strstr(out,"\"can_measure\":true"));
+                const double actual=advanced?factoryMl*trueFactor(rate,.82)*(attempt==1&&i==p.stages()-1?1.2:1.):s.kind==StageKind::Training?factoryMl*factor:attempt==0?factoryMl*factor:attempt==1?factoryMl*factor*.966:factoryMl*.96;
+                const auto m=entry(s,measured(actual,edge>60));const int n=std::snprintf(body,sizeof body,"[\"%llu\",\"%llu\",%u,%u,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g]",static_cast<unsigned long long>(m.session),static_cast<unsigned long long>(m.ticket),unsigned(m.unit),unsigned(m.source),m.gross,m.tare,m.resolution,m.collectionC,m.temperatureUncertaintyC,m.instrumentUncertainty);
+                assert(n>0&&size_t(n)<sizeof body);ProfileApiRequest req{ApiMethod::Post,"/api/v1/calibration/measurement","application/json",{body,size_t(n)}};assert(api.handle(req,{true,true,false,false,false},now,out,sizeof out).status==403);assert(api.handle(req,owner,now,out,sizeof out).status==202);assert(api.handle(req,owner,now,out,sizeof out).status==409);poll();poll();
+            }
+            char out[4096];
+            if(attempt==3){assert(read(out)==200&&std::strstr(out,"\"available\":false"));assert(save(review)==R::Busy&&slots.writes==generation);continue;}
+            poll();assert(read(out)==200&&std::strstr(out,"\"actual_ml\":"));
+            if((advanced&&attempt==1)||(!advanced&&attempt==2)){assert(session.rejected()&&session.snapshot().state==SequenceState::Failed&&std::strstr(out,"\"accepted\":false"));assert(save(review)==R::Busy&&slots.writes==generation);session.cancel();continue;}
+            assert(session.snapshot().state==SequenceState::PreviewDone&&std::strstr(out,"\"review_accepted\":true"));auto denied=review;denied.localApproval=false;assert(save(denied)==R::Busy&&slots.writes==generation);assert(save(review)==R::Ok&&slots.writes==generation+1);assert(read(out)==200&&std::strstr(out,"\"available\":false"));
+            PumpCalibrationRegistry reload(b,1,edge,policy);PumpCalibrationJournal reader;assert(reader.boot(slots,reload,bootPermit)==R::Ok&&reload.observationRevision()==registry.observationRevision());
+        }
+    }
+    std::cout<<"Maintenance adapter: 24 host sessions (16 Quick, 8 Advanced) through local authorization, exact capture, authenticated measurement, review, journal commit/reload, rejected review and switch cancellation.\n";
+}
+int main(int argc,char** argv){assert(argc==2);registry(argv[1]);guidedVolume();quickVolume();maintenanceOwner();adaptive();pattern();ui();return 0;}

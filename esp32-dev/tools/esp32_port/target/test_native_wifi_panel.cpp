@@ -34,7 +34,8 @@ int main(){
     ProfileSlotIo io("/nonexistent/gaggia-a","/nonexistent/gaggia-b");StopPreferenceService<ProfileSlotIo> stop(io);DisplayPreferenceService<ProfileSlotIo> prefs(io);NativePanelService panel;
     LiveTelemetry live{};live.committed=true;live.switchesReleased=true;live.view.mode=MachineMode::Idle;uint64_t now=1000000;
     const gaggia::webbench::ScanInput row{"My\"SSID",2412,-40,gaggia::lcd_preview::ScanAuth::Wpa2Psk};assert(scan.begin(now)&&scan.publish(scan.token(),&row,1));
-    auto event=[&](uint32_t context,uint8_t page,uint8_t component){now+=10000;live.captured=now;assert(requests.put({now,context,page,component}));panel.poll(now,api,bank,stop,prefs,l,&live,nullptr,nullptr,{},{});NativePanelReply reply{};assert(replies.take(reply)&&reply.wire.ok);return std::string(reinterpret_cast<const char*>(reply.wire.bytes.data()),reply.wire.size);};
+    wizard::OperationalPumpService* pump=nullptr;
+    auto event=[&](uint32_t context,uint8_t page,uint8_t component){now+=10000;live.captured=now;assert(requests.put({now,context,page,component}));panel.poll(now,api,bank,stop,prefs,l,&live,nullptr,nullptr,{},{},nullptr,nullptr,nullptr,false,{},pump);NativePanelReply reply{};assert(replies.take(reply)&&reply.wire.ok);return std::string(reinterpret_cast<const char*>(reply.wire.bytes.data()),reply.wire.size);};
     assert(event(1,27,0).find("My?SSID")!=std::string::npos);
     assert(event(1,27,1).find("page 30")!=std::string::npos);
     assert(event(2,30,0).find("0 characters")!=std::string::npos);
@@ -73,6 +74,21 @@ int main(){
     event(25,33,0);assert(event(25,33,4).find("page 27")!=std::string::npos);
     event(26,27,0);assert(event(26,27,11).find("page 33")!=std::string::npos);
     event(27,33,0);assert(event(27,33,1).find("page 20")!=std::string::npos);
+    // Host-only native panel integration. Controller link uses simulated
+    // healthy snapshots, not a GPIO or physical pump. A fresh confirmed
+    // page touch is required to authorize a stage; cancellation revokes it.
+    wizard::OperationalPumpPolicy policy{};policy.reviewed=policy.estimatorReviewed=true;
+    policy.evidence={20,5000,40000000,2000000,20000,-.1,.8,1,2000,.01,.7,1.3,2,8,.03,.025,.08};policy.edgeRate=60;policy.demands={25,50,75};policy.primeDemand=25;policy.primeClicks=20;policy.hardClicks=5000;policy.stageUs=35000000;policy.primeUs=5000000;policy.sampleUs=1000000;policy.settleUs=200000;policy.waitUs=60000000;policy.sessionUs=600000000;policy.maxTemperature=40;policy.referencePressure=.2f;
+    wizard::OperationalPumpService wizardService(policy,{60,.27f,-.2f,12});pump=&wizardService;assert(pump->boot(io,{true,true,true})==JournalResult::Empty);
+    const gaggia::control::Policy limits{1,170,-.2f,12,150000,30000,20000,20000,180000000};ShadowStats stats{};stats.rate=60;
+    auto controller=[&](){now+=5000;MachineInput in{{30,now,true},{.2f,now,true},Selection::None,false,false};auto intent=pump->link().step(now,in,live.view,limits,stats,true,true);pump->poll(now,true);return intent;};
+    char result[9600]{};const VerifiedAccess owner{true,true,true,true,true};auto request=[&](std::string_view path,std::string_view body){return pump->handle({ApiMethod::Post,path,"application/octet-stream",body},owner,now,true,result,sizeof result).status;};
+    controller();assert(request("/api/v1/calibration/automated/start","verify")==200);controller();live.view.mode=MachineMode::PumpMaintenance;controller();assert(pump->snapshot().state==wizard::SequenceState::AwaitReady);
+    assert(event(28,20,0).find("page 24")!=std::string::npos);frame=event(29,24,0);assert(frame.find("Cancel")!=std::string::npos);
+    const auto token=std::to_string(pump->sessionId())+" "+std::to_string(pump->snapshot().ticket);controller();assert(request("/api/v1/calibration/automated/ready",token)==200);frame=event(29,24,0);assert(frame.find("Confirm ready 1/2")!=std::string::npos&&frame.find("Confirm")!=std::string::npos);assert(!controller().run);
+    event(30,24,1);assert(!controller().run); // changed context cannot authorize
+    event(30,24,0);event(30,24,1);assert(controller().run);frame=event(30,24,0);assert(frame.find("Priming 1/2 0%")!=std::string::npos);event(30,24,1);assert(!controller().run&&!pump->active());live.view.mode=MachineMode::Idle;frame=event(31,20,0);assert(frame.find("Calibration cancelled")!=std::string::npos);
+    std::cout<<"PASS: native pump verification stage status, fresh local confirmation, cancellation and home notice.\n";
     std::cout<<"PASS: R3 armed stop rendering, unavailable snapshot, and settings parent navigation.\n";
     std::cout<<"PASS: actual native panel service, exact SSID versus display alias, masked key entry, mode mapping, one-shot join, reset/release/timeout wiping.\n";
 }

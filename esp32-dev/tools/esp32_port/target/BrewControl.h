@@ -88,6 +88,7 @@ public:
     uint32_t armedStopValue()const{return armedValue_;}
     bool pressureHeld()const{return pressureHeld_;}
     uint64_t maxPlanningUs()const{return policy_.maxControlGap;}
+    bool installDeliveryCurve(const PumpDeliveryCurve& curve){return !active_&&(session_.state()==SessionState::Ready||session_.state()==SessionState::WaitRelease)&&pump_.installDeliveryCurve(curve);}
     SessionState state()const{return session_.state();}
     ShotEstimate estimate()const{return estimate_.estimate();}
     ShotEstimate completedEstimate()const{return completedEstimate_;}

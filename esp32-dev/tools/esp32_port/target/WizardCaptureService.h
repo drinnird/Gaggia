@@ -20,21 +20,33 @@ public:
     // Read-only, service-owned proof; only a completed new-candidate review
     // can be staged. Standalone verification can never approve a new model.
     const Model* reviewedCandidate(const Policy& p)const{
-        return state_==WizardCaptureState::Complete&&purpose_==VerifyPurpose::NewCandidate&&acceptedHoldouts(model_,holdouts_.data(),Holdouts,p)?&model_:nullptr;
+        return state_==WizardCaptureState::Complete&&purpose_==VerifyPurpose::NewCandidate&&acceptedHoldouts(model_,holdouts_.data(),plan_.verificationCount(),p,plan_.countedVolume())?&model_:nullptr;
+    }
+    // Bind the reviewed comparison to the same saved revision at commit.
+    bool comparisonMatches(uint32_t revision,const Model* saved)const{
+        if(!plan_.countedVolume())return true;
+        if(!prior_.revision)return !saved&&revision==plan_.baselineRevision;
+        if(!saved||revision!=prior_.revision||saved->revision!=prior_.revision||saved->baselineRevision!=prior_.baselineRevision||saved->schema!=prior_.schema||saved->edgeRate!=prior_.edgeRate||saved->count!=prior_.count||saved->lastTrainingId!=prior_.lastTrainingId||saved->lastTrainingEnd!=prior_.lastTrainingEnd||saved->lowPressure!=prior_.lowPressure||saved->highPressure!=prior_.highPressure||saved->baseline.mainsHz!=prior_.baseline.mainsHz||saved->baseline.zeroFlowPerClick!=prior_.baseline.zeroFlowPerClick||saved->baseline.minPressure!=prior_.baseline.minPressure||saved->baseline.maxPressure!=prior_.baseline.maxPressure)return false;
+        for(size_t i=0;i<prior_.count;++i)if(saved->knots[i].rate!=prior_.knots[i].rate||saved->knots[i].factor!=prior_.knots[i].factor)return false;
+        return true;
     }
     bool begin(uint64_t session,const SequencePlan& plan,const Policy& p,const PumpCalibration& b,uint32_t candidateRevision,
                const Model* existing,FlowEvidenceWindow* pool,size_t capacity,const DeliveryPermit& permit){
         if(state_!=WizardCaptureState::Idle&&state_!=WizardCaptureState::Complete&&state_!=WizardCaptureState::Failed)return false;
         if(!session||session<=session_||!permit.allowed()||!p.valid(b)||!plan.valid(p)||
            (plan.edgeRate!=b.mainsHz&&plan.edgeRate!=2*b.mainsHz))return false;
-        const bool standalone=plan.mode==Mode::VerifyExisting;
+        const bool standalone=plan.standalone();
         if(standalone){if(candidateRevision||pool||capacity)return false;
             if(existing){if(!existing->valid(p)||existing->revision!=plan.existingRevision||existing->baselineRevision!=plan.baselineRevision||existing->edgeRate!=plan.edgeRate||
               existing->baseline.mainsHz!=b.mainsHz||existing->baseline.zeroFlowPerClick!=b.zeroFlowPerClick||existing->baseline.minPressure!=b.minPressure||existing->baseline.maxPressure!=b.maxPressure)return false;}
             else if(plan.existingRevision!=plan.baselineRevision)return false;
-        }else if(existing||!candidateRevision||candidateRevision==plan.baselineRevision||!pool||!capacity||capacity>MaxDeliveryWindows)return false;
+        }else{
+            if(!candidateRevision||candidateRevision<=plan.baselineRevision||!pool||!capacity||capacity>MaxDeliveryWindows)return false;
+            if(existing&&(!plan.countedVolume()||!existing->valid(p)||existing->revision!=plan.existingRevision||candidateRevision<=existing->revision||existing->baselineRevision!=plan.baselineRevision||existing->edgeRate!=plan.edgeRate||existing->baseline.mainsHz!=b.mainsHz||existing->baseline.zeroFlowPerClick!=b.zeroFlowPerClick||existing->baseline.minPressure!=b.minPressure||existing->baseline.maxPressure!=b.maxPressure))return false;
+            if(plan.countedVolume()&&!existing&&plan.existingRevision&&plan.existingRevision!=plan.baselineRevision)return false;
+        }
         session_=session;plan_=plan;policy_=p;baseline_=b;candidateRevision_=candidateRevision;pool_=pool;capacity_=capacity;used_=trained_=verified_=0;
-        lastTicket_=lastEnd_=preparedTicket_=0;fit_={};model_=existing?*existing:Model{};training_={};records_={};holdouts_={};
+        lastTicket_=lastEnd_=preparedTicket_=0;fit_={};model_=standalone&&existing?*existing:Model{};prior_=!standalone&&existing?*existing:Model{};training_={};records_={};holdouts_={};
         purpose_=!standalone?VerifyPurpose::NewCandidate:existing?VerifyPurpose::Existing:VerifyPurpose::Factory;
         state_=standalone?WizardCaptureState::VerifyReady:WizardCaptureState::Training;return true;
     }
@@ -53,19 +65,19 @@ public:
     }
     bool fitCandidate(const SequenceSnapshot& s,const DeliveryPermit& permit,ServiceReceipt& receipt){
         receipt={};if(state_!=WizardCaptureState::FitReady||!stage(s,SequenceState::AwaitFit,StageKind::Training,trained_,false)||s.ticket!=lastTicket_)return false;
-        const bool ok=fitCompletedStages(records_.data(),training_.data(),trained_,plan_.knots(),baseline_,plan_.baselineRevision,candidateRevision_,policy_,permit,fit_);
+        const bool ok=plan_.quickVolume()?stageMatchesRun(records_[0],training_[0].run)&&fitQuick(training_[0],baseline_,prior_.revision?&prior_:nullptr,plan_.baselineRevision,candidateRevision_,plan_.holdouts[0].knot,policy_,permit,fit_):fitCompletedStages(records_.data(),training_.data(),trained_,plan_.knots(),baseline_,plan_.baselineRevision,candidateRevision_,policy_,permit,fit_);
         release();if(!ok)return fail();model_=fit_.model;state_=WizardCaptureState::VerifyReady;
         receipt={session_,s.ticket,0,model_.revision,ReceiptKind::Fit,true};return true;
     }
     bool prepare(const SequenceSnapshot& s,const Plan& controllerPlan,uint64_t now,const DeliveryPermit& permit){
-        if(state_!=WizardCaptureState::VerifyReady||verified_>=Holdouts||s.session!=session_||s.state!=SequenceState::AwaitReady||s.shadowDemand||s.kind!=StageKind::Verification||s.index!=1+plan_.trainingCount()+verified_||s.total!=plan_.stages()||s.ticket<=lastTicket_||s.revision!=revision()||now<lastEnd_)return false;
+        if(state_!=WizardCaptureState::VerifyReady||verified_>=plan_.verificationCount()||s.session!=session_||s.state!=SequenceState::AwaitReady||s.shadowDemand||s.kind!=StageKind::Verification||s.index!=1+plan_.trainingCount()+verified_||s.total!=plan_.stages()||s.ticket<=lastTicket_||s.revision!=revision()||now<lastEnd_)return false;
         auto& v=holdouts_[verified_];const auto& p=plan_.holdouts[verified_];
-        if(controllerPlan.id!=p.id||controllerPlan.count!=p.count)return false;
-        for(size_t i=0;i<p.count;++i)if(controllerPlan.segments[i].demand!=p.segments[i].demand||controllerPlan.segments[i].durationUs!=p.segments[i].durationUs)return false;
-        const bool ok=purpose_==VerifyPurpose::Factory?v.beginFactory(baseline_,revision(),plan_.edgeRate,p,s.ticket,now,policy_,permit):v.begin(model_,p,s.ticket,now,policy_,permit,purpose_);
+        if(!controllerPlan.same(p))return false;
+        const bool ok=purpose_==VerifyPurpose::Factory?v.beginFactory(baseline_,revision(),plan_.edgeRate,p,s.ticket,now,policy_,permit):v.begin(model_,p,s.ticket,now,policy_,permit,purpose_,prior_.revision?&prior_:nullptr);
         if(!ok)return fail();
         preparedTicket_=s.ticket;state_=WizardCaptureState::VerifyRunning;return true;
     }
+    uint64_t preparedClicks()const{return state_==WizardCaptureState::VerifyRunning&&verified_<plan_.verificationCount()?holdouts_[verified_].targetClicks():0;}
     bool freeze(const SequenceSnapshot& s,const Run& run,uint64_t now,const DeliveryPermit& permit,ServiceReceipt& receipt){
         receipt={};if(state_!=WizardCaptureState::VerifyRunning||!stage(s,SequenceState::AwaitPrediction,StageKind::Verification,1+plan_.trainingCount()+verified_)||s.ticket!=preparedTicket_||s.revision!=revision()||s.record.revision!=s.revision||s.record.planId!=plan_.holdouts[verified_].id)return false;
         if(!freezeCompletedStage(s.record,run,holdouts_[verified_],now,permit))return fail();
@@ -75,12 +87,12 @@ public:
         receipt={};if(state_!=WizardCaptureState::PredictionReady||!stage(s,SequenceState::AwaitMeasurement,StageKind::Verification,1+plan_.trainingCount()+verified_)||s.ticket!=preparedTicket_||s.revision!=revision()||s.record.revision!=s.revision)return false;
         Measurement m{};Normalized n{};if(!validateEntry(s,entry,provenance,policy_,m,n))return false;
         if(!measureCompletedVerification(s,holdouts_[verified_],m,now,permit))return fail();
-        lastTicket_=s.ticket;lastEnd_=s.record.end;++verified_;state_=verified_==Holdouts?WizardCaptureState::ReviewReady:WizardCaptureState::VerifyReady;
+        lastTicket_=s.ticket;lastEnd_=s.record.end;++verified_;state_=verified_==plan_.verificationCount()?WizardCaptureState::ReviewReady:WizardCaptureState::VerifyReady;
         receipt={session_,s.ticket,0,0,ReceiptKind::Measurement,true};return true;
     }
     bool review(const SequenceSnapshot& s,ServiceReceipt& receipt){
         receipt={};if(state_!=WizardCaptureState::ReviewReady||!stage(s,SequenceState::AwaitReview,StageKind::Verification,plan_.stages()-1,false)||s.ticket!=lastTicket_||s.revision!=revision())return false;
-        const bool ok=purpose_==VerifyPurpose::Factory?acceptedFactoryHoldouts(baseline_,revision(),plan_.edgeRate,holdouts_.data(),Holdouts,policy_):purpose_==VerifyPurpose::Existing?acceptedExistingHoldouts(model_,holdouts_.data(),Holdouts,policy_):acceptedHoldouts(model_,holdouts_.data(),Holdouts,policy_);
+        const bool ok=purpose_==VerifyPurpose::Factory?acceptedFactoryHoldouts(baseline_,revision(),plan_.edgeRate,holdouts_.data(),plan_.verificationCount(),policy_):purpose_==VerifyPurpose::Existing?acceptedExistingHoldouts(model_,holdouts_.data(),plan_.verificationCount(),policy_):acceptedHoldouts(model_,holdouts_.data(),plan_.verificationCount(),policy_,plan_.countedVolume());
         state_=ok?WizardCaptureState::Complete:WizardCaptureState::Failed;receipt={session_,s.ticket,0,0,ReceiptKind::Review,ok};return true;
     }
 private:
@@ -93,6 +105,6 @@ private:
     WizardCaptureState state_=WizardCaptureState::Idle;VerifyPurpose purpose_{};uint64_t session_=0,lastTicket_=0,lastEnd_=0,preparedTicket_=0;
     SequencePlan plan_{};Policy policy_{};PumpCalibration baseline_{};uint32_t candidateRevision_=0;
     FlowEvidenceWindow* pool_=nullptr;size_t capacity_=0,used_=0,trained_=0,verified_=0;
-    std::array<Training,MaxTraining> training_{};std::array<StageRecord,MaxTraining> records_{};Fit fit_{};Model model_{};std::array<Verification,Holdouts> holdouts_{};
+    std::array<Training,MaxTraining> training_{};std::array<StageRecord,MaxTraining> records_{};Fit fit_{};Model model_{},prior_{};std::array<Verification,Holdouts> holdouts_{};
 };
 }

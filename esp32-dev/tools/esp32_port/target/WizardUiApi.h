@@ -55,15 +55,18 @@ public:
         if(!req.body.empty())return {400,0};
             if(!out||cap<MaxReplyBytes)return {507,0};
             if(!bridge_||!bridge_->fresh(now))return json(out,cap,"{\"schema\":1,\"available\":false}");
-            const auto& s=bridge_->snapshot();Writer w{out,cap};w.format("{\"schema\":1,\"available\":true,\"session\":\"%llu\",\"ticket\":\"%llu\",\"state\":%u,\"kind\":%u,\"index\":%u,\"total\":%u,\"revision\":%u,\"can_measure\":%s,\"review_accepted\":%s,\"verification\":[",static_cast<unsigned long long>(s.session),static_cast<unsigned long long>(s.ticket),unsigned(s.state),unsigned(s.kind),unsigned(s.index),unsigned(s.total),unsigned(s.revision),bridge_->canMeasure(now)?"true":"false",bridge_->reviewAccepted()?"true":"false");
+            const auto& s=bridge_->snapshot();Writer w{out,cap};w.format("{\"schema\":1,\"available\":true,\"session\":\"%llu\",\"ticket\":\"%llu\",\"state\":%u,\"kind\":%u,\"index\":%u,\"total\":%u,\"revision\":%u,\"can_measure\":%s,\"review_accepted\":%s,",static_cast<unsigned long long>(s.session),static_cast<unsigned long long>(s.ticket),unsigned(s.state),unsigned(s.kind),unsigned(s.index),unsigned(s.total),unsigned(s.revision),bridge_->canMeasure(now)?"true":"false",bridge_->reviewAccepted()?"true":"false");
+            if(s.expectedMl>0)w.format("\"expected_ml\":%.9g,\"flow_level\":%u,",s.expectedMl,s.quickVolume?1u:unsigned(s.knot));
+            w.append("\"verification\":[");
             bool first=true;for(size_t i=0;i<Holdouts;++i){const auto* v=bridge_->verification(i);
         if(!v){continue;}
                 const auto q=v->prediction();
         if(!q.runId)continue;
         if(!first){w.append(",");}
                 first=false;
-                w.format("{\"ticket\":\"%llu\",\"legacy_ml\":%.17g,\"candidate_ml\":%.17g,\"legacy_g\":%.17g,\"candidate_g\":%.17g",static_cast<unsigned long long>(q.runId),q.summary.legacyMl,q.summary.candidateMl,q.legacyGrams,q.candidateGrams);
-                if(v->state()==VerifyState::Compared){const auto& a=v->review();w.format(",\"actual_ml\":%.17g,\"actual_g\":%.17g,\"legacy_error_percent\":%.17g,\"candidate_error_percent\":%.17g,\"uncertainty_ml\":%.17g,\"accepted\":%s}",a.measured.ml,a.measured.grams,100*a.legacyRelative,100*a.candidateRelative,a.measured.uncertaintyMl,a.accepted?"true":"false");}
+                w.format("{\"ticket\":\"%llu\",\"legacy_ml\":%.17g,\"candidate_ml\":%.17g,\"legacy_g\":%.17g,\"candidate_g\":%.17g",static_cast<unsigned long long>(q.runId),v->previousMl(),q.summary.candidateMl,q.legacyGrams,q.candidateGrams);
+                if(v->targetMl()>0)w.format(",\"target_ml\":%.9g,\"previous_revision\":%u",v->targetMl(),v->previousRevision());
+                if(v->state()==VerifyState::Compared){const auto& a=v->review();if(v->targetMl()>0)w.format(",\"recommended\":%s,\"target_error_ml\":%.9g",a.recommended?"true":"false",std::fabs(a.measured.ml-v->targetMl()));w.format(",\"actual_ml\":%.17g,\"actual_g\":%.17g,\"legacy_error_percent\":%.17g,\"candidate_error_percent\":%.17g,\"uncertainty_ml\":%.17g,\"accepted\":%s}",a.measured.ml,a.measured.grams,100*a.legacyRelative,100*a.candidateRelative,a.measured.uncertaintyMl,a.accepted?"true":"false");}
                 else w.append(",\"actual_ml\":null,\"actual_g\":null,\"legacy_error_percent\":null,\"candidate_error_percent\":null,\"uncertainty_ml\":null,\"accepted\":false}");}
             w.append("]}");return w.ok?ProfileApiReply{200,w.pos}:ProfileApiReply{507,0};
         }

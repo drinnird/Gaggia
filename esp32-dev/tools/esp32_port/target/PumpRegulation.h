@@ -2,6 +2,7 @@
 // Portable review candidate, no GPIO or authorization. Calibrated operating
 // domain is supplied by trusted machine configuration, never by a recipe.
 #include "../control/ControlPrimitives.h"
+#include <array>
 namespace gaggia::target {
 struct PumpCalibration {
     unsigned mainsHz;
@@ -9,6 +10,25 @@ struct PumpCalibration {
     bool valid() const {
         return (mainsHz==50||mainsHz==60)&&std::isfinite(zeroFlowPerClick)&&zeroFlowPerClick>0.045f&&
           std::isfinite(minPressure)&&std::isfinite(maxPressure)&&minPressure<=0&&maxPressure>0;
+    }
+};
+// Verified delivery correction for the measured rate/pressure domain only.
+// Outside it the original pressure polynomial remains authoritative.
+struct PumpDeliveryCurve {
+    PumpCalibration baseline{};uint32_t revision=0;unsigned edgeRate=0,count=0;
+    double lowPressure=0,highPressure=0;
+    std::array<double,5> rates{},factors{};
+    bool valid()const{
+        if(!revision)return count==0;
+        if(!baseline.valid()||(edgeRate!=baseline.mainsHz&&edgeRate!=2*baseline.mainsHz)||count<2||count>rates.size()||
+           !std::isfinite(lowPressure)||!std::isfinite(highPressure)||lowPressure<baseline.minPressure||highPressure>baseline.maxPressure||lowPressure>highPressure)return false;
+        for(unsigned i=0;i<count;++i)if(!std::isfinite(rates[i])||rates[i]<=0||rates[i]>baseline.mainsHz||!std::isfinite(factors[i])||factors[i]<=0||(i&&rates[i]<=rates[i-1]))return false;
+        return true;
+    }
+    double correction(double rate,double pressure,unsigned edge)const{
+        if(!revision||edge!=edgeRate||!std::isfinite(rate)||!std::isfinite(pressure)||pressure<lowPressure||pressure>highPressure||rate<rates[0]||rate>rates[count-1])return 1;
+        for(unsigned i=1;i<count;++i)if(rate<=rates[i])return factors[i-1]+(factors[i]-factors[i-1])*(rate-rates[i-1])/(rates[i]-rates[i-1]);
+        return 1;
     }
 };
 struct PumpDemand { unsigned percent=0; bool valid=false; };
@@ -53,6 +73,16 @@ public:
         if(!hz||!c_.valid())return false;
         c_.mainsHz=hz;return true;
     }
+    bool installDeliveryCurve(const PumpDeliveryCurve& curve){
+        if(!curve.valid()||(curve.revision&&(curve.baseline.mainsHz!=c_.mainsHz||curve.baseline.zeroFlowPerClick!=c_.zeroFlowPerClick||curve.baseline.minPressure!=c_.minPressure||curve.baseline.maxPressure!=c_.maxPressure)))return false;
+        curve_=curve;return true;
+    }
+    control::Decoded deliveredPerClick(control::Decoded f,float pressure,float cps,unsigned edgeRate)const{
+        if(!f.valid||!curve_.revision)return f;
+        const double corrected=double(f.value)*curve_.correction(cps,pressure,edgeRate);
+        if(!std::isfinite(corrected)||corrected<=0||corrected>std::numeric_limits<float>::max())return {};
+        return {float(corrected),true};
+    }
     unsigned mainsHz()const{return c_.mainsHz;}
 private:
     // Reuse only the exact validated polynomial value for this decision.
@@ -81,7 +111,7 @@ private:
         if(!std::isfinite(pct)||pct<0||pct>1)return {};
         return {static_cast<unsigned>(pct*100.f),true};
     }
-    PumpCalibration c_;
+    PumpCalibration c_;PumpDeliveryCurve curve_{};
 };
 // Take timestamp + cumulative count under the same owner lock. No count reset
 // required; every session starts with a new baseline. Never use old shot counts.
@@ -106,7 +136,8 @@ public:
         const uint64_t bound=whole*hz+(rem*hz+999999)/1000000+1;
         if(clicks>bound){end();return {};}
         const float sec=static_cast<float>(elapsed)/1000000.f;
-        const float cps=static_cast<float>(clicks)/sec, ml=static_cast<float>(clicks)*f.value, flow=cps*f.value;
+        const float cps=static_cast<float>(clicks)/sec;const auto corrected=pump.deliveredPerClick(f,pressure,cps,s.edgeRate);if(!corrected.valid){end();return {};}
+        const float ml=static_cast<float>(clicks)*corrected.value, flow=cps*corrected.value;
         if(!std::isfinite(cps)||!std::isfinite(ml)||!std::isfinite(flow)){end();return {};}
         prior_=s;return {cps,flow,ml,clicks,elapsed,true};
     }

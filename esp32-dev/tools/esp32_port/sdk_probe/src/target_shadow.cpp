@@ -18,9 +18,12 @@
 #include "../../target/MachineShadow.h"
 #include "../../target/ShadowTransaction.h"
 #include "../../target/RuntimeStorageHandoff.h"
+#include "../../target/OperationalPumpLink.h"
 #include "pcbv3a_actuator_port.h"
 #include "../../../../hardware/ESP32-Adapter/Rev-B/pins_rev_b.h"
 namespace gaggia::target {
+wizard::OperationalPumpLink* operationalPumpLink();
+bool takeOperationalPumpCurve(PumpDeliveryCurve&);
 namespace {
 constexpr auto group=TIMER_GROUP_0;
 constexpr auto timer=TIMER_0;
@@ -161,6 +164,7 @@ bool machineTransaction(MachineShadow& machine,MachineInput input,bool storageWi
     if(!ready||xPortGetCoreID()!=1)return false;
     portENTER_CRITICAL(&mux);
     const auto captured=clockUs();shadow.poll(captured);const auto observed=shadow.stats();
+    const bool physical=outputs.enabled()&&outputs.healthy(),off=outputs.storageOff();
     portEXIT_CRITICAL(&mux);
     ShadowTransaction plan(captured,observed);
     // Handle only actual controller state, never a forged service view.
@@ -169,15 +173,20 @@ bool machineTransaction(MachineShadow& machine,MachineInput input,bool storageWi
         const auto state=storage->state();
         if(state==StorageHandoffState::Done||state==StorageHandoffState::Failed||state==StorageHandoffState::CancelRequested){
             const bool wasStorage=machine.view().mode==MachineMode::Storage;
-            const bool ended=wasStorage?machine.endStorage(true,state==StorageHandoffState::Done):state==StorageHandoffState::CancelRequested;
+            bool applied=true;PumpDeliveryCurve curve{};
+            if(takeOperationalPumpCurve(curve))applied=state==StorageHandoffState::Done&&wasStorage&&machine.installDeliveryCurve(curve);
+            const bool ended=wasStorage?machine.endStorage(true,state==StorageHandoffState::Done&&applied):state==StorageHandoffState::CancelRequested;
+            if(!applied)machine.rejectCommit();
             if(!ended)machine.rejectCommit();
             acknowledgeStorage=true;storageEnded=ended;
         }
         storageWindow=storage->requested()&&input.rinse==RinseState::Disarmed&&!input.brew&&!input.steam&&!input.stop&&!input.inputFault&&input.selection==Selection::None;
         if(storageWindow)machine.requestSave();
     }
+    if(storage)if(auto* link=operationalPumpLink())input.pumpMaintenance=link->step(captured,input,machine.view(),machine.telemetryPolicy(),observed,physical,off);
     machine.tick(captured,input,plan,storageWindow,adaptiveInput);
     portENTER_CRITICAL(&mux);
+    shadow.setCountCeiling(input.pumpMaintenance.run?input.pumpMaintenance.countCeiling:0);
     const auto at=clockUs();bool ok=plan.commit(at,machine.maxPlanningUs(),shadow);
     if(ok)ok=outputs.commit(at,machine.view().grant,shadow.stats());
     if(ok&&storage&&storageWindow&&outputs.storageOff()&&storage->requested()&&machine.beginStorage(captured,shadow,true)){

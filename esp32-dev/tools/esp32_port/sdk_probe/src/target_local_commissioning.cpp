@@ -15,6 +15,9 @@ extern "C" bool gaggia_read_local_commissioning(gaggia::target::BootStoragePermi
 #if defined(GAGGIA_REVIEWED_RECALIBRATION)
     if(!loadReviewedRuntimeCalibration(local.recalibration))return false;
 #endif
+#if defined(GAGGIA_REVIEWED_AUTOMATED_PUMP)
+    if(!loadReviewedPumpWizard(local.automatedPump))return false;
+#endif
     local.ordinaryStorage=true;
     local.delivery.review.requireUsableDomain=true;
     // Only the existing three actuator pads. Verify their output latches are

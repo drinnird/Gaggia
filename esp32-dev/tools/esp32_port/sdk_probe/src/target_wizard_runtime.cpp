@@ -1,5 +1,6 @@
 // Never invoked by setup/loop. Retains the shadow preparation barrier only.
 #include "../../target/WizardServiceCoordinator.h"
+#include "../../target/PumpMaintenanceSession.h"
 namespace gaggia::target { wizard::WizardUiApi& localCalibrationApiForService(); }
 namespace gaggia::target::wizard {
 // Future trusted service owner supplies capture, mailbox and immutable run storage.

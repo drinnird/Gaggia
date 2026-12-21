@@ -5,7 +5,7 @@ import copy
 import json
 import subprocess
 import tempfile
-from generate_reviewed_startup import FIELDS, EVIDENCE, generate, template
+from generate_reviewed_startup import FIELDS, EVIDENCE, PUMP_FIELDS, generate, template
 HERE=Path(__file__).resolve().parent
 assert json.loads((HERE/'sdk_probe/reviewed-startup-template.json').read_text())==template()
 try: generate(template())
@@ -34,6 +34,13 @@ with tempfile.TemporaryDirectory() as tmp:
         try: generate(bad)
         except ValueError: pass
         else: raise AssertionError('Invalid runtime review accepted')
+    ap=copy.deepcopy(rc);ap['automatedPump']={**{k:1 for k in PUMP_FIELDS},'demands':[20,40,80],'reviewReference':'HOST TEST ONLY','estimatorReference':'HOST TEST ONLY'}
+    (t/'reviewed_local_config.h').write_text(generate(ap))
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-DGAGGIA_LOCAL_COMMISSIONED_RUNTIME=1','-fsyntax-only','-I',str(t),'-idirafter',str(HERE/'runtime_bench_tests/commissioning_stubs'),'-idirafter',str(HERE/'runtime_bench_tests/sdk_stubs'),str(HERE/'sdk_probe/src/target_local_commissioning.cpp')],check=True)
+    for bad in (dict(ap,deliverySource='local-import'),dict(ap,automatedPump=dict(ap['automatedPump'],reviewReference=''))):
+        try:generate(bad)
+        except ValueError:pass
+        else:raise AssertionError('Invalid pump review accepted')
     exe=t/'defaults' 
     subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror',str(HERE/'target/test_legacy_startup_defaults.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

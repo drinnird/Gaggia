@@ -46,7 +46,7 @@ struct HmiPageWire {
 inline const char* homeStatus(uint64_t now,const LiveTelemetry& s,float target,float tolerance){
     if(s.view.mode==MachineMode::Critical||s.view.mode==MachineMode::Recover)return "Fault";
     if(!s.committed||!displayFresh(now,s))return "Unavailable";
-    switch(s.view.mode){case MachineMode::WaitBrewRelease:case MachineMode::WaitRelease:return "Reset switch";case MachineMode::Brew:return "Brewing";case MachineMode::Steam:return "Steam";case MachineMode::HotWater:return "Hot water";case MachineMode::ShotComplete:return "Shot complete";case MachineMode::Storage:return "Saving";case MachineMode::Rinse:return "Rinse";case MachineMode::Startup:return "Not ready";default:break;}
+    switch(s.view.mode){case MachineMode::WaitBrewRelease:case MachineMode::WaitRelease:return "Reset switch";case MachineMode::Brew:return "Brewing";case MachineMode::Steam:return "Steam";case MachineMode::HotWater:return "Hot water";case MachineMode::ShotComplete:return "Shot complete";case MachineMode::Storage:return "Saving";case MachineMode::Rinse:return "Rinse";case MachineMode::PumpMaintenance:return "Pump calibration";case MachineMode::Startup:return "Not ready";default:break;}
     const auto& g=s.view.grant;
     if(!g.allowed||g.issued>now||g.expires<=now)return "Unavailable";
     using namespace gaggia::lcd_preview;

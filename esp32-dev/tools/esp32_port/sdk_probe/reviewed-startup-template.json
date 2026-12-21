@@ -41,6 +41,8 @@
     "maxZeroFlowShift": null
   },
   "deliverySource": null,
+  "runtimeCalibration": null,
+  "automatedPump": null,
   "reviewConfirmed": false,
   "reviewEvidence": {
     "nativeProtectionReviewed": null,
@@ -54,6 +56,5 @@
     "independentReference": null,
     "matchedIntervals": null,
     "reviewedForController": null
-  },
-  "runtimeCalibration": null
+  }
 }

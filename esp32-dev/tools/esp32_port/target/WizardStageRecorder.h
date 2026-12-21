@@ -17,7 +17,7 @@ public:
     }
     bool seal(const SequenceSnapshot& s,const LocalGuards& guards,const DeliveryPermit& permit,bool unrestricted){
         if(!active_||!guards.safe()||!permit.allowed()||!unrestricted||s.shadowDemand||s.session!=session_||s.ticket!=ticket_||s.revision!=revision_||s.kind!=kind_||(s.state!=SequenceState::Settling&&s.state!=SequenceState::AwaitMeasurement&&s.state!=SequenceState::AwaitPrediction))return fail();
-        Run candidate{ticket_,s.record.planId,initial_,storage_,used_,kind_==StageKind::Training?Pattern::Regular:Pattern::Variable,true,true,true,true};
+        Run candidate{ticket_,s.record.planId,initial_,storage_,used_,kind_==StageKind::Training||s.record.volumeTarget?Pattern::Regular:Pattern::Variable,true,true,true,true};
         if(!stageMatchesRun(s.record,candidate))return fail();
         run_=candidate;active_=false;sealed_=true;return true;
     }

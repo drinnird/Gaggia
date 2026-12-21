@@ -19,3 +19,14 @@ assert(sensorDiagnosticText(diagnostic).includes('Pressure: 0.000 bar'));
 assert(sensorDiagnosticText(diagnostic).includes('Temperature: unavailable'));
 for(const bad of [{...diagnostic,calibration_applied:true},{...diagnostic,pressure:{...sample,sequence:'0'}},{...diagnostic,pressure:{...sample,value:NaN}},{...diagnostic,pressure:{...sample,raw:65536}},{...diagnostic,pressure:{...sample,timestamp_us:'-1'}}])assert.throws(()=>sensorDiagnosticText(bad));
 console.log('Sensor diagnostic presentation and malformed responses passed.');
+
+assert(wizardSnapshot({...snapshot,expected_ml:30,flow_level:1,verification:[{...v0,target_ml:30}]})[0].includes('Target 30.0 mL'));
+assert.throws(()=>wizardSnapshot({...snapshot,expected_ml:30,flow_level:3}));
+assert.throws(()=>wizardSnapshot({...snapshot,verification:[{...v0,target_ml:-30}]}));
+
+const improved={...compared,target_ml:30,previous_revision:2,recommended:false,actual_ml:29.0,actual_g:28.95,target_error_ml:1};
+assert(wizardSnapshot({...snapshot,verification:[improved]})[0].includes('Improved — eligible to save'));
+assert(wizardSnapshot({...snapshot,verification:[{...improved,recommended:true}]})[0].includes('Verification passed'));
+assert(wizardSnapshot({...snapshot,verification:[{...improved,accepted:false}]})[0].includes('keep previous calibration'));
+assert.throws(()=>wizardSnapshot({...snapshot,verification:[{...improved,target_error_ml:2}]}));
+assert.throws(()=>wizardSnapshot({...snapshot,verification:[{...improved,accepted:false,recommended:true}]}));

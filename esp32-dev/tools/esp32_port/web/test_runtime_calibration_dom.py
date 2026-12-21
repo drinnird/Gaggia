@@ -6,6 +6,7 @@ with sync_playwright() as p:
  page=b.new_page(accept_downloads=True,viewport={'width':1320,'height':900},offline=True);page.set_default_timeout(15000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('console',lambda m:errors.append(m.text) if m.type=='error' and 'Content Security Policy' in m.text else None)
  html=build();page.evaluate("() => {const timer=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>timer(fn,ms===1000?25:ms,...args);}");page.set_content(html)
  page.locator('#password').fill('demo');page.get_by_role('button',name='Sign in',exact=True).click();page.locator('#controlPanel').click();page.locator('#calibration').click();expect(page.locator('#rcPressure')).to_be_enabled(timeout=20000);expect(page.locator('.nativeCalGrid')).to_be_hidden()
+ expect(page.locator('.calMode')).to_have_count(2);expect(page.locator('#calModeAvailability')).to_contain_text('Unavailable');assert page.locator('.calPumpHome button:disabled').count()==4;assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
  
  def start(kind):page.locator('#rc'+kind).click();expect(page.locator('#rcWizard')).to_be_visible()
  def refs(values):

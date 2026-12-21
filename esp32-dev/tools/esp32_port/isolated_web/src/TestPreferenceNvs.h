@@ -3,9 +3,10 @@
 #include <nvs.h>
 #include "../../target/StopTargetJournal.h"
 #include "../../target/DisplayPreferenceJournal.h"
+#include "../../target/PumpCalibrationRegistry.h"
 namespace gaggia::webbench {
-template<bool Display> class TestPreferenceSlots {
-    static constexpr size_t ImageSize=Display?target::DisplayPreferenceJournal::ImageSize:target::StopTargetJournal::ImageSize;
+template<bool Display,bool Pump=false> class TestPreferenceSlots {
+    static constexpr size_t ImageSize=Pump?target::wizard::PumpCalibrationRegistry::ImageSize:Display?target::DisplayPreferenceJournal::ImageSize:target::StopTargetJournal::ImageSize;
 public:
     target::SlotRead read(int slot,uint8_t* out,size_t cap,size_t& n)const{
         using R=target::SlotRead;n=0;const char* k=key(slot);if(!k)return R::IoError;
@@ -24,8 +25,9 @@ public:
         nvs_handle_t h;if(nvs_open("gaggia-test",NVS_READWRITE,&h)!=ESP_OK)return false;
         auto e=nvs_set_blob(h,k,bytes,n);if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);return e==ESP_OK;
     }
-private: static const char* key(int slot){return slot==0?(Display?"display-pref-a":"stop-pref-a"):slot==1?(Display?"display-pref-b":"stop-pref-b"):nullptr;}
+private: static const char* key(int slot){return Pump?(slot==0?"pump-cal-test-a":slot==1?"pump-cal-test-b":nullptr):slot==0?(Display?"display-pref-a":"stop-pref-a"):slot==1?(Display?"display-pref-b":"stop-pref-b"):nullptr;}
 };
 using TestPreferenceNvs=TestPreferenceSlots<false>;
 using TestDisplayNvs=TestPreferenceSlots<true>;
+using TestPumpNvs=TestPreferenceSlots<false,true>;
 }

@@ -66,6 +66,16 @@ public:
             for(size_t i=0;i<req.count;++i){const auto& h=req.headers[i];if(HttpRequestFrame::equalName(h.name,"host"))host=h.value;else if(HttpRequestFrame::equalName(h.name,"origin"))origin=h.value;}
             if(req.method!=ApiMethod::Get){respond(405,0,now);return true;}
             if(!sessions_.allowsDashboard(host,origin,!tls_)){respond(403,0,now);return true;}
+            #if defined(GAGGIA_USB_PASSWORDLESS)
+            // Only use gzip when explicitly advertised without parameters.
+            // Unknown/weighted encodings conservatively get the identity asset.
+            bool gzip=false;unsigned encodingHeaders=0;
+            for(size_t i=0;i<req.count;++i)if(HttpRequestFrame::equalName(req.headers[i].name,"accept-encoding")){
+                ++encodingHeaders;auto enc=req.headers[i].value;
+                while(!enc.empty()){const auto comma=enc.find(',');auto item=enc.substr(0,comma);while(!item.empty()&&(item.front()==' '||item.front()=='\t'))item.remove_prefix(1);while(!item.empty()&&(item.back()==' '||item.back()=='\t'))item.remove_suffix(1);if(HttpRequestFrame::equalName(item,"gzip"))gzip=true;else if(item.size()>4&&HttpRequestFrame::equalName(item.substr(0,4),"gzip")) {gzip=false;break;}if(comma==std::string_view::npos)break;enc.remove_prefix(comma+1);}
+            }
+            if(gzip&&encodingHeaders==1){respond(200,sizeof(DashboardGzip)-1,now,true,true);return true;}
+#endif
             respond(200,sizeof(DashboardHtml)-1,now,true);return true;
         }
         if(req.path=="/api/v1/login"){
@@ -105,7 +115,11 @@ public:
         const bool head=sent_<headLength_;const size_t off=head?sent_:sent_-headLength_;
         const size_t remaining=head?headLength_-off:bodyLength_-off;
         offered_=std::min(remaining,Chunk);
-        return {head?header_.data()+off:(dashboard_?DashboardHtml:body_.data())+off,offered_};
+        const char* data=dashboard_?DashboardHtml:body_.data();
+#if defined(GAGGIA_USB_PASSWORDLESS)
+        if(gzip_)data=DashboardGzip;
+#endif
+        return {head?header_.data()+off:data+off,offered_};
     }
     bool acknowledge(size_t count,uint64_t now){
         if(!check(now)||state_!=ConnectionState::Sending)return false;
@@ -118,7 +132,7 @@ public:
     void disconnect(){
         if(ticket_)login_.cancel(ticket_);
         if(uncommitted_)sessions_.revoke(issued_.view());
-        eraseWebMemory(issued_.text.data(),issued_.text.size());uncommitted_=false;ticket_=0;dashboard_=false;
+        eraseWebMemory(issued_.text.data(),issued_.text.size());uncommitted_=false;ticket_=0;dashboard_=false;gzip_=false;
         clearInput();eraseWebMemory(body_.data(),body_.size());header_={};headLength_=bodyLength_=sent_=offered_=0;state_=ConnectionState::Closed;
     }
 private:
@@ -129,19 +143,30 @@ private:
         if(now-since_>=limit){if(state_==ConnectionState::Receiving){respond(408,0,now);}else disconnect();return false;}return true;
     }
     void clearInput(){eraseWebMemory(input_.data(),received_);received_=0;frame_=HttpRequestFrame{};}
-    void respond(unsigned status,size_t n,uint64_t now,bool dashboard=false){
-        clearInput();const char* reason=httpReason(status);if(!reason||(!dashboard&&n>body_.size())||(status==204&&n)||(dashboard&&(status!=200||n!=sizeof(DashboardHtml)-1))){disconnect();return;}
+#if defined(GAGGIA_USB_PASSWORDLESS)
+    static constexpr bool supportsGzip=true;
+#else
+    static constexpr bool supportsGzip=false;
+#endif
+    void respond(unsigned status,size_t n,uint64_t now,bool dashboard=false,bool gzip=false){
+        size_t dashboardSize=sizeof(DashboardHtml)-1;
+#if defined(GAGGIA_USB_PASSWORDLESS)
+        if(gzip)dashboardSize=sizeof(DashboardGzip)-1;
+#else
+        if(gzip){disconnect();return;}
+#endif
+        clearInput();const char* reason=httpReason(status);if(!reason||(!dashboard&&n>body_.size())||(status==204&&n)||(gzip&&!dashboard)||(dashboard&&(status!=200||n!=dashboardSize))){disconnect();return;}
         char content[96]{};if(status!=204){const int k=std::snprintf(content,sizeof(content),"Content-Length: %u\r\nContent-Type: %s\r\n",unsigned(n),dashboard?"text/html; charset=utf-8":"application/json");if(k<0||size_t(k)>=sizeof(content)){disconnect();return;}}
-        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":status==302?"Location: http://192.168.4.1/\r\n":"");
+        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%s%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,gzip?"Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n":(dashboard&&supportsGzip?"Vary: Accept-Encoding\r\n":""),dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":status==302?"Location: http://192.168.4.1/\r\n":"");
         if(length<0||size_t(length)>=header_.size()){disconnect();return;}
-        dashboard_=dashboard;headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
+        dashboard_=dashboard;gzip_=gzip;headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
     }
     OwnerLogin<Hmac>& login_;WebSessions& sessions_;HeaderAuthenticatedProfileApi& api_;const ConnectionPolicy policy_;WebEntropy entropy_;void* ctx_;
-    std::array<char,HttpRequestFrame::MaxWire> input_{};std::array<char,ResponseCapacity> body_{};std::array<char,512> header_{};
+    std::array<char,HttpRequestFrame::MaxWire> input_{};std::array<char,ResponseCapacity> body_{};std::array<char,640> header_{};
     HttpRequestFrame frame_{};
 #if defined(GAGGIA_ISOLATED_WEB_USB) && defined(GAGGIA_USB_PASSWORDLESS)
     TestRoute testRoute_=nullptr;bool captive_=false;
 #endif
-    WebToken issued_{};bool tls_=true,uncommitted_=false,started_=false,dashboard_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
+    WebToken issued_{};bool tls_=true,uncommitted_=false,started_=false,dashboard_=false,gzip_=false;uint32_t ticket_=0;size_t received_=0,headLength_=0,bodyLength_=0,sent_=0,offered_=0;uint64_t since_=0,last_=0;ConnectionState state_=ConnectionState::Closed;
 };
 }

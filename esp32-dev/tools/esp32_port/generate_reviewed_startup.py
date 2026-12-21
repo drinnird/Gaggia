@@ -35,6 +35,10 @@ FIELDS = {
         'minPressureSpan': 'd', 'maxZeroFlowShift': 'd',
     },
 }
+PUMP_FIELDS = {**dict.fromkeys(("edgeRate", "primeDemand"), "u32"),
+    **dict.fromkeys(("primeClicks", "hardClicks", "stageUs", "primeUs", "sampleUs", "settleUs", "waitUs", "sessionUs", "evidence.minClicks", "evidence.maxClicks", "evidence.maxRunUs", "evidence.maxIntervalUs", "evidence.maxPressureAgeUs"), "u"),
+    **dict.fromkeys(("maxTemperature", "referencePressure"), "f"),
+    **dict.fromkeys(("evidence."+k for k in ("lowPressure", "highPressure", "minMl", "maxMl", "maxRelativeUncertainty", "minFactor", "maxFactor", "minKnotSpacing", "maxRateSpread", "maxRepeatSpread", "maxMeanError", "maxError")), "d")}
 EVIDENCE = (
     'nativeProtectionReviewed', 'resetAndElectricalVerified',
     'timerAndCacheOffVerified', 'independentThermalPressureVerified',
@@ -46,7 +50,7 @@ EVIDENCE = (
 
 def template():
     return {'schema': 1, **{k: dict.fromkeys(v) for k, v in FIELDS.items()},
-            'deliverySource': None, 'runtimeCalibration': None, 'reviewConfirmed': False, 'reviewEvidence': dict.fromkeys(EVIDENCE)}
+            'deliverySource': None, 'runtimeCalibration': None, 'automatedPump': None, 'reviewConfirmed': False, 'reviewEvidence': dict.fromkeys(EVIDENCE)}
 
 
 def require(ok, message):
@@ -68,7 +72,7 @@ def literal(value, kind, name):
 
 
 def generate(doc):
-    require(type(doc) is dict and doc.get('schema') == 1 and (set(doc) == set(template()) or set(doc) == set(template())-{'runtimeCalibration'}), 'Invalid reviewed configuration schema')
+    require(type(doc) is dict and doc.get('schema') == 1 and (set(template())-{'runtimeCalibration','automatedPump'} <= set(doc) <= set(template())), 'Invalid reviewed configuration schema')
     lines = ['#pragma once', '// Generated from explicit local review. Not a qualification certificate.',
              'inline bool loadReviewedLocalConfig(gaggia::target::MachineSettings& c,',
              '    gaggia::target::Pcbv3aOutputApproval& output, gaggia::target::DeliveryBootInput& delivery){']
@@ -110,6 +114,16 @@ def generate(doc):
             lines.append('    out.'+sensor+'={'+','.join(vals)+'};')
         lines += ['    out.reviewed=true;', '    out.pump='+('true;' if rc['pump'] else 'false;'), '    return out.valid();','}']
     else:lines += ['    return true;','}']
+    ap=doc.get('automatedPump')
+    if ap is not None:
+        require(doc['deliverySource']=='stored','Automated pump calibration requires stored delivery source')
+        require(type(ap) is dict and set(ap)==set(PUMP_FIELDS)|{'demands','reviewReference','estimatorReference'},'All automated pump reviewed fields required')
+        for key in ('reviewReference','estimatorReference'):
+            ref=ap[key];require(isinstance(ref,str) and 1<=len(ref.strip())<=256 and not any(ord(c)<32 for c in ref),key+': actual review reference required')
+        require(type(ap['demands']) is list and len(ap['demands'])==3 and all(type(v) is int for v in ap['demands']) and 0<ap['demands'][0]<ap['demands'][1]<ap['demands'][2]<=100,'Three reviewed ordered pump demands required')
+        lines += ['#define GAGGIA_REVIEWED_AUTOMATED_PUMP 1','inline bool loadReviewedPumpWizard(gaggia::target::wizard::OperationalPumpPolicy& out){','    out={};']
+        for field,kind in PUMP_FIELDS.items():lines.append(f'    out.{field}={literal(ap[field],kind,"automatedPump."+field)};')
+        lines += ['    out.demands={'+','.join(literal(v,'u32','demand') for v in ap['demands'])+'};','    out.reviewed=true;out.estimatorReviewed=true;return true;','}']
     # Review references are explicit inputs, not verified by this generator.
     digest = hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(',',':')).encode()).hexdigest()
     lines.insert(2, '// Review manifest SHA256: ' + digest)
