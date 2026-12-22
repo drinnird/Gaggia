@@ -1129,8 +1129,21 @@ function nextServiceDelay({queued=false,failed=false,backoff=1000,view='',path='
  if(view==='network')return path.endsWith('/scan')?750:250;
  return explicit?100:1000;
 }
+// Two native services have independent one-second admission intervals, even
+// for rejected documents. Pace only their explicit requests; no resubmission.
+function admissionGroup(job){
+ const method=job.method||'GET';if(method==='GET')return null;
+ if(method==='POST'&&['/api/v1/community/convert','/api/v1/community/preview'].includes(job.path))return 'community';
+ if(/^\/api\/v1\/draft(?:-save|-select)?\//.test(job.path))return 'ramDraft';
+ return null;
+}
+class AdmissionPacer {
+ constructor(){this.until=new Map()}
+ delay(job,now){const group=admissionGroup(job);return group?Math.max(0,Math.ceil((this.until.get(group)||0)-now)):0}
+ settled(job,now){const group=admissionGroup(job);if(group)this.until.set(group,now+1050)}
+}
 function boot(){
-const $=id=>document.getElementById(id),requests=new SerialRequests(fetch.bind(window)),trace=new TraceCache();let freshnessTimer=null;let auth=null,view='live',timer=null,epoch=0,backoff=1000,queued=null,explicit=false,background=false;const graphIds=['pressureChart','temperatureChart','flowChart','weightChart','pumpChart','waterChart','heaterChart'];const graphs=graphIds.map((id,i)=>[id,overlaySeries[i].key,overlaySeries[i].max,i]);let liveTemperature=null,calPollSlot=0,liveRunning=false,nextLiveTelemetry=0,nextShotSummary=0,lastLiveKind=2;
+const $=id=>document.getElementById(id),requests=new SerialRequests(fetch.bind(window)),admission=new AdmissionPacer(),trace=new TraceCache();let freshnessTimer=null;let auth=null,view='live',timer=null,epoch=0,backoff=1000,queued=null,explicit=false,background=false;const graphIds=['pressureChart','temperatureChart','flowChart','weightChart','pumpChart','waterChart','heaterChart'];const graphs=graphIds.map((id,i)=>[id,overlaySeries[i].key,overlaySeries[i].max,i]);let liveTemperature=null,calPollSlot=0,liveRunning=false,nextLiveTelemetry=0,nextShotSummary=0,lastLiveKind=2;
 
 // One shared navigation owner. Move the original controls into a full-page
 // workspace row, including Network only in variants that actually expose it.
@@ -1149,7 +1162,7 @@ let liveIdleTarget=null;function drawIdleTarget(){const n=$('liveIdleTarget');n.
 const displayPrefs=themePanel($,()=>{$('temperature').textContent=display(temperatureForDisplay(liveTemperature,displayPrefs.temperatureUnit),1);drawIdleTarget();profiles.setTemperatureUnit(displayPrefs.temperatureUnit);settingsPanel.setTemperatureUnit(displayPrefs.temperatureUnit);draw()});
 const overlay=overlayPanel($,trace,draw,displayPrefs);
 function draw(){if(document.hidden||!auth)return;overlay.remember();if(view==='shots'){overlay.reviewDraw();return}if(view!=='live')return;if(overlay.draw())return;$('noSeparateCurves').hidden=overlay.enabled.some(Boolean);for(const [id,key,base,i] of graphs){const c=$(id);c.parentElement.hidden=!overlay.enabled[i];if(!overlay.enabled[i])continue;const color=overlay.colors[i],w=Math.max(1,c.clientWidth),h=170,dpr=Math.min(2,window.devicePixelRatio||1);c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);const parts=graphSegments(trace.points,key),{maxY,minY}=graphBounds(parts,base),maxX=trace.points.reduce((m,p)=>Math.max(m,p.elapsed_us/1e6),30);const x=v=>35+(w-47)*v/maxX,y=v=>h-24-(h-38)*(v-minY)/(maxY-minY);ctx.font='11px system-ui';const palette=graphPalette();ctx.fillStyle=palette.text;ctx.strokeStyle=palette.grid;for(let i=0;i<=3;i++){const v=minY+(maxY-minY)*i/3,yy=y(v);ctx.fillText(readingForDisplay(key,v,displayPrefs.temperatureUnit).toFixed(1),0,yy+3);ctx.beginPath();ctx.moveTo(35,yy);ctx.lineTo(w-12,yy);ctx.stroke()}ctx.fillText('0s',35,h-7);ctx.fillText(Math.round(maxX)+'s',Math.max(35,w-42),h-7);ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;for(const p of parts){if(key===extraFields[2]){for(const [t,v] of p){ctx.beginPath();ctx.arc(x(t),y(v),2,0,Math.PI*2);ctx.fill()}continue}ctx.beginPath();p.forEach(([t,v],i)=>i?ctx.lineTo(x(t),y(v)):ctx.moveTo(x(t),y(v)));ctx.stroke();if(p.length===1){ctx.beginPath();ctx.arc(x(p[0][0]),y(p[0][1]),2,0,2*Math.PI);ctx.fill()}}const sample=overlay.current();if(sample){ctx.strokeStyle=palette.cursor;ctx.lineWidth=1;ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(x(sample.elapsed_us/1e6),14);ctx.lineTo(x(sample.elapsed_us/1e6),h-24);ctx.stroke();ctx.setLineDash([])}}}
-function schedule(ms=backoff){clearTimeout(timer);if(auth&&!document.hidden)timer=setTimeout(tick,queued?0:ms)}
+function schedule(ms=backoff){clearTimeout(timer);if(auth&&!document.hidden)timer=setTimeout(tick,queued?admission.delay(queued,performance.now()):ms)}
 function headers(write=false,body=false){return {Authorization:'Bearer '+auth.session,...(write?{'X-CSRF-Token':auth.csrf}:{}),...(body?{'Content-Type':'application/json'}:{})}}
 const profiles=profilePanel($,enqueue,displayPrefs.temperatureUnit),settingsPanel=machineSettingsPanel($,enqueue,displayPrefs.temperatureUnit),calPanel=wizardPanel($,enqueue),netPanel=wifiPanel($,enqueue,schedule),clockPanel=machineClockPanel($),stopPanel=stopPreferencePanel($,enqueue,schedule),devicePanel=deviceDisplayPanel($,enqueue,schedule,clockPanel),delivery=deliveryPanel($,enqueue,schedule),runtimeCal=runtimeCalibrationPanel($,enqueue,schedule),autoCal=automatedCalibrationPanel($,enqueue);
 function lock(value){if(autoCal)autoCal.setLock(value);if(runtimeCal)runtimeCal.setLock(value);if(delivery)delivery.setLock(value);if(devicePanel)devicePanel.setLock(value);if(stopPanel)stopPanel.setLock(value);profiles.setLock(value);settingsPanel.setLock(value);calPanel.setLock(value);if(netPanel){netPanel.setLock(value);$('network').disabled=value}for(const id of ['live','library','shotToolsTab','settings','calibration','logout','backDashboard'])$(id).disabled=value}
@@ -1168,6 +1181,7 @@ function liveJob(){const now=performance.now();let path;
 let nextSelectionPoll=0;function selectionPoll(){if(performance.now()<nextSelectionPoll)return null;nextSelectionPoll=performance.now()+3000;return {path:'/api/v1/telemetry',expected:200,done:d=>profiles.observeSelection(d),fail:()=>{}}}
 async function tick(){
   if(!auth||document.hidden)return;if(requests.busy)return
+  if(queued&&admission.delay(queued,performance.now())>0){schedule(0);return;}
   const e=epoch,v=view,job=queued||profiles.receiptJob()||settingsPanel.receiptJob()||(autoConnect&&nextLiveTelemetry===0&&(v==='live'||v==='shots')?liveJob():null)||(v==='catalog'?selectionPoll():null)||(clockPanel&&clockPanel.job())||((v==='live'||v==='shots')?liveJob():v==='settings'?((stopPanel&&stopPanel.readJob())||(devicePanel&&devicePanel.readJob())||settingsPanel.readJob()):v==='calibration'?((autoCal&&(autoCal.active()||calPollSlot++%2===0)?autoCal.readJob():null)||((runtimeCal&&runtimeCal.readJob())||(!(runtimeCal&&runtimeCal.active())&&((delivery&&delivery.readJob())||calPanel.readJob())))||(autoCal&&autoCal.readJob())):v==='network'?netPanel.readJob():profiles.catalogJob());if(!job){schedule(v==='live'||v==='shots'?250:1000);return;}
   explicit=!!queued;queued=null;background=!explicit;const isExplicit=explicit;let failed=false;
   try{
@@ -1180,7 +1194,7 @@ async function tick(){
     if(clockPanel&&!err.status)clockPanel.invalidate();
     if(job.fail)job.fail(err);else profiles.failure(err,!!job.write);
     failed=true;backoff=Math.min(8000,backoff*2);
-  }finally{background=false;explicit=false;if(isExplicit&&!queued)lock(false);if(auth)schedule(e!==epoch||v!==view?0:nextServiceDelay({queued:!!queued,failed,backoff,view:v,path:job.path,busyCalibration:!!autoCal?.fastPoll(),liveRunning,explicit:isExplicit}))}
+  }finally{admission.settled(job,performance.now());background=false;explicit=false;if(isExplicit&&!queued)lock(false);if(auth)schedule(e!==epoch||v!==view?0:nextServiceDelay({queued:!!queued,failed,backoff,view:v,path:job.path,busyCalibration:!!autoCal?.fastPoll(),liveRunning,explicit:isExplicit}))}
 }
 const autoConnect=$('login').dataset.autoConnect==='true';
 async function connectDashboard(){if(requests.busy)return;const button=$('login').querySelector('button');button.disabled=true;const password=new TextEncoder().encode($('password').value);$('password').value='';try{const d=await requests.run('/api/v1/login',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:password},45000);if(!/^[0-9a-f]{64}$/.test(d.session)||!/^[0-9a-f]{64}$/.test(d.csrf))throw Error('Invalid credentials reply');auth=d;epoch++;$('login').hidden=true;$('panel').hidden=false;$('panel').removeAttribute('inert');$('logout').hidden=false;resetLivePolling();backoff=1000;draw();status('Connected · local monitor');schedule(0)}catch{if(autoConnect){$('panel').hidden=true;$('login').hidden=false;}status(autoConnect?'Connection failed. Retry when the test machine is reachable.':'Sign-in failed or unavailable. Try again later.')}finally{password.fill(0);button.disabled=false}}
@@ -1191,8 +1205,8 @@ if(netPanel)$('network').addEventListener('click',()=>change('network'));$('live
 if(autoConnect)void connectDashboard();
 }
 if(typeof document!=='undefined')boot();
-if(typeof module!=='undefined')module.exports={nextServiceDelay,TraceCache,SerialRequests,graphSegments,graphBounds,overlayData,observedPhases,snapshotReady,shotSnapshot,parseShotSnapshot,shotCsv,graphPreferences,loadGraphPreferences,saveGraphPreferences,displayPreferences,loadDisplayPreferences,saveDisplayPreferences,temperatureForDisplay,readingForDisplay,clockSample,clockDisplay,clockPreferences,loadClockPreferences,saveClockPreferences,clockFormatter,stopSnapshot,stopEditBody,stopPreferencePanel,deliveryMeasuredRun};
+if(typeof module!=='undefined')module.exports={AdmissionPacer,admissionGroup,nextServiceDelay,TraceCache,SerialRequests,graphSegments,graphBounds,overlayData,observedPhases,snapshotReady,shotSnapshot,parseShotSnapshot,shotCsv,graphPreferences,loadGraphPreferences,saveGraphPreferences,displayPreferences,loadDisplayPreferences,saveDisplayPreferences,temperatureForDisplay,readingForDisplay,clockSample,clockDisplay,clockPreferences,loadClockPreferences,saveClockPreferences,clockFormatter,stopSnapshot,stopEditBody,stopPreferencePanel,deliveryMeasuredRun};
 </script></body></html>
 )GAGGIAHTML";
-inline constexpr char DashboardCsp[]="default-src 'none'; script-src 'sha256-pz+rDBHb++2vWuvhwY056g+Drq946zsFxPULH7f/g0E='; style-src 'sha256-FskrU1fTF0eSPIHZzwQ/wutpj3Yp1gfFQAmb0GgbLtE='; connect-src 'self' https://api.github.com; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+inline constexpr char DashboardCsp[]="default-src 'none'; script-src 'sha256-ly0SDO9d+uGWw9V+4GL3tJNblr9m1mUtB6HTYuhXu2k='; style-src 'sha256-FskrU1fTF0eSPIHZzwQ/wutpj3Yp1gfFQAmb0GgbLtE='; connect-src 'self' https://api.github.com; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 }

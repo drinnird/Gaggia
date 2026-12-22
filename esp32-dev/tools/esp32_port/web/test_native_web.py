@@ -214,6 +214,11 @@ def run(exe, directory):
                 page.locator('#backDashboard').click();expect(page.locator('#catalog')).to_be_visible(timeout=15000)
                 click('Profile library');click('Delete');expect(page.locator('#catalogState')).to_contain_text('0 of 8 custom profiles saved',timeout=15000)
                 click('Sign out');expect(page.locator('#login')).to_be_visible(timeout=15000)
+                # The faster scheduler must not hit the native per-service
+                # admission limits during conversion fallback or RAM draft edits.
+                community=[(url.rsplit('/',1)[-1],code) for url,code in responses if '/api/v1/community/' in url]
+                assert ('convert',422) in community and ('preview',200) in community and ('convert',200) in community, community
+                assert not any(code==429 for url,code in responses if '/api/v1/community/' in url or '/api/v1/draft' in url), responses
                 assert not external,external;assert not errors,errors
                 assert any('/api/v1/shot/1/' in url and code==200 for url,code in responses), 'No native trace page rendered'
                 browser.close()

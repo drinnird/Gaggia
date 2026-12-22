@@ -98,3 +98,12 @@ assert.equal(nextServiceDelay({view:'live',liveRunning:true}),200);
 assert.equal(nextServiceDelay({view:'live',liveRunning:false}),250);
 assert.equal(nextServiceDelay({view:'network',path:'/api/v1/wifi/scan'}),750);
 console.log('PASS: next-slot user priority, receipt pacing, per-view polling and bounded error backoff.');
+
+// Fast UI scheduling must respect the separate native service admission gates.
+const {AdmissionPacer,admissionGroup}=require('./dashboard');
+const pace=new AdmissionPacer(),convert={path:'/api/v1/community/convert',method:'POST'},preview={path:'/api/v1/community/preview',method:'POST'},upload={path:'/api/v1/draft/0',method:'PUT'},save={path:'/api/v1/draft-save/1/0',method:'POST'},clear={path:'/api/v1/draft/1',method:'DELETE'},select={path:'/api/v1/draft-select/1',method:'POST'},read={path:'/api/v1/draft/1'},other={path:'/api/v1/settings/1',method:'PUT'};
+assert.equal(pace.delay(convert,0),0);pace.settled(convert,100);assert.equal(pace.delay(preview,100),1050);assert.equal(pace.delay(preview,1149.5),1);assert.equal(pace.delay(preview,1150),0);
+assert.equal(pace.delay(upload,100),0);pace.settled(upload,200);for(const job of [save,clear,select])assert.equal(pace.delay(job,201),1049);
+for(const job of [read,other]){assert.equal(admissionGroup(job),null);assert.equal(pace.delay(job,201),0);}
+pace.settled(preview,1200);assert.equal(pace.delay(convert,1201),1049);assert.equal(pace.delay(save,1250),0);
+console.log('PASS: shared community and RAM-draft admission intervals; unrelated requests remain unthrottled.');
