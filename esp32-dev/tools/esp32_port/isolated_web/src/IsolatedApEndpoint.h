@@ -51,9 +51,9 @@ public:
         listener_=lwip_socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(listener_<0)return false;
         int reuse=1;if(lwip_setsockopt(listener_,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof reuse)!=0){shutdown();return false;}
         sockaddr_in local{};local.sin_family=AF_INET;local.sin_port=htons(443);local.sin_addr.s_addr=address;
-        if(!nonblocking(listener_)||lwip_bind(listener_,reinterpret_cast<const sockaddr*>(&local),sizeof(local))!=0||lwip_listen(listener_,1)!=0){shutdown();return false;}
+        if(!nonblocking(listener_)||lwip_bind(listener_,reinterpret_cast<const sockaddr*>(&local),sizeof(local))!=0||lwip_listen(listener_,2)!=0){shutdown();return false;}
         plainListener_=lwip_socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);local.sin_port=htons(80);
-        if(plainListener_<0||lwip_setsockopt(plainListener_,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof reuse)!=0||!nonblocking(plainListener_)||lwip_bind(plainListener_,reinterpret_cast<const sockaddr*>(&local),sizeof(local))!=0||lwip_listen(plainListener_,1)!=0){shutdown();return false;}
+        if(plainListener_<0||lwip_setsockopt(plainListener_,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof reuse)!=0||!nonblocking(plainListener_)||lwip_bind(plainListener_,reinterpret_cast<const sockaddr*>(&local),sizeof(local))!=0||lwip_listen(plainListener_,2)!=0){shutdown();return false;}
         bound_=address;return true;
     }
     AcceptState accept(){

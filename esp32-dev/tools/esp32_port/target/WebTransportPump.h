@@ -1,7 +1,9 @@
 #pragma once
 // Cooperative transport adapter. Only a trusted transport owner may start a
 // connection after completing TLS authentication/provisioning. Each tick does
-// at most one read, one write OR one KDF slice, never multiple socket calls.
+// at most one read, one write OR one KDF slice by default. The isolated USB
+// owner may explicitly allow two consecutive successful writes; stop on
+// backpressure or a partial write. No extra reads or KDF slices.
 // Io must be nonblocking; Wait implies retry the same pointer/size next tick.
 // A Closed result tells the caller to release its TLS/socket context. Never
 // drive a second connection concurrently with this service workspace.
@@ -9,7 +11,8 @@
 namespace gaggia::target {
 enum class TransportIoState:uint8_t {Progress,Wait,End,Error};
 struct TransportIo {TransportIoState state=TransportIoState::Error;size_t count=0;};
-template<class Connection,class Io> class WebTransportPump {
+template<class Connection,class Io,unsigned MaxWrites=1> class WebTransportPump {
+    static_assert(MaxWrites>=1&&MaxWrites<=2,"Bounded transport write quantum");
 public:
     WebTransportPump(Connection& connection,Io& io):connection_(connection),io_(io){}
     WebTransportPump(const WebTransportPump&)=delete;WebTransportPump& operator=(const WebTransportPump&)=delete;
@@ -31,12 +34,15 @@ public:
             if(r.state!=TransportIoState::Progress||!r.count||r.count>read_.size()){abort();return false;}
             connection_.receive({read_.data(),r.count},now);eraseWebMemory(read_.data(),r.count);
         }else if(state==ConnectionState::Sending){
-            const auto s=connection_.outgoing(now);if(s.empty()){abort();return false;}
-            const auto r=io_.write(s.data(),s.size());
-            if(r.state==TransportIoState::Wait&&r.count==0)return true;
-            if(r.state!=TransportIoState::Progress||!r.count||r.count>s.size()){abort();return false;}
-            if(!connection_.acknowledge(r.count,now)){abort();return false;}
-            if(connection_.state()==ConnectionState::Closed)completed_=true;
+            for(unsigned i=0;i<MaxWrites;++i){
+                const auto s=connection_.outgoing(now);if(s.empty()){abort();return false;}
+                const auto r=io_.write(s.data(),s.size());
+                if(r.state==TransportIoState::Wait&&r.count==0)return true;
+                if(r.state!=TransportIoState::Progress||!r.count||r.count>s.size()){abort();return false;}
+                if(!connection_.acknowledge(r.count,now)){abort();return false;}
+                if(connection_.state()==ConnectionState::Closed){completed_=true;break;}
+                if(r.count<s.size())break;
+            }
         }
         if(connection_.state()==ConnectionState::Closed){abort();return false;}
         return true;

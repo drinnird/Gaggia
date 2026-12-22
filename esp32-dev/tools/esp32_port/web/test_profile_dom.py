@@ -18,6 +18,7 @@ const timer=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>ti
 const S=window.fixture={gen:0,next:1,records:[],favorites:[0,0,0,0,0],calls:[],pending:null,ticket:0,busy:0,max:0,selectionState:'busy',lost:false,settingRev:1,settingDeci:930,settingPending:null,settingTicket:0,settingBusy:true,calibration:{schema:1,available:false}};window.confirm=()=>true;
 const reply=(code,body)=>new Response(code===204?null:JSON.stringify(body),{status:code,headers:{'Content-Type':'application/json'}});
 window.fetch=async(path,o)=>{const method=o.method||'GET',headers=o.headers||{};S.calls.push({path,method,body:o.body===undefined?null:typeof o.body==='string'?o.body:'[password]'});S.max=Math.max(S.max,++S.busy);try{
+ const probe=window.priorityProbe;if(probe){probe.order.push({path,method,at:performance.now()});if(path==='/api/v1/runtime'&&!probe.held){probe.held=true;await new Promise((resolve,reject)=>{probe.release=resolve;o.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});});}}
  await new Promise((resolve,reject)=>{if(o.signal.aborted)return reject(Error('cancelled'));o.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});timer(resolve,5)});
  if(!path.startsWith('/api/v1/')||o.credentials!=='omit'||o.cache!=='no-store'||o.redirect!=='error')throw Error('unsafe request');
  if(path.endsWith('/login'))return reply(201,{session:'a'.repeat(64),csrf:'b'.repeat(64)});
@@ -137,7 +138,17 @@ with sync_playwright() as p:
     # Simulate a local HMI edit while a separate browser draft is dirty.
     page.get_by_role('button',name='Edit',exact=True).first.click();page.get_by_label('Profile name',exact=True).fill('Unsent local draft');count=page.evaluate('fixture.calls.filter(x=>x.method!=="GET").length');revision=page.evaluate('fixture.records[0].revision+1');page.evaluate('fixture.records[0].revision++;fixture.gen++');expect(page.locator('#recipes')).to_contain_text(f'revision {revision}',timeout=12000);expect(page.get_by_label('Profile name',exact=True)).to_have_value('Unsent local draft');expect(page.locator('#saveProfile')).to_be_disabled();expect(page.locator('#draftIdentity')).to_contain_text('catalog changed');assert page.evaluate('fixture.calls.filter(x=>x.method!=="GET").length')==count;click('Discard draft')
     page.locator('#controlPanel').click();click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('93.0');expect(page.locator('#runtimeStatus')).to_contain_text('Physical output authority: disabled');expect(page.locator('#runtimeStatus')).to_contain_text('Profile storage: RAM differs');page.locator('#brewDefault').fill('94.5');page.locator('#applySettings').click();expect(page.locator('#settingsStatus')).to_contain_text('rejected: busy');assert page.evaluate('fixture.settingDeci')==930
-    page.evaluate('fixture.settingBusy=false');page.locator('#brewDefault').fill('94.5');page.locator('#applySettings').click();expect(page.locator('#settingsStatus')).to_have_text('Controller accepted the setting in RAM. Check storage status below for durable confirmation.');expect(page.locator('#currentDefault')).to_contain_text('94.5');assert page.evaluate('fixture.settingRev')==2
+    # Queue a mutation while a background read is deliberately held open.
+    # It must occupy the very next serialized slot, without another poll.
+    page.evaluate("""() => {fixture.settingBusy=false;window.priorityProbe={order:[],held:false,release:null};}""")
+    for _ in range(120):
+        if page.evaluate('Boolean(priorityProbe.held && priorityProbe.release)'):break
+        page.wait_for_timeout(100)
+    assert page.evaluate('Boolean(priorityProbe.held && priorityProbe.release)'), 'No held background read'
+    page.locator('#brewDefault').fill('94.5');page.locator('#applySettings').click();assert page.evaluate("!priorityProbe.order.some(x=>x.method==='PUT')")
+    page.evaluate('priorityProbe.releaseAt=performance.now();priorityProbe.release()');expect(page.locator('#settingsStatus')).to_have_text('Controller accepted the setting in RAM. Check storage status below for durable confirmation.');expect(page.locator('#currentDefault')).to_contain_text('94.5');assert page.evaluate('fixture.settingRev')==2
+    assert page.evaluate("""(()=>{const p=priorityProbe,i=p.order.findIndex(x=>x.path==='/api/v1/runtime');const next=p.order[i+1];return next?.path.startsWith('/api/v1/settings/')&&next.method==='PUT'&&next.at-p.releaseAt<1000;})()""")
+    print('PASS: user mutation takes the next slot after a held background read.')
     
     if page.locator('#backDashboard').is_visible(): page.locator('#backDashboard').click()
     click('Live extraction');page.locator('#controlPanel').click();click('Machine settings');expect(page.locator('#currentDefault')).to_contain_text('94.5');

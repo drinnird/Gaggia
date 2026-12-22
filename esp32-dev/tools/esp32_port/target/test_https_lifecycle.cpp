@@ -9,6 +9,7 @@ struct FakeEndpoint {
     bool listen(){++calls;return opened=canListen;}
     AcceptState accept(){++calls;assert(opened&&!peer);if(admission==AcceptState::Accepted&&canAccept)peer=true;return canAccept?admission:AcceptState::Wait;}
     HandshakeState handshake(){++calls;assert(peer);return hs;}
+    bool verifiedTls()const{return true;}
     HandshakeState closeNotify(){++calls;assert(peer);return close;}
     void drop(){++drops;peer=false;}void shutdown(){drop();opened=false;}
 };
@@ -32,6 +33,17 @@ static void lifecycleTests(){
     assert(l.start(45,true));e.admission=AcceptState::Accepted;e.hs=HandshakeState::Error;
     uint64_t now=46;for(unsigned i=0;i<1000;++i){assert(l.step(now,true)&&e.peer);assert(l.step(now+1,true)&&!e.peer&&!p.started);now+=4;}
     l.stop();assert(!e.opened&&!e.peer&&!p.started);std::cout<<"1000 repeated handshake failures plus admission, deadline, cooldown, clean close, failed close, link loss and clock regression passed.\n";
+}
+static void usbSuccessCooldown(){
+    FakeEndpoint e;FakePump p;HttpsLifecycle<FakePump,FakeEndpoint,true> l(p,e,{100,20,10});
+    e.hs=HandshakeState::Established;e.close=HandshakeState::Established;p.keep=false;p.clean=true;
+    assert(l.start(1,true));assert(l.step(2,true));assert(l.step(3,true));assert(l.step(4,true));assert(l.step(5,true));
+    assert(l.stats().completed==1&&l.state()==HttpsState::Listening);
+    assert(l.step(6,true)&&l.state()==HttpsState::Handshake); // no clean-close delay
+    e.hs=HandshakeState::Error;assert(l.step(7,true)&&l.state()==HttpsState::Listening);
+    assert(l.step(16,true)&&l.state()==HttpsState::Listening); // failure delay preserved
+    assert(l.step(17,true)&&l.state()==HttpsState::Handshake);l.stop();
+    std::cout<<"USB clean-close immediate admission and failed-connection cooldown passed.\n";
 }
 struct SslEndpoint {
     SSL_CTX* serverCtx;SSL_CTX* clientCtx;SSL* server=nullptr;SSL* client=nullptr;BIO* serverBio=nullptr;bool opened=false,offered=false,validHost=true;
@@ -116,4 +128,4 @@ static void realTls(const char* cert,const char* key){
     now+=20;endpoint.prepare(false);assert(service.step(now,true));bool rejected=false;for(unsigned i=0;i<1000;++i){ERR_clear_error();int r=SSL_do_handshake(endpoint.client);if(r!=1&&!SslEndpoint::wait(endpoint.client,r)){assert(SSL_get_verify_result(endpoint.client)==X509_V_ERR_HOSTNAME_MISMATCH);rejected=true;break;}assert(r!=1);assert(service.step(++now,true));}assert(rejected);service.stop();assert(!endpoint.server);
     std::cout<<"28 real OpenSSL TLS 1.2 exchanges over bounded memory BIOs (dashboard, authentication, catalog, native v1/v2 CRUD/export, duplicate-field rejection, conflict, favorite, selection receipt, CSRF denial, telemetry, history, community preview/denial/throttle, settings read/submission/busy receipt/CSRF denial, logout), close_notify and wrong hostname rejection passed.\n";
 }
-int main(int argc,char** argv){assert(argc==3);lifecycleTests();realTls(argv[1],argv[2]);}
+int main(int argc,char** argv){assert(argc==3);lifecycleTests();usbSuccessCooldown();realTls(argv[1],argv[2]);}

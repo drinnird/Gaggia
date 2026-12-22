@@ -194,7 +194,7 @@ struct WebRuntime {
     OwnerLogin<EspHmac> login{sessions,{authority,origin,60000000,30000000,5}};
     WebConnection<EspHmac> conn{login,sessions,headers,{3000000,30000000,8000000},entropy,nullptr};
     IsolatedApEndpoint endpoint{entropy,nullptr};
-    WebTransportPump<WebConnection<EspHmac>,IsolatedApEndpoint> pump{conn,endpoint};
+    WebTransportPump<WebConnection<EspHmac>,IsolatedApEndpoint,2> pump{conn,endpoint};
     HttpsLifecycle<decltype(pump),IsolatedApEndpoint,true> https{pump,endpoint,{10000000,1000000,10000}};
 };
 std::optional<WebRuntime> web;
@@ -238,10 +238,10 @@ int usbConfig(WifiRecord& r,bool& remember){for(unsigned i=0;i<256&&Serial.avail
 // Network provisioning is separate from production machine authority. Both
 // protocols are enabled only on the synthetic test composition. HTTP is plaintext.
 struct WifiPending {WifiRecord record{};bool remember=false;int action=0;uint32_t completed=0,failed=0;};
-WifiPending pendingWifi;bool scanActive=false;
-bool startScan(uint64_t now){if(scanActive||!scanSession.begin(now))return false;WiFi.scanDelete();int16_t r=WiFi.scanNetworks(true,false);if(r==WIFI_SCAN_FAILED){scanSession.fail();return false;}scanActive=true;return true;}
+WifiPending pendingWifi;bool scanActive=false;uint64_t nextScanPoll=0;
+bool startScan(uint64_t now){if(scanActive||!scanSession.begin(now))return false;WiFi.scanDelete();int16_t r=WiFi.scanNetworks(true,false);if(r==WIFI_SCAN_FAILED){scanSession.fail();return false;}scanActive=true;nextScanPoll=now;return true;}
 void pollScan(uint64_t now){
-    if(!scanActive)return;const int16_t count=WiFi.scanComplete();
+    if(!scanActive||now<nextScanPoll)return;nextScanPoll=now+50000;const int16_t count=WiFi.scanComplete();
     if(scanSession.expired(now)){scanSession.fail();if(count==WIFI_SCAN_RUNNING){esp_wifi_scan_stop();return;}}
     // Keep radio admission closed until the SDK reports that the scan ended.
     if(count==WIFI_SCAN_RUNNING)return;scanActive=false;
@@ -322,7 +322,7 @@ void storagePoll(uint64_t now){static uint32_t prevGen=0,prevRev=0;static uint64
 }
 void stopWeb(){hmiDisplay.close();hmiBench.close();localCatalog.invalidate();stopNetworkClock();if(dnsRunning){dns.stop();dnsRunning=false;}if(scanActive)esp_wifi_scan_stop();WiFi.scanDelete();scanActive=false;scanSession.clear();clearPending();if(web){web->https.stop();web->sessions.revokeAll();web.reset();}WiFi.mode(WIFI_OFF);runtime.network={};}
 // Single-owner station transition. Never wait for association or DHCP in a loop.
-StationJoin stationJoin;WifiRecord joiningRecord{};bool joiningRemember=false,joiningUserRequest=false;
+StationJoin stationJoin;uint64_t nextJoinPoll=0;WifiRecord joiningRecord{};bool joiningRemember=false,joiningUserRequest=false;
 void clearJoin(){stationJoin.cancel();wipeWifi(joiningRecord);joiningRecord=WifiRecord{};joiningRemember=false;joiningUserRequest=false;}
 void configureRadio(){WiFi.persistent(false);WiFi.setAutoReconnect(false);}
 bool startListener(bool station,char (&fingerprint)[65]){
@@ -345,7 +345,10 @@ bool beginStation(const WifiRecord* wanted,bool remember,bool userRequest){
     if(stationJoin.active()||!wanted||!validWifi(*wanted))return false;
     stopWeb();configureRadio();
     if(!WiFi.mode(WIFI_STA)||esp_wifi_set_storage(WIFI_STORAGE_RAM)!=ESP_OK||!stationJoin.begin(clockUs()))return false;
-    joiningRecord=*wanted;joiningRemember=remember;joiningUserRequest=userRequest;
+    joiningRecord=*wanted;joiningRemember=remember;joiningUserRequest=userRequest;nextJoinPoll=0;
+    // Mains/USB powered test appliance: avoid modem-sleep receive latency.
+    // Failure is non-fatal; retain SDK defaults and report the result once.
+    Serial.println(esp_wifi_set_ps(WIFI_PS_NONE)==ESP_OK?"WEB_USB_WIFI_PS_DISABLED":"WEB_USB_WIFI_PS_UNCHANGED");
     Serial.println("WEB_USB_WIFI_CONNECTING");WiFi.begin(wanted->ssid,wanted->pass);return true;
 }
 StationEvidence stationEvidence(){
@@ -359,7 +362,7 @@ StationEvidence stationEvidence(){
     e.channel=ap.primary;e.hasAddress=uint32_t(WiFi.localIP())!=0;return e;
 }
 void pollStation(uint64_t now){
-    if(!stationJoin.active())return;
+    if(!stationJoin.active()||now<nextJoinPoll)return;nextJoinPoll=now+50000;
     const auto result=stationJoin.poll(now,stationEvidence());
     if(result==JoinResult::Pending)return;
     // Only save once the selected association, address and test listener are ready.
@@ -375,10 +378,13 @@ void pollStation(uint64_t now){
 }
 void webWorker(void*){storageBoot();if(!brewRuntime.boot(machine)){Serial.println("WEB_USB_FAILED synthetic idle");vTaskDelete(nullptr);return;}if(settingJournal.activeSlot()>=0&&!machine.applyDefaultBrewTemperature(savedConfig.thermal.brewTemp,{}))Serial.println("WEB_USB_SETTINGS_RESTORE_FAILED");mailbox.consume(machine,{});runtime.launch=LaunchState::Running;
     WifiRecord wanted{};bool have=loadWifi(wanted);if(!have||!beginStation(&wanted,false,false))startAp();wipeWifi(wanted);uint64_t lastReport=clockUs(),nextControl=0;uint32_t epoch=linkEpoch.load();
+    // Aggregate timing only; no per-request logging or secrets. Reset maxima
+    // with the existing 10-second serial health report.
+    uint64_t prevLoop=clockUs(),maxGap=0,maxWeb=0,maxStorage=0,maxSynthetic=0;
     esp_event_handler_instance_t connected=nullptr,disconnected=nullptr;
     esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STACONNECTED,linkChanged,nullptr,&connected);
     esp_event_handler_instance_register(WIFI_EVENT,WIFI_EVENT_AP_STADISCONNECTED,linkChanged,nullptr,&disconnected);
-    for(;;){uint64_t now=clockUs();if(dnsRunning)dns.processNextRequest();pollScan(now);
+    for(;;){uint64_t now=clockUs();maxGap=std::max(maxGap,now-prevLoop);prevLoop=now;if(dnsRunning)dns.processNextRequest();pollScan(now);
         WifiRecord request{};bool remember=false;int action=usbConfig(request,remember);
         // The accepted HTTP response owns its queued action. USB must not replace it.
         if(action==4){usbScanList();action=0;}
@@ -389,9 +395,13 @@ void webWorker(void*){storageBoot();if(!brewRuntime.boot(machine)){Serial.printl
         else if(action==2){Serial.println(saveWifi(nullptr)?"WEB_USB_WIFI_FORGOTTEN":"WEB_USB_WIFI_FORGET_FAILED");startAp();}
         else if(action==1&&!beginStation(&request,remember,true)){Serial.println("WEB_USB_WIFI_NOT_CONNECTED");startAp();}wipeWifi(request);
         pollStation(clockUs());
-        if(web){if(apMode()){uint32_t next=linkEpoch.load();if(next!=epoch){web->sessions.revokeAll();epoch=next;}}if(!web->https.step(clockUs(),web->endpoint.linkReady())){Serial.println("WEB_USB_FAILED network/listener; returning to AP");startAp();}}
-        now=clockUs();pumpWizard.poll(now,brewRuntime.editable(machine));if(!stationJoin.active())pollNetworkClock(now);if(selection.consume(machine,brewRuntime.serviceInput(),now)&&(selection.selected().id||selection.selected().revision||machine.manualSelected()))brewRuntime.selected();profile.pollSelection();mailbox.consume(machine,brewRuntime.serviceInput());if(brewRuntime.editable(machine))storagePoll(now);settings.poll();if(now>=nextControl){nextControl=now+5000;if(!brewRuntime.failed()&&!brewRuntime.step(now,machine,selection.selected(),trace,latest))Serial.println("WEB_USB_BENCH_STEP_FAILED");}
-        if(now-lastReport>=10000000){lastReport=now;Serial.printf("WEB_USB_HEALTH heap=%lu stack=%lu\r\n",static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),static_cast<unsigned long>(uxTaskGetStackHighWaterMark(nullptr)));}vTaskDelay(1);
+        if(web){const auto webStart=clockUs();if(apMode()){uint32_t next=linkEpoch.load();if(next!=epoch){web->sessions.revokeAll();epoch=next;}}if(!web->https.step(clockUs(),web->endpoint.linkReady())){Serial.println("WEB_USB_FAILED network/listener; returning to AP");startAp();}maxWeb=std::max(maxWeb,clockUs()-webStart);}
+        now=clockUs();pumpWizard.poll(now,brewRuntime.editable(machine));if(!stationJoin.active())pollNetworkClock(now);if(selection.consume(machine,brewRuntime.serviceInput(),now)&&(selection.selected().id||selection.selected().revision||machine.manualSelected()))brewRuntime.selected();profile.pollSelection();mailbox.consume(machine,brewRuntime.serviceInput());if(brewRuntime.editable(machine)){const auto t=clockUs();storagePoll(now);maxStorage=std::max(maxStorage,clockUs()-t);}settings.poll();if(now>=nextControl){nextControl=now+5000;const auto t=clockUs();if(!brewRuntime.failed()&&!brewRuntime.step(now,machine,selection.selected(),trace,latest))Serial.println("WEB_USB_BENCH_STEP_FAILED");maxSynthetic=std::max(maxSynthetic,clockUs()-t);}
+        if(now-lastReport>=10000000){lastReport=now;Serial.printf("WEB_USB_HEALTH heap=%lu stack=%lu\r\n",static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),static_cast<unsigned long>(uxTaskGetStackHighWaterMark(nullptr)));
+            const auto stats=web?web->https.stats():HttpsStats{};
+            Serial.printf("WEB_USB_PERF loop_gap_us=%lu web_step_us=%lu storage_us=%lu synthetic_us=%lu accepted=%lu completed=%lu failed=%lu timeouts=%lu\r\n",
+                static_cast<unsigned long>(std::min<uint64_t>(maxGap,UINT32_MAX)),static_cast<unsigned long>(std::min<uint64_t>(maxWeb,UINT32_MAX)),static_cast<unsigned long>(std::min<uint64_t>(maxStorage,UINT32_MAX)),static_cast<unsigned long>(std::min<uint64_t>(maxSynthetic,UINT32_MAX)),static_cast<unsigned long>(stats.accepted),static_cast<unsigned long>(stats.completed),static_cast<unsigned long>(stats.failed),static_cast<unsigned long>(stats.timeouts));
+            maxGap=maxWeb=maxStorage=maxSynthetic=0;}vTaskDelay(1);
     }
 }
 }

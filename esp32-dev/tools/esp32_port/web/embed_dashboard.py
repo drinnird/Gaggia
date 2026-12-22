@@ -63,7 +63,11 @@ assert gzip.decompress(compressed)==usb_html
 literal='\n'.join('"'+''.join(f'\\{b:03o}' for b in compressed[i:i+64])+'"' for i in range(0,len(compressed),64))
 passwordless=passwordless.replace('inline constexpr char DashboardCsp[]=', 'inline constexpr char DashboardGzip[]=\n'+literal+';\ninline constexpr char DashboardCsp[]=',1)
 print(f'USB dashboard: {len(usb_html)} identity bytes, {len(compressed)} gzip bytes.')
-passwordless_path=here.parent/'target/PasswordlessDashboardAsset.h' 
+passwordless=passwordless.replace('inline constexpr char DashboardCsp[]=',
+    'inline constexpr char DashboardIdentityTag[]='+json.dumps('"'+hashlib.sha256(usb_html).hexdigest()+'"')+';\n'+
+    'inline constexpr char DashboardGzipTag[]='+json.dumps('"'+hashlib.sha256(compressed).hexdigest()+'"')+';\n'+
+    'inline constexpr char DashboardCsp[]=',1)
+passwordless_path=here.parent/'target/PasswordlessDashboardAsset.h'  
 if '--check' in sys.argv:
     assert path.read_text()==header and iso_path.read_text()==isolated and passwordless_path.read_text()==passwordless
 else:

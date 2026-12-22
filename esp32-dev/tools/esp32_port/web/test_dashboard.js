@@ -84,3 +84,17 @@ for(let i=0;i<=768;i++){
  both.series.forEach((v,j)=>{assert.equal(v.min,legacy.series[j].min);assert.equal(v.max,legacy.series[j].max);assert.deepEqual(v.parts,graphSegments(a,v.key));assert.deepEqual(v.referenceParts,graphSegments(b,v.key));});
 }
 console.log('PASS: 769 overlay comparison cases; identical scales, independent segments, no redundant live/reference reconstruction.');
+
+// Priority, receipt pacing, adaptive UI polling and failure backoff.
+const {nextServiceDelay}=require('./dashboard');
+assert.equal(nextServiceDelay({queued:true,failed:true,backoff:8000}),0);
+assert.equal(nextServiceDelay({failed:true,backoff:4000,view:'settings'}),4000);
+assert.equal(nextServiceDelay({view:'settings',path:'/api/v1/settings'}),100);
+assert.equal(nextServiceDelay({view:'catalog',path:'/api/v1/selection/1'}),1000);
+assert.equal(nextServiceDelay({view:'settings',path:'/api/v1/settings/receipt/1'}),1000);
+assert.equal(nextServiceDelay({view:'calibration',busyCalibration:true}),250);
+assert.equal(nextServiceDelay({view:'calibration',busyCalibration:false}),1000);
+assert.equal(nextServiceDelay({view:'live',liveRunning:true}),200);
+assert.equal(nextServiceDelay({view:'live',liveRunning:false}),250);
+assert.equal(nextServiceDelay({view:'network',path:'/api/v1/wifi/scan'}),750);
+console.log('PASS: next-slot user priority, receipt pacing, per-view polling and bounded error backoff.');

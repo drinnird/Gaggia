@@ -59,7 +59,7 @@ public:
     void stop(){if(state_!=HttpsState::Stopped){pump_.abort();endpoint_.shutdown();state_=HttpsState::Stopped;}}
 private:
     static void increment(uint32_t& x){if(x!=UINT32_MAX)++x;}
-    void finish(uint64_t now,bool clean){pump_.abort();endpoint_.drop();increment(clean?stats_.completed:stats_.failed);state_=HttpsState::Listening;since_=now;cooldown_=true;}
+    void finish(uint64_t now,bool clean){pump_.abort();endpoint_.drop();increment(clean?stats_.completed:stats_.failed);state_=HttpsState::Listening;since_=now;cooldown_=!clean||!DualSynthetic;}
     Pump& pump_;Endpoint& endpoint_;const HttpsPolicy policy_;HttpsStats stats_{};HttpsState state_=HttpsState::Stopped;uint64_t since_=0,last_=0;bool seen_=false,cooldown_=false;
 };
 }

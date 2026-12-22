@@ -57,6 +57,7 @@ public:
         if(listener_<0||peer_>=0)return AcceptState::Error;
         peer_=lwip_accept(listener_,nullptr,nullptr);
         if(peer_<0)return wouldWait()?AcceptState::Wait:AcceptState::Error;
+        int noDelay=1;(void)lwip_setsockopt(peer_,IPPROTO_TCP,TCP_NODELAY,&noDelay,sizeof noDelay);
         if(!nonblocking(peer_)||mbedtls_ssl_setup(&ssl_,&conf_)!=0){drop();return AcceptState::Error;}
         mbedtls_ssl_set_bio(&ssl_,this,sendBytes,receiveBytes,nullptr);return AcceptState::Accepted;
     }

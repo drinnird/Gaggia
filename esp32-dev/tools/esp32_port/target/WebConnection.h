@@ -21,11 +21,11 @@ struct ConnectionPolicy {uint64_t receiveUs=0,loginUs=0,sendUs=0;};
 enum class ConnectionState:uint8_t {Closed,Receiving,Authenticating,Sending};
 inline void eraseWebMemory(char* p,size_t n){volatile char* v=p;while(n--)*v++=0;}
 inline const char* httpReason(unsigned status){
-    switch(status){case 200:return "OK";case 201:return "Created";case 202:return "Accepted";case 204:return "No Content";case 302:return "Found";case 400:return "Bad Request";case 401:return "Unauthorized";case 403:return "Forbidden";case 404:return "Not Found";case 405:return "Method Not Allowed";case 408:return "Request Timeout";case 409:return "Conflict";case 413:return "Content Too Large";case 414:return "URI Too Long";case 415:return "Unsupported Media Type";case 422:return "Unprocessable Content";case 429:return "Too Many Requests";case 431:return "Request Header Fields Too Large";case 500:return "Internal Server Error";case 503:return "Service Unavailable";case 505:return "HTTP Version Not Supported";case 507:return "Insufficient Storage";default:return nullptr;}
+    switch(status){case 200:return "OK";case 201:return "Created";case 202:return "Accepted";case 204:return "No Content";case 302:return "Found";case 304:return "Not Modified";case 400:return "Bad Request";case 401:return "Unauthorized";case 403:return "Forbidden";case 404:return "Not Found";case 405:return "Method Not Allowed";case 408:return "Request Timeout";case 409:return "Conflict";case 413:return "Content Too Large";case 414:return "URI Too Long";case 415:return "Unsupported Media Type";case 422:return "Unprocessable Content";case 429:return "Too Many Requests";case 431:return "Request Header Fields Too Large";case 500:return "Internal Server Error";case 503:return "Service Unavailable";case 505:return "HTTP Version Not Supported";case 507:return "Insufficient Storage";default:return nullptr;}
 }
 template<class Hmac> class WebConnection {
 public:
-    static constexpr size_t Chunk=1024,ResponseCapacity=9600;
+    static constexpr size_t Chunk=1024,PlainSendChunk=4096,ResponseCapacity=9600;
     // Request and response sizes are independent. Dashboard is streamed from
     // immutable flash. Future routes must review worst-case encoded lengths.
     static_assert(ResponseCapacity>=NativeProfileJson::MaxEncodedBytes+256&&
@@ -74,7 +74,14 @@ public:
                 ++encodingHeaders;auto enc=req.headers[i].value;
                 while(!enc.empty()){const auto comma=enc.find(',');auto item=enc.substr(0,comma);while(!item.empty()&&(item.front()==' '||item.front()=='\t'))item.remove_prefix(1);while(!item.empty()&&(item.back()==' '||item.back()=='\t'))item.remove_suffix(1);if(HttpRequestFrame::equalName(item,"gzip"))gzip=true;else if(item.size()>4&&HttpRequestFrame::equalName(item.substr(0,4),"gzip")) {gzip=false;break;}if(comma==std::string_view::npos)break;enc.remove_prefix(comma+1);}
             }
-            if(gzip&&encodingHeaders==1){respond(200,sizeof(DashboardGzip)-1,now,true,true);return true;}
+            gzip=gzip&&encodingHeaders==1;
+            // Revalidate the immutable, unauthenticated shell on every visit.
+            // No token or live response is cacheable; never skip host/origin admission.
+            const std::string_view tag=gzip?DashboardGzipTag:DashboardIdentityTag;
+            unsigned validators=0;bool matches=false;
+            for(size_t i=0;i<req.count;++i)if(HttpRequestFrame::equalName(req.headers[i].name,"if-none-match")){++validators;matches=req.headers[i].value==tag;}
+            if(validators==1&&matches){respond(304,0,now,true,gzip);return true;}
+            if(gzip){respond(200,sizeof(DashboardGzip)-1,now,true,true);return true;}
 #endif
             respond(200,sizeof(DashboardHtml)-1,now,true);return true;
         }
@@ -114,7 +121,10 @@ public:
         if(!check(now)||state_!=ConnectionState::Sending)return {};
         const bool head=sent_<headLength_;const size_t off=head?sent_:sent_-headLength_;
         const size_t remaining=head?headLength_-off:bodyLength_-off;
-        offered_=std::min(remaining,Chunk);
+        // A larger plaintext write is safe for the isolated test listener;
+        // TLS retains its reviewed record size and the request buffer stays 1 KiB.
+        const size_t quantum=tls_?Chunk:PlainSendChunk;
+        offered_=std::min(remaining,quantum);
         const char* data=dashboard_?DashboardHtml:body_.data();
 #if defined(GAGGIA_USB_PASSWORDLESS)
         if(gzip_)data=DashboardGzip;
@@ -155,9 +165,13 @@ private:
 #else
         if(gzip){disconnect();return;}
 #endif
-        clearInput();const char* reason=httpReason(status);if(!reason||(!dashboard&&n>body_.size())||(status==204&&n)||(gzip&&!dashboard)||(dashboard&&(status!=200||n!=dashboardSize))){disconnect();return;}
-        char content[96]{};if(status!=204){const int k=std::snprintf(content,sizeof(content),"Content-Length: %u\r\nContent-Type: %s\r\n",unsigned(n),dashboard?"text/html; charset=utf-8":"application/json");if(k<0||size_t(k)>=sizeof(content)){disconnect();return;}}
-        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%s%sCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,gzip?"Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n":(dashboard&&supportsGzip?"Vary: Accept-Encoding\r\n":""),dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":status==302?"Location: http://192.168.4.1/\r\n":"");
+        clearInput();const char* reason=httpReason(status);if(!reason||(!dashboard&&n>body_.size())||(status==204&&n)||(gzip&&!dashboard)||(dashboard&&!((status==200&&n==dashboardSize)||(supportsGzip&&status==304&&n==0)))){disconnect();return;}
+        char content[96]{};if(status!=204&&status!=304){const int k=std::snprintf(content,sizeof(content),"Content-Length: %u\r\nContent-Type: %s\r\n",unsigned(n),dashboard?"text/html; charset=utf-8":"application/json");if(k<0||size_t(k)>=sizeof(content)){disconnect();return;}}
+        char cache[128]="Cache-Control: no-store\r\n";
+#if defined(GAGGIA_USB_PASSWORDLESS)
+        if(dashboard){const int k=std::snprintf(cache,sizeof(cache),"Cache-Control: private, no-cache\r\nETag: %s\r\n",gzip?DashboardGzipTag:DashboardIdentityTag);if(k<0||size_t(k)>=sizeof(cache)){disconnect();return;}}
+#endif
+        const int length=std::snprintf(header_.data(),header_.size(),"HTTP/1.1 %u %s\r\n%s%s%sX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%sConnection: close\r\n\r\n",status,reason,content,gzip&&status!=304?"Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n":(dashboard&&supportsGzip?"Vary: Accept-Encoding\r\n":""),cache,dashboard?DashboardCsp:"default-src 'none'; frame-ancestors 'none'",status==401?"WWW-Authenticate: Bearer\r\n":status==302?"Location: http://192.168.4.1/\r\n":"");
         if(length<0||size_t(length)>=header_.size()){disconnect();return;}
         dashboard_=dashboard;gzip_=gzip;headLength_=size_t(length);bodyLength_=n;sent_=offered_=0;since_=now;state_=ConnectionState::Sending;
     }
