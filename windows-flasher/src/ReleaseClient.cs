@@ -12,13 +12,13 @@ internal static class ReleaseClient
     private const string Api="https://api.github.com/repos/drinnird/Gaggia/releases";
     private const string Assets="https://github.com/drinnird/Gaggia/releases/download/";
     private static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(60)};
-    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/1.8");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
+    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/1.9");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
     internal static bool IsRuntimeTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp54-validated-[0-9]{1,20}-[0-9]{1,10}\z");
     internal static bool IsPassiveTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp53-passive-[0-9]{1,20}-[0-9]{1,10}\z");
     private static async Task<byte[]> Get(string url,int limit,CancellationToken token)
     {
         using var response=await Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,token);
-        if(response.StatusCode==System.Net.HttpStatusCode.NotFound)throw new InvalidDataException("Official public release or asset not found. For WP54 use the new consolidated verified GitHub release.");
+        if(response.StatusCode==System.Net.HttpStatusCode.NotFound)throw new InvalidDataException("Official public USB bench release or asset not found. RC10 R3 production verification publishes diagnostics, not downloadable firmware.");
         response.EnsureSuccessStatusCode();FirmwarePackage.Require(response.Content.Headers.ContentLength is null||response.Content.Headers.ContentLength<=limit,"Download exceeds limit.");
         using var stream=await response.Content.ReadAsStreamAsync(token);using var ms=new MemoryStream();byte[] buffer=new byte[8192];int n;
         while((n=await stream.ReadAsync(buffer.AsMemory(),token))>0){FirmwarePackage.Require(ms.Length+n<=limit,"Download exceeds limit.");ms.Write(buffer,0,n);}return ms.ToArray();

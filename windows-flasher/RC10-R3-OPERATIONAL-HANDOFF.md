@@ -1,0 +1,7 @@
+# Windows Flasher 2.0 - RC10 R3 local operational package
+
+Build using the existing Windows GitHub workflow on esp32-flasher. New C# tests are included; this source has not been compiled with .NET 10 in the preparation environment.
+
+Open the inner Gaggia-operational-firmware.zip produced by Gaggia Operational Firmware Build. The flasher validates its manifest, four image hashes, ESP32/DIO/4 MiB headers and the exact dual-OTA partition layout. It rejects self-claimed qualification, automatic authorization, corrupted images and duplicate paths. This is structural validation of a trusted locally built archive, not cryptographic publisher authentication. Diagnostic/source archives remain nonflashable. No separate USB release is created.
+
+Flash only a physically disconnected ESP32. Preserve is the default and requires exact matching bootloader and partition table. A confirmed blank disposable module needs all four regions written. No automatic full-chip erase. Then close monitoring and use First-time operational setup, choose local credentials, and save the generated public certificate in a new local file. Existing device identities are never overwritten by this first-time route. Verify the certificate and local device name before entering the owner password in the browser. Machine operation remains gated by genuine reviewed configuration and measured calibration. See RC10-R3-OPERATIONAL-TEST.md in the firmware source for prerequisites.

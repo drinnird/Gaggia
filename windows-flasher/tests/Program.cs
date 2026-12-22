@@ -148,4 +148,59 @@ Reject(()=>WebLoad(WebZip(currentVersion,edit:m=>m["parts"]![3]!["offset"]=0),cu
 Reject(()=>WebLoad(WebZip(currentVersion,appLength:0x1c0001),currentVersion),"application too large for actual partition");
 Reject(()=>WebLoad(WebZip(currentVersion,editTable:(t,a)=>{a[4]!["offset"]=0x380000;System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(t.AsSpan(132,4),0x380000);}),currentVersion),"overlapping partitions even with valid MD5 and manifest");
 Reject(()=>WebLoad(WebZip(currentVersion,editTable:(t,a)=>{a[5]!["size"]=0x20000;System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(t.AsSpan(168,4),0x20000);}),currentVersion),"partition exceeds physical flash");
+// Production verification archives are visible but cannot enter the flash path.
+byte[] InspectionZip(params (string Name,byte[] Data)[] entries)
+{
+    using var output=new MemoryStream();
+    using(var archive=new ZipArchive(output,ZipArchiveMode.Create,true))
+        foreach(var entry in entries){using var stream=archive.CreateEntry(entry.Name).Open();stream.Write(entry.Data);}
+    return output.ToArray();
+}
+LocalArchive Inspect(byte[] data)=>FirmwarePackage.InspectLocal(new MemoryStream(data,false));
+byte[] Msg(string s)=>Encoding.UTF8.GetBytes(s);
+var reportZip=InspectionZip(("SUMMARY.md",Msg("Overall: PASS")),("context.json",Msg("{}")),("results.json",Msg("{}")));
+var report=Inspect(reportZip);
+Assert(report.FirmwareBytes==null&&report.Summary=="Overall: PASS","production report is read-only even when it claims PASS");
+Reject(()=>FirmwarePackage.Identify(reportZip),"production report cannot identify as firmware");
+Reject(()=>FirmwarePackage.Load(reportZip),"production report cannot load as firmware");
+var fastZip=InspectionZip(("SUMMARY.md",Msg("Compile-only")),("fast-results.json",Msg("{}")));
+Assert(Inspect(fastZip).FirmwareBytes==null&&Inspect(fastZip).Summary=="Compile-only","fast report read-only");
+var sourceZip=InspectionZip((".github/workflows/gaggia-passive-bench-firmware.yml",Msg("workflow")),("esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py",Msg("source")));
+Assert(Inspect(sourceZip).FirmwareBytes==null,"source archive is not firmware");
+var previewZip=InspectionZip(("Gaggia-Web-Interface-Preview.html",Msg("<html></html>")));
+Assert(Inspect(previewZip).FirmwareBytes==null,"standalone preview is not firmware");
+var dupReport=InspectionZip(("SUMMARY.md",Msg("A")),("SUMMARY.md",Msg("B")),("fast-results.json",Msg("{}")));
+Reject(()=>Inspect(dupReport),"duplicate summary rejected");
+var bigReport=InspectionZip(("SUMMARY.md",new byte[FirmwarePackage.MaxSummary+1]),("fast-results.json",Msg("{}")));
+Reject(()=>Inspect(bigReport),"oversized summary rejected");
+var mixedReport=InspectionZip(("SUMMARY.md",Msg("PASS")),("fast-results.json",Msg("{}")),("firmware.bin",new byte[24]));
+Assert(Inspect(mixedReport).FirmwareBytes==null,"report with binary still read-only");
+Assert(Inspect(zip).FirmwareBytes!.SequenceEqual(zip),"historical package passed unchanged to existing validator");
+Reject(()=>Inspect(new byte[FirmwarePackage.MaxInspectionZip+1]),"inspection archive limit");
+
+
+// Local operational packages use different partition geometry than historical
+// bench packages. The bytes below are test-only, not executable firmware.
+byte[] OperationalZip(Action<JsonObject>? edit=null,bool corrupt=false,string? extra=null){
+    using var src=new ZipArchive(new MemoryStream(zip),ZipArchiveMode.Read);
+    var bins=new Dictionary<string,byte[]>();
+    foreach(string name in new[]{"bootloader.bin","boot_app0.bin","firmware.bin"}){using var stream=src.GetEntry(name)!.Open();bins[name]=FirmwarePackage.BoundedRead(stream,4*1024*1024);}
+    bins["firmware.bin"]=runtimeApp.ToArray();
+    var table=Enumerable.Repeat((byte)0xff,3072).ToArray();int at=0;
+    foreach(var r in new (string Name,byte Type,byte Sub,uint Offset,uint Size)[]{("nvs",1,2,0x9000,0x5000),("otadata",1,0,0xe000,0x2000),("app0",0,0x10,0x10000,0x1c0000),("app1",0,0x11,0x1d0000,0x1c0000),("spiffs",1,0x82,0x390000,0x60000),("coredump",1,3,0x3f0000,0x10000)}){
+        var row=table.AsSpan(at,32);row.Clear();row[0]=0xaa;row[1]=0x50;row[2]=r.Type;row[3]=r.Sub;System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(row[4..],r.Offset);System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(row[8..],r.Size);Encoding.ASCII.GetBytes(r.Name).AsSpan().CopyTo(row[12..]);at+=32;
+    }
+    table[at]=table[at+1]=0xeb;System.Security.Cryptography.MD5.HashData(table.AsSpan(0,at)).CopyTo(table,at+16);bins["partitions.bin"]=table;
+    var files=new JsonObject();foreach(var b in bins)files[b.Key]=new JsonObject{["bytes"]=b.Value.Length,["sha256"]=FirmwarePackage.Sha(b.Value)};
+    var m=new JsonObject{["schema"]="gaggia-local-operational-build-v1",["target"]="esp32-wroom-local-commissioned",["hardware_qualified"]=false,["automatic_flash_authorized"]=false,["commit"]=null,["reviewed_header_sha256"]=null,["flash_bytes"]=4194304,["application_slot_bytes"]=1835008,["files"]=files};edit?.Invoke(m);
+    if(corrupt)bins["firmware.bin"][25]^=1;
+    using var ms=new MemoryStream();using(var dst=new ZipArchive(ms,ZipArchiveMode.Create,true)){foreach(var b in bins){using var o=dst.CreateEntry(b.Key).Open();o.Write(b.Value);}using(var o=dst.CreateEntry("operational-build.json").Open()){o.Write(Encoding.UTF8.GetBytes(m.ToJsonString()));}if(extra!=null){using var o=dst.CreateEntry(extra).Open();o.WriteByte(0);}}
+    return ms.ToArray();
+}
+var operational=OperationalZip();Assert(FirmwarePackage.IsOperationalArchive(operational)&&FirmwarePackage.LoadOperational(operational).Operational,"local operational package format");
+Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(m=>m["hardware_qualified"]=true)),"reject unsupported qualification claim");
+Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(m=>m["application_slot_bytes"]=0)),"reject wrong slot size");
+Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(corrupt:true)),"reject altered operational image");
+Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(extra:"firmware.bin")),"reject duplicate operational entry");
+
 Console.WriteLine($"{checks} checks passed. No device access.");

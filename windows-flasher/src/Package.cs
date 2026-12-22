@@ -19,7 +19,9 @@ internal sealed record PackageIdentity(string Kind,string Commit,string RunId,st
     internal string Tag => Runtime||Web?$"gaggia-wp54-validated-{RunId}-{Attempt}":$"gaggia-wp53-passive-{RunId}-{Attempt}";
     internal string Asset => Web?FirmwarePackage.WebAssetForTag(Tag,Version):Runtime?FirmwarePackage.RuntimeAssetName:FirmwarePackage.AssetName;
 }
-internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Parts, string Label, bool Web=false)
+// A diagnostic/source archive is a read-only input, never a FirmwarePackage.
+internal sealed record LocalArchive(byte[]? FirmwareBytes,string Message,string? Summary=null);
+internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Parts, string Label, bool Web=false, bool Operational=false)
 {
     internal const string AssetName = "Gaggia-WP53-Passive-USB-Bench.zip";
     internal const string RuntimeAssetName = "Gaggia-WP54-Runtime-USB-Bench.zip";
@@ -40,6 +42,32 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
     }
     internal const string GateAssetName = "Gaggia-WP54-release-gate.json";
     internal const int MaxZip = 4 * 1024 * 1024;
+    internal const int MaxInspectionZip = 32 * 1024 * 1024;
+    internal const int MaxSummary = 64 * 1024;
+    internal const string VerificationNotice = "RC10 R3 Production Readiness publishes verification diagnostics only; no flashable firmware is published by that workflow. Older isolated USB packages remain supported.";
+    // Inspect archive names only. Do not extract files or treat a report as release proof.
+    internal static LocalArchive InspectLocal(Stream input)
+    {
+        byte[] bytes=BoundedRead(input,MaxInspectionZip);
+        using var archive=new ZipArchive(new MemoryStream(bytes,false),ZipArchiveMode.Read);
+        var names=archive.Entries.Select(e=>e.FullName).ToHashSet(StringComparer.Ordinal);
+        bool diagnostic=names.Contains("SUMMARY.md")&&((names.Contains("context.json")&&names.Contains("results.json"))||names.Contains("fast-results.json"));
+        if(diagnostic)
+        {
+            var summaries=archive.Entries.Where(e=>e.FullName=="SUMMARY.md").ToArray();
+            Require(summaries.Length==1,"Duplicate diagnostic summary.");
+            string summary=Encoding.UTF8.GetString(ReadEntry(summaries[0],MaxSummary));
+            return new(null,"Verification report only (not firmware). "+VerificationNotice,summary);
+        }
+        if(names.Contains(".github/workflows/gaggia-passive-bench-firmware.yml")&&names.Contains("esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py"))
+            return new(null,"Firmware source archive, not a flashable package. "+VerificationNotice);
+        if(names.Contains("Gaggia-Web-Interface-Preview.html"))
+            return new(null,"Standalone browser preview, not firmware. Extract the HTML and open it in a browser; do not flash it.");
+        if(names.Contains("Gaggia-operational-firmware.zip"))return new(null,"Outer operational Actions artifact. Extract Gaggia-operational-firmware.zip and open that inner file.");
+        if(names.Contains("operational-build.json"))return new(bytes,"Validate local operational firmware build (not hardware qualification).");
+        Require(bytes.Length is >0 and <=MaxZip,"Firmware ZIP exceeds the 4 MiB package limit. Select the inner validated isolated USB package, not source or Actions output.");
+        return new(bytes,"Validate isolated USB firmware package.");
+    }
     private static readonly (string Name, int Offset, int Max)[] Regions =
     [
         ("bootloader.bin", 0x1000, 0x7000),
@@ -67,7 +95,7 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
     private static Dictionary<string,ZipArchiveEntry> Entries(ZipArchive z)
     {
         var allowed=Regions.Select(x=>x.Name).Concat(["manifest.json","composition-evidence.json","README.txt"]).ToHashSet(StringComparer.Ordinal);
-        Require(z.Entries.Count==allowed.Count,"Wrong ZIP layout. Select the flat firmware ZIP from GitHub Releases (Assets), not the outer Actions ZIP, source ZIP or diagnostics ZIP.");
+        Require(z.Entries.Count==allowed.Count,"Wrong ZIP layout. Select a flat isolated USB firmware ZIP from GitHub Releases (Assets), not an outer Actions ZIP, source ZIP or diagnostics ZIP. RC10 R3 production verification does not publish firmware.");
         var entries=new Dictionary<string,ZipArchiveEntry>(StringComparer.Ordinal);
         foreach(var e in z.Entries)Require(allowed.Contains(e.FullName)&&entries.TryAdd(e.FullName,e),"Unexpected or duplicate ZIP path: "+e.FullName+". Firmware files must be at the archive root.");return entries;
     }
@@ -87,6 +115,42 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
     private static void Image(byte[] b,string label)
     {
         Require(b.Length>=24&&b[0]==0xe9&&b[1]>0&&b[2]==2&&b[3]==0x20&&b[12]==0&&b[13]==0,label+": expected original ESP32 / DIO / 40 MHz / 4 MB image header.");
+    }
+    internal static bool IsOperationalArchive(byte[] zip)
+    {
+        using var z=new ZipArchive(new MemoryStream(zip,false),ZipArchiveMode.Read);
+        return z.Entries.Any(e=>e.FullName=="operational-build.json");
+    }
+    // Local build artifact only. Structural/checksum validation is NOT signed
+    // provenance or physical qualification. No release discovery or auto flash.
+    internal static FirmwarePackage LoadOperational(byte[] zip)
+    {
+        Require(zip.Length is >0 and <=MaxZip,"Operational firmware ZIP exceeds 4 MiB.");
+        using var z=new ZipArchive(new MemoryStream(zip,false),ZipArchiveMode.Read);
+        var allowed=Regions.Select(x=>x.Name).Append("operational-build.json").ToHashSet(StringComparer.Ordinal);
+        var entries=new Dictionary<string,ZipArchiveEntry>(StringComparer.Ordinal);
+        foreach(var e in z.Entries)Require(allowed.Contains(e.FullName)&&entries.TryAdd(e.FullName,e),"Unexpected or duplicate operational archive path.");
+        Require(entries.Count==allowed.Count,"Incomplete operational package; select inner Gaggia-operational-firmware.zip.");
+        using var doc=JsonDocument.Parse(ReadEntry(entries["operational-build.json"],32768));var m=doc.RootElement;UniqueJson(m);
+        Require(m.GetProperty("schema").GetString()=="gaggia-local-operational-build-v1"&&m.GetProperty("target").GetString()=="esp32-wroom-local-commissioned", "Wrong operational target or schema.");
+        Require(!m.GetProperty("hardware_qualified").GetBoolean()&&!m.GetProperty("automatic_flash_authorized").GetBoolean(),"Invalid operational qualification claim.");
+        Require(m.GetProperty("flash_bytes").GetInt32()==4194304&&m.GetProperty("application_slot_bytes").GetInt32()==1835008,"Wrong flash geometry.");
+        var review=m.GetProperty("reviewed_header_sha256");Require(review.ValueKind==JsonValueKind.Null||(review.ValueKind==JsonValueKind.String&&IsHash(review.GetString())),"Invalid review hash.");
+        var files=m.GetProperty("files");Require(files.ValueKind==JsonValueKind.Object&&files.EnumerateObject().Count()==4,"Wrong image manifest.");
+        var parts=new List<FlashPart>();
+        foreach(var region in Regions){var data=files.GetProperty(region.Name);int size=data.GetProperty("bytes").GetInt32();string hash=data.GetProperty("sha256").GetString()??"";
+            int max=region.Name=="firmware.bin"?1835008:region.Max;
+            Require(size>0&&size<=max&&IsHash(hash),"Invalid operational image metadata.");
+            if(region.Name is "partitions.bin" or "boot_app0.bin")Require(size==max,"Invalid fixed image length.");
+            var bytes=ReadEntry(entries[region.Name],max);Require(bytes.Length==size&&Sha(bytes)==hash,"Operational image checksum mismatch.");parts.Add(new(region.Name,region.Offset,bytes,hash));}
+        Image(parts[0].Data,"Bootloader");Image(parts[3].Data,"Application");
+        var table=parts[1].Data;var expected=new (string Name,byte Type,byte Sub,uint Offset,uint Size)[]{("nvs",1,2,0x9000,0x5000),("otadata",1,0,0xe000,0x2000),("app0",0,0x10,0x10000,0x1c0000),("app1",0,0x11,0x1d0000,0x1c0000),("spiffs",1,0x82,0x390000,0x60000),("coredump",1,3,0x3f0000,0x10000)};
+        int at=0;foreach(var e in expected){var row=table.AsSpan(at,32);Require(row[0]==0xaa&&row[1]==0x50&&row[2]==e.Type&&row[3]==e.Sub&&BinaryPrimitives.ReadUInt32LittleEndian(row[4..])==e.Offset&&BinaryPrimitives.ReadUInt32LittleEndian(row[8..])==e.Size&&Encoding.ASCII.GetString(row.Slice(12,16)).TrimEnd('\0')==e.Name&&BinaryPrimitives.ReadUInt32LittleEndian(row[28..])==0,"Operational partition layout mismatch.");at+=32;}
+        Require(table[at]==0xeb&&table[at+1]==0xeb&&table.AsSpan(at+2,14).ToArray().All(x=>x==0xff)&&MD5.HashData(table.AsSpan(0,at)).AsSpan().SequenceEqual(table.AsSpan(at+16,16))&&table.AsSpan(at+32).ToArray().All(x=>x==0xff),"Operational partition integrity mismatch.");
+        var selector=parts[2].Data;Require(BinaryPrimitives.ReadUInt32LittleEndian(selector.AsSpan(0,4))==1&&BinaryPrimitives.ReadUInt32LittleEndian(selector.AsSpan(28,4))==0x4743989a&&(BinaryPrimitives.ReadUInt32LittleEndian(selector.AsSpan(4096,4)) is 0 or uint.MaxValue)&&selector.AsSpan(4100,28).ToArray().All(b=>b==0xff),"Invalid app0 selector.");
+        var commit=m.GetProperty("commit");string id=commit.ValueKind==JsonValueKind.String?commit.GetString()??"":"local-build";
+        Require(id=="local-build"||Regex.IsMatch(id,@"\A[0-9a-f]{40}\z"),"Invalid source commit.");
+        return new(id,"local",parts.ToArray(),review.ValueKind==JsonValueKind.Null?"RC10 R3 operational target (interface locked)":"RC10 R3 reviewed build candidate",false,true);
     }
     internal static FirmwarePackage Load(byte[] zip,string? sidecar=null,string? expectedTag=null,RuntimeProof? proof=null,WebProof? webProof=null)
     {

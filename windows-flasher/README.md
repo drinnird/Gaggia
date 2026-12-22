@@ -1,4 +1,10 @@
-# Gaggia ESP32 Firmware Flasher 1.8
+# Gaggia ESP32 Firmware Flasher 1.9
+
+## RC10 R3 Production Readiness support
+
+The current RC10 R3 production verification workflow publishes diagnostics and a standalone HTML preview, not flashable firmware or a public GitHub firmware release. Use **View production verification runs** to open the workflow, or **Open ZIP / verification report** to read a downloaded full or fast diagnostic summary. The report is untrusted read-only text, never a firmware authorization. Opening any ZIP clears the previous loaded package; source and preview ZIPs receive explicit non-firmware notices. Historical isolated USB packages continue through the same existing validation path and online proof requirements. The existing 4 MiB firmware ZIP cap is unchanged; the separate local inspection limit is 32 MiB with a 64 KiB summary cap.
+
+No operational firmware package protocol exists in the supplied release. This flasher does not support raw BINs, compile-only probes, or commissioning a powered machine. The operational image still requires reviewed real local calibration and identity, target build and staged physical qualification. Do not flash diagnostics, source or internal build fixtures. The default AP browser URL remains `http://192.168.4.1/`.
 
 Version-independent loader for the existing Gaggia isolated USB firmware package protocols. No source dependency closure hash, fixed source-file count, approved firmware version list, or hardcoded application/partition image hash. The flasher discovers compatible Web USB candidate assets by their naming convention, including `Gaggia-WP60-RC10-integrated-Web-USB-Candidate.zip`. It does not require a new flasher build for each firmware revision.
 
@@ -29,6 +35,10 @@ The build step passes the automatically issued, read-only `github.token` as `GIT
 
 The flash package must be a flat archive with a supported schema, manifest, composition evidence, README and four binary images. Each binary is checked against its manifest SHA-256 and size. The partition table must match its manifest, have a valid MD5, contain non-overlapping, aligned, unencrypted regions within 4 MiB, and include an OTA selection partition at 0xe000 and app0 at 0x10000 large enough for the actual firmware. The initial OTA selector is checked for app0 selection. The physical board must still be original ESP32 with 4 MB. Release metadata and inspected application bytes must agree for web packages; the number and contents of source dependency hashes are not a compatibility requirement. The firmware CI's 71 mandatory stages remain untouched. The existing public repository and tag/package protocols remain in use. This is not a general-purpose flasher for arbitrary layouts or chips.
 
-## Verification status for v1.8 source
+## Verification status for v1.9 source
+
+Added regression cases for full and fast verification reports, duplicate and oversized summaries, source and preview recognition, mixed report/binary rejection from the flash path, bounded inspection and unchanged historical ZIP bytes. The v1.9 C# test program and Windows build have not been run locally because .NET is unavailable. The existing Windows workflow runs the validator before packaging.
+
+## Historical v1.8 verification status
 
 The supplied complete handoff contained v1.7, which was used as the flasher baseline. The latest RC10 CI Fix2 source was inspected to confirm its asset naming and partition format. New C# regression cases cover changed dependency manifests, new versions, current and future synthetic web packages, wrong proof, wrong offset, overlap and application overflow. Existing tests were updated only where they had enforced the deleted version locks. The Windows build workflow runs the entire included validator test program before publishing. The local environment has no .NET SDK and cannot download it; the C# tests and Windows executable compilation have NOT run. No hardware flashing or GitHub build was performed. Build and test this source through the existing flasher branch workflow before use.

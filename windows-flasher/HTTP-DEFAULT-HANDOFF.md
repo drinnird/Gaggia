@@ -1,0 +1,1 @@
+v1.8 source candidate: default AP browser launch uses http://192.168.4.1/; discovered URL continues to use its reported scheme. Package validation and compatibility unchanged. Windows build and validator suite not run.
