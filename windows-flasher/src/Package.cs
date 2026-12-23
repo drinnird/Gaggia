@@ -121,8 +121,8 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
         using var z=new ZipArchive(new MemoryStream(zip,false),ZipArchiveMode.Read);
         return z.Entries.Any(e=>e.FullName=="operational-build.json");
     }
-    // Local build artifact only. Structural/checksum validation is NOT signed
-    // provenance or physical qualification. No release discovery or auto flash.
+    // Operational package validator, shared by public downloads and local ZIPs.
+    // Structural/checksum validation is not physical qualification.
     internal static FirmwarePackage LoadOperational(byte[] zip)
     {
         Require(zip.Length is >0 and <=MaxZip,"Operational firmware ZIP exceeds 4 MiB.");

@@ -7,18 +7,22 @@ using System.Text.RegularExpressions;
 
 namespace Gaggia.Flasher;
 internal sealed record ReleaseItem(string Tag,string Label,DateTimeOffset? Timestamp=null,bool Web=false,string? WebVersion=null){public override string ToString()=>Label;}
+internal sealed record OperationalRelease(string Tag,string Commit,DateTimeOffset Timestamp,long Bytes,string? Digest)
+{
+    public override string ToString()=> $"RC10 R3 operational | {ReleaseClient.LocalTimestamp(Timestamp,TimeZoneInfo.Local)} | {Commit[..12]} | {Tag}";
+}
 internal static class ReleaseClient
 {
     private const string Api="https://api.github.com/repos/drinnird/Gaggia/releases";
     private const string Assets="https://github.com/drinnird/Gaggia/releases/download/";
     private static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(60)};
-    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/2.2");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
+    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/2.3");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
     internal static bool IsRuntimeTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp54-validated-[0-9]{1,20}-[0-9]{1,10}\z");
     internal static bool IsPassiveTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp53-passive-[0-9]{1,20}-[0-9]{1,10}\z");
     private static async Task<byte[]> Get(string url,int limit,CancellationToken token)
     {
         using var response=await Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,token);
-        if(response.StatusCode==System.Net.HttpStatusCode.NotFound)throw new InvalidDataException("Official public USB bench release or asset not found. RC10 R3 production verification publishes diagnostics, not downloadable firmware.");
+        if(response.StatusCode==System.Net.HttpStatusCode.NotFound)throw new InvalidDataException("Public firmware release or asset not found. Refresh the build list, or check that the firmware publishing workflow completed.");
         response.EnsureSuccessStatusCode();FirmwarePackage.Require(response.Content.Headers.ContentLength is null||response.Content.Headers.ContentLength<=limit,"Download exceeds limit.");
         using var stream=await response.Content.ReadAsStreamAsync(token);using var ms=new MemoryStream();byte[] buffer=new byte[8192];int n;
         while((n=await stream.ReadAsync(buffer.AsMemory(),token))>0){FirmwarePackage.Require(ms.Length+n<=limit,"Download exceeds limit.");ms.Write(buffer,0,n);}return ms.ToArray();
@@ -88,6 +92,59 @@ internal static class ReleaseClient
             if(doc.RootElement.GetArrayLength()<30)break;
         }
         return found.OrderByDescending(x=>x.Timestamp??DateTimeOffset.MinValue).ToArray();
+    }
+    // Operational releases are normal public GitHub assets. No login, PAT,
+    // Actions API download, or external artifact proxy is used.
+    internal static OperationalRelease? ParseOperationalRelease(JsonElement r)
+    {
+        if(r.GetProperty("draft").GetBoolean())return null;
+        string tag=r.GetProperty("tag_name").GetString()??"";
+        if(!Regex.IsMatch(tag,@"\Agaggia-operational-[0-9]{1,20}-[0-9]{1,10}\z"))return null;
+        const string prefix="RC10 R3 operational | ";
+        string title=r.GetProperty("name").GetString()??"";
+        if(!title.StartsWith(prefix,StringComparison.Ordinal))return null;
+        string commit=title[prefix.Length..];
+        if(!Regex.IsMatch(commit,@"\A[0-9a-f]{40}\z"))return null;
+        var stamp=ParseTimestamp(r.GetProperty("published_at").GetString());
+        if(stamp is null)return null;
+        var assets=r.GetProperty("assets").EnumerateArray().Where(a=>a.GetProperty("name").GetString()==ActionsClient.InnerName).ToArray();
+        if(assets.Length!=1||assets[0].GetProperty("state").GetString()!="uploaded")return null;
+        var asset=assets[0];long size=asset.GetProperty("size").GetInt64();
+        if(size<=0||size>FirmwarePackage.MaxZip)return null;
+        // GitHub may omit asset digests. The four embedded image hashes are
+        // always checked by LoadOperational; verify the outer hash when supplied.
+        string? digest=asset.TryGetProperty("digest",out var d)&&d.ValueKind==JsonValueKind.String?d.GetString():null;
+        if(!string.IsNullOrEmpty(digest)){
+            if(!digest.StartsWith("sha256:",StringComparison.Ordinal)||!FirmwarePackage.IsHash(digest[7..]))return null;
+            digest=digest[7..];
+        }else digest=null;
+        return new(tag,commit,stamp.Value,size,digest);
+    }
+    internal static async Task<OperationalRelease[]> ListOperational(CancellationToken token)
+    {
+        var found=new List<OperationalRelease>();
+        for(int page=1;page<=5;page++){
+            using var doc=JsonDocument.Parse(await Get($"{Api}?per_page=30&page={page}",2*1024*1024,token));
+            foreach(var entry in doc.RootElement.EnumerateArray()){
+                var item=ParseOperationalRelease(entry);if(item!=null)found.Add(item);
+            }
+            if(found.Count>=15||doc.RootElement.GetArrayLength()<30)break;
+        }
+        return found.OrderByDescending(x=>x.Timestamp).Take(15).ToArray();
+    }
+    internal static FirmwarePackage ValidateOperationalDownload(OperationalRelease item,byte[] bytes)
+    {
+        FirmwarePackage.Require(bytes.LongLength==item.Bytes&&(item.Digest==null||FirmwarePackage.Sha(bytes)==item.Digest),"Firmware download size or checksum mismatch. Refresh and retry.");
+        var p=FirmwarePackage.LoadOperational(bytes);
+        FirmwarePackage.Require(p.Commit==item.Commit,"Firmware source commit differs from the release label.");
+        return p with {Run=item.Tag["gaggia-operational-".Length..].Replace('-','/')};
+    }
+    internal static async Task<FirmwarePackage> DownloadOperational(OperationalRelease item,CancellationToken token)
+    {
+        // The list is obtained from the fixed public repository. Construct the
+        // official asset URL locally, rather than trusting arbitrary URL fields.
+        FirmwarePackage.Require(Regex.IsMatch(item.Tag,@"\Agaggia-operational-[0-9]{1,20}-[0-9]{1,10}\z"),"Invalid operational release tag.");
+        return ValidateOperationalDownload(item,await Get(Url(item.Tag,ActionsClient.InnerName),FirmwarePackage.MaxZip,token));
     }
     // Pure gate parser. Its input must have been independently matched to the
     // GitHub API asset digests by the caller, never extracted from a local ZIP.

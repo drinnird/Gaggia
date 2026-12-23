@@ -25,7 +25,6 @@ internal sealed class MainForm : Form
     private readonly Button refresh = new(){Text="Refresh COM ports",AutoSize=true};
     private readonly Button list = new(){Text="Check operational builds",AutoSize=true};
     private readonly Button historical = new(){Text="Historical USB releases",AutoSize=true};
-    private string actionsToken=""; // memory only; never logged or persisted
     private readonly Button verification = new(){Text="View production verification runs",AutoSize=true};
     private readonly Button download = new(){Text="Download & validate",AutoSize=true};
     private readonly Button local = new(){Text="Open ZIP / verification report...",AutoSize=true};
@@ -52,7 +51,7 @@ internal sealed class MainForm : Form
     private SerialPort? serial;
     public MainForm()
     {
-        Text="Gaggia ESP32 Firmware Flasher v2.2 | Operational firmware downloads"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
+        Text="Gaggia ESP32 Firmware Flasher v2.3 | Operational firmware downloads"; ClientSize=new Size(920,740); MinimumSize=new Size(790,640); StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(244,247,248); ForeColor=Color.FromArgb(27,43,49);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),ColumnCount=1,RowCount=11};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -69,23 +68,18 @@ internal sealed class MainForm : Form
         toolLabel.Text=toolPath==null?"esptool v4.9.0 not selected": "Bundled esptool selected";
         refresh.Click+=(_,_)=>RefreshPorts(); ports.SelectedIndexChanged+=(_,_)=>UpdateUi(); releases.SelectedIndexChanged+=(_,_)=>UpdateUi();
         historical.Click+=async(_,_)=>await Work(async()=>{releases.Items.Clear();using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));var items=await ReleaseClient.List(c.Token);releases.Items.AddRange(items.Cast<object>().ToArray());if(items.Length>0)releases.SelectedIndex=0;Append($"Found {items.Length} historical isolated USB release option(s). These are not production verification runs.");Append(FirmwarePackage.VerificationNotice);});
-        list.Click+=async(_,_)=>{
-            if(!PromptActionsToken())return;
-            await Work(async()=>{releases.Items.Clear();using var c=new CancellationTokenSource(TimeSpan.FromMinutes(3));var items=await ActionsClient.List(actionsToken,c.Token);releases.Items.AddRange(items.Cast<object>().ToArray());if(items.Length>0)releases.SelectedIndex=0;Append($"Found {items.Length} downloadable operational build(s) among the latest 15 successful runs. Expired or unverifiable artifacts are excluded.");});
-        };
+        list.Click+=async(_,_)=>await Work(async()=>{releases.Items.Clear();using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));var items=await ReleaseClient.ListOperational(c.Token);releases.Items.AddRange(items.Cast<object>().ToArray());if(items.Length>0)releases.SelectedIndex=0;Append($"Found {items.Length} public operational firmware build(s).");if(items.Length==0)Append("Push firmware with the public-release workflow first, or open an existing local ZIP.");});
         verification.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/drinnird/Gaggia/actions/workflows/gaggia-passive-bench-firmware.yml"){UseShellExecute=true});}catch(Exception ex){Append("Open verification runs: "+ex.Message);}};
         download.Click+=async(_,_)=>{
-            if(releases.SelectedItem is OperationalArtifact build){
-                if(string.IsNullOrWhiteSpace(actionsToken)&&!PromptActionsToken())return;
-                if(string.IsNullOrWhiteSpace(actionsToken)){Append("GitHub Actions read token required for artifact download.");return;}
-                await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(3));return await ActionsClient.Download(build,actionsToken,c.Token);});
+            if(releases.SelectedItem is OperationalRelease build){
+                await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));return await ReleaseClient.DownloadOperational(build,c.Token);});
             }else if(releases.SelectedItem is ReleaseItem item)await LoadPackage(async()=>{using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));return await ReleaseClient.Download(item,c.Token);});
         };
         local.Click+=async(_,_)=>{using var dialog=new OpenFileDialog{Filter="Gaggia ZIP (*.zip)|*.zip",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK)await OpenLocal(dialog.FileName);};
         tool.Click+=(_,_)=>{using var dialog=new OpenFileDialog{Filter="Espressif executable (esptool.exe)|esptool.exe",CheckFileExists=true};if(dialog.ShowDialog(this)==DialogResult.OK){toolPath=dialog.FileName;toolLabel.Text=Path.GetFileName(toolPath)+" (user-selected; trusted source required)";UpdateUi();}};
-        setup.Click+=async(_,_)=>await ProvisionOperational();wifi.Click+=(_,_)=>ConfigureWifi(); flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DashboardUrl()){UseShellExecute=true});Append((package?.Web==true||package?.Operational==true)?"Use the dashboard address shown in the serial log. Verify the HTTPS certificate fingerprint before sending passwords. Never share credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
+        setup.Click+=async(_,_)=>await ProvisionOperational();wifi.Click+=(_,_)=>ConfigureWifi(); flash.Click+=async(_,_)=>await Flash(); monitor.Click+=(_,_)=>ToggleMonitor(); save.Click+=(_,_)=>SaveLog(); clear.Click+=(_,_)=>ClearLog(); browser.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DashboardUrl()){UseShellExecute=true});Append((package?.Web==true||package?.Operational==true)?"Use the dashboard address shown in the serial log. Use HTTP on your local network. Never share credentials in logs.":"Connect Windows to the open Gaggia bench Wi-Fi first; browser testing is read-only.");}catch(Exception ex){Append(ex.Message);}};
         serialTimer.Tick+=(_,_)=>ReadSerial(); portsTimer.Tick+=(_,_)=>{if(!busy&&serial==null)RefreshPorts(false);};portsTimer.Start(); FormClosing+=(_,e)=>{if(busy){e.Cancel=true;MessageBox.Show(this,"An operation is in progress. Do not disconnect the device.");}else {portsTimer.Stop();CloseMonitor();}};
-        RefreshPorts();UpdateUi();Append("Check operational builds to download recent successful GitHub Actions firmware. Diagnostics remain read-only.");Append("Select the isolated board's COM port. Flash ESP32 resets the board to identify it, then asks before writing. Close other serial monitors first.");
+        RefreshPorts();UpdateUi();Append("Check operational builds to download recent public operational firmware releases. Diagnostics remain read-only.");Append("Select the isolated board's COM port. Flash ESP32 resets the board to identify it, then asks before writing. Close other serial monitors first.");
     }
     private static FlowLayoutPanel Row(params Control[] controls){var p=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true,Margin=new Padding(0,4,0,4)};p.Controls.AddRange(controls);return p;}
     private void Append(string message)
@@ -118,20 +112,7 @@ internal sealed class MainForm : Form
     }
     private async Task LoadPackage(Func<Task<FirmwarePackage>> loader)
     {
-        package=null;firmware.Text="No validated firmware loaded.";await Work(async()=>{var p=await loader();if(p.Operational&&MessageBox.Show(this,"GitHub artifact and firmware integrity validated. This is not physical qualification or a signed release. Load only for disconnected ESP32 testing, from a source commit you trust. Continue?","Operational build trust",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;package=p;firmware.Text=$"{p.Label} | Run {p.Run} | commit {p.Commit[..Math.Min(p.Commit.Length,12)]} | 4 verified images";Append(firmware.Text);});
-    }
-    private bool PromptActionsToken()
-    {
-        using var dialog=new Form{Text="GitHub Actions access",ClientSize=new Size(570,210),FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false};
-        var note=new Label{Text="Use a fine-grained GitHub token for drinnird/Gaggia with Actions: Read-only. A blank token lists public builds but cannot download. The token stays in memory only until the app closes. Never paste it into logs or chat.",Dock=DockStyle.Top,Height=90,Padding=new Padding(10)};
-        var input=new TextBox{UseSystemPasswordChar=true,Text=actionsToken,Dock=DockStyle.Top,MaxLength=512};
-        var create=new LinkLabel{Text="Create a fine-grained token on GitHub",Dock=DockStyle.Top,Height=30};
-        create.LinkClicked+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/settings/personal-access-tokens/new"){UseShellExecute=true});}catch{MessageBox.Show(dialog,"Open GitHub Settings > Developer settings > Fine-grained tokens.");}};
-        var ok=new Button{Text="Continue",DialogResult=DialogResult.OK,AutoSize=true};var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,AutoSize=true};
-        var buttons=Row(ok,cancel);buttons.Dock=DockStyle.Bottom;dialog.Controls.Add(buttons);dialog.Controls.Add(create);dialog.Controls.Add(input);dialog.Controls.Add(note);dialog.AcceptButton=ok;dialog.CancelButton=cancel;
-        if(dialog.ShowDialog(this)!=DialogResult.OK)return false;
-        var candidate=input.Text.Trim();if(candidate.Length>0&&!Regex.IsMatch(candidate,@"\A[A-Za-z0-9_]+\z")){MessageBox.Show(this,"Invalid token format. Copy the GitHub token, not a URL or password.");return false;}
-        actionsToken=candidate;input.Clear();return true;
+        package=null;firmware.Text="No validated firmware loaded.";await Work(async()=>{var p=await loader();package=p;firmware.Text=$"{p.Label} | Run {p.Run} | commit {p.Commit[..Math.Min(p.Commit.Length,12)]} | 4 verified images";Append(firmware.Text);});
     }
     private async Task OpenLocal(string path)
     {
@@ -148,7 +129,7 @@ internal sealed class MainForm : Form
             }
             using var c=new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var p=FirmwarePackage.IsOperationalArchive(inspected.FirmwareBytes)?FirmwarePackage.LoadOperational(inspected.FirmwareBytes):await ReleaseClient.LoadLocal(inspected.FirmwareBytes,c.Token);
-            if(p.Operational&&MessageBox.Show(this,"This local archive has validated structure and checksums, but is not a signed release or physically qualified. Continue only if you built it from your trusted source and the ESP32 is disconnected from all machine wiring. Load candidate?","Local build trust",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+
             package=p;firmware.Text=$"{p.Label} | Run {p.Run} | commit {p.Commit[..Math.Min(p.Commit.Length,12)]} | 4 verified images";Append(firmware.Text);
         });
     }

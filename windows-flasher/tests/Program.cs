@@ -203,33 +203,26 @@ Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(m=>m["application_slot
 Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(corrupt:true)),"reject altered operational image");
 Reject(()=>FirmwarePackage.LoadOperational(OperationalZip(extra:"firmware.bin")),"reject duplicate operational entry");
 
-// Operational Actions metadata, wrapper and download validation (offline fixtures).
-string actionsCommit=new string('a',40);
-var actionsNow=DateTimeOffset.Parse("2026-12-23T12:00:00Z");
-var actionsRunJson=new JsonObject{["id"]=51211073390L,["run_attempt"]=2,["path"]=ActionsClient.Workflow,["head_branch"]="esp32-firmware",["status"]="completed",["conclusion"]="success",["event"]="push",["head_sha"]=actionsCommit,["updated_at"]="2026-12-23T10:00:00Z",["head_repository"]=new JsonObject{["full_name"]="drinnird/Gaggia"},["repository"]=new JsonObject{["full_name"]="drinnird/Gaggia"}};
-OperationalRun? RunFixture(Action<JsonObject>? edit=null){var j=actionsRunJson.DeepClone().AsObject();edit?.Invoke(j);using var d=System.Text.Json.JsonDocument.Parse(j.ToJsonString());return ActionsClient.ParseRun(d.RootElement);}
-var actionsRun=RunFixture()!;Assert(actionsRun!=null&&ActionsClient.ArtifactName(actionsRun)=="Gaggia-operational-51211073390-2","recognize operational push workflow and attempt");
-Assert(RunFixture(j=>j["event"]="workflow_dispatch")!=null,"manual operational run supported");
-foreach(var keyValue in new[]{("path",".github/workflows/gaggia-passive-bench-firmware.yml"),("head_branch","main"),("conclusion","failure"),("status","in_progress"),("event","pull_request")})Assert(RunFixture(j=>j[keyValue.Item1]=keyValue.Item2)==null,"reject wrong Actions run "+keyValue.Item1);
-Assert(RunFixture(j=>j["head_repository"]!["full_name"]="other/Gaggia")==null,"reject fork source");
-byte[] actionsInner=OperationalZip(j=>j["commit"]=actionsCommit);
-byte[] actionsOuter=InspectionZip((ActionsClient.InnerName,actionsInner),("compile.txt",Msg("test-only")),("firmware.bin",new byte[24]));
-var actionsMeta=new JsonObject{["id"]=9999,["name"]=ActionsClient.ArtifactName(actionsRun),["expired"]=false,["expires_at"]="2027-01-01T00:00:00Z",["size_in_bytes"]=actionsOuter.Length,["digest"]="sha256:"+FirmwarePackage.Sha(actionsOuter),["workflow_run"]=new JsonObject{["id"]=actionsRun.Id,["head_branch"]="esp32-firmware",["head_sha"]=actionsCommit}};
-OperationalArtifact? ArtifactFixture(Action<JsonObject>? edit=null){var j=actionsMeta.DeepClone().AsObject();edit?.Invoke(j);using var d=System.Text.Json.JsonDocument.Parse(j.ToJsonString());return ActionsClient.ParseArtifact(d.RootElement,actionsRun,actionsNow);}
-var actionsArtifact=ArtifactFixture()!;Assert(actionsArtifact!=null,"recognize current Actions artifact metadata");
-Assert(ArtifactFixture(j=>j["expired"]=true)==null,"expired artifact excluded");
-Assert(ArtifactFixture(j=>j["expires_at"]="2026-12-22T00:00:00Z")==null,"elapsed artifact excluded");
-Assert(ArtifactFixture(j=>j["name"]="Gaggia-operational-51211073390-1")==null,"old attempt excluded");
-Assert(ArtifactFixture(j=>j["name"]="Gaggia-diagnostics-51211073390-2")==null,"diagnostics excluded");
-Assert(ArtifactFixture(j=>j.Remove("digest"))==null,"missing API SHA-256 excluded");
-Assert(ArtifactFixture(j=>j["workflow_run"]!["head_sha"]=new string('b',40))==null,"artifact source commit mismatch excluded");
-var actionsPackage=ActionsClient.ValidateDownload(actionsArtifact,actionsOuter);Assert(actionsPackage.Operational&&actionsPackage.Run=="51211073390/2"&&actionsPackage.Commit==actionsCommit,"download wrapper validates and records exact run");
-Assert(Inspect(actionsOuter).FirmwareBytes!.SequenceEqual(actionsInner),"local Actions wrapper accepted");
-Reject(()=>ActionsClient.ValidateDownload(actionsArtifact with {Digest=new string('0',64)},actionsOuter),"reject outer archive checksum mismatch");
-Reject(()=>ActionsClient.ValidateDownload(actionsArtifact with {Bytes=actionsOuter.Length+1},actionsOuter),"reject outer archive size mismatch");
-Reject(()=>ActionsClient.ValidateDownload(actionsArtifact with {Run=actionsRun with {Commit=new string('b',40)}},actionsOuter),"reject mismatched inner source commit");
+// Anonymous public operational releases and local Actions wrapper compatibility.
+string publicCommit=new string('a',40);
+byte[] publicInner=OperationalZip(j=>j["commit"]=publicCommit);
+var publicMeta=new JsonObject{["tag_name"]="gaggia-operational-51211073390-2",["name"]="RC10 R3 operational | "+publicCommit,["draft"]=false,["prerelease"]=true,["published_at"]="2026-12-23T10:00:00Z",["assets"]=new JsonArray(new JsonObject{["name"]=ActionsClient.InnerName,["state"]="uploaded",["size"]=publicInner.Length,["digest"]="sha256:"+FirmwarePackage.Sha(publicInner)})};
+OperationalRelease? PublicFixture(Action<JsonObject>? edit=null){var j=publicMeta.DeepClone().AsObject();edit?.Invoke(j);using var d=System.Text.Json.JsonDocument.Parse(j.ToJsonString());return ReleaseClient.ParseOperationalRelease(d.RootElement);}
+var publicRelease=PublicFixture()!;Assert(publicRelease!=null,"recognize public operational release");
+Assert(PublicFixture(j=>j["draft"]=true)==null,"draft release excluded");
+Assert(PublicFixture(j=>j["tag_name"]="gaggia-wp54-validated-51211073390-2")==null,"historical release excluded");
+Assert(PublicFixture(j=>j["assets"]![0]!["name"]="Gaggia-diagnostics.zip")==null,"diagnostic asset excluded");
+Assert(PublicFixture(j=>j["assets"]![0]!["state"]="new")==null,"unfinished asset excluded");
+Assert(PublicFixture(j=>j["assets"]![0]!.AsObject().Remove("digest"))!=null,"optional GitHub digest does not block download");
+var publicPackage=ReleaseClient.ValidateOperationalDownload(publicRelease,publicInner);Assert(publicPackage.Operational&&publicPackage.Run=="51211073390/2"&&publicPackage.Commit==publicCommit,"public download loads operational images");
+Assert(ReleaseClient.ValidateOperationalDownload(publicRelease with {Digest=null},publicInner).Operational,"inner validation works without outer digest");
+Reject(()=>ReleaseClient.ValidateOperationalDownload(publicRelease with {Digest=new string('0',64)},publicInner),"reject corrupt public download");
+Reject(()=>ReleaseClient.ValidateOperationalDownload(publicRelease with {Bytes=publicInner.Length+1},publicInner),"reject truncated public download");
+Reject(()=>ReleaseClient.ValidateOperationalDownload(publicRelease with {Commit=new string('b',40)},publicInner),"reject mismatched source commit");
+byte[] publicOuter=InspectionZip((ActionsClient.InnerName,publicInner),("compile.txt",Msg("test-only")),("firmware.bin",new byte[24]));
+Assert(Inspect(publicOuter).FirmwareBytes!.SequenceEqual(publicInner),"local Actions wrapper accepted");
 Reject(()=>ActionsClient.ExtractInner(InspectionZip(("firmware.bin",new byte[24]))),"reject missing inner archive");
-Reject(()=>ActionsClient.ExtractInner(InspectionZip((ActionsClient.InnerName,actionsInner),(ActionsClient.InnerName,actionsInner))),"reject duplicate inner archive");
+Reject(()=>ActionsClient.ExtractInner(InspectionZip((ActionsClient.InnerName,publicInner),(ActionsClient.InnerName,publicInner))),"reject duplicate inner archive");
 Reject(()=>Inspect(InspectionZip((ActionsClient.InnerName,zip))),"reject historical ZIP disguised as operational wrapper");
 Reject(()=>ActionsClient.ExtractInner(InspectionZip((ActionsClient.InnerName,new byte[FirmwarePackage.MaxZip+1]))),"reject oversized inner archive");
 
