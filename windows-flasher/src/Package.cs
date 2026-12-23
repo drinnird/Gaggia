@@ -63,7 +63,7 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
             return new(null,"Firmware source archive, not a flashable package. "+VerificationNotice);
         if(names.Contains("Gaggia-Web-Interface-Preview.html"))
             return new(null,"Standalone browser preview, not firmware. Extract the HTML and open it in a browser; do not flash it.");
-        if(names.Contains("Gaggia-operational-firmware.zip"))return new(null,"Outer operational Actions artifact. Extract Gaggia-operational-firmware.zip and open that inner file.");
+        if(names.Contains(ActionsClient.InnerName)){var inner=ActionsClient.ExtractInner(bytes);LoadOperational(inner);return new(inner,"Validate operational ZIP from local Actions wrapper (not independently authenticated).");}
         if(names.Contains("operational-build.json"))return new(bytes,"Validate local operational firmware build (not hardware qualification).");
         Require(bytes.Length is >0 and <=MaxZip,"Firmware ZIP exceeds the 4 MiB package limit. Select the inner validated isolated USB package, not source or Actions output.");
         return new(bytes,"Validate isolated USB firmware package.");

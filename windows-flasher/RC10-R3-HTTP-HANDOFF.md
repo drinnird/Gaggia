@@ -1,0 +1,3 @@
+# Flasher v2.1 HTTP default
+
+Operational package validation and provisioning format unchanged. Use reported URL (HTTP or HTTPS) with optional trailing slash; fallback for operational packages is now http://gaggia.local/. The existing certificate and owner password are still provisioned for compatibility with the firmware's stored identity and commissioned owner authorization. The disconnected HTTP dashboard needs no sign-in after setup. Existing v2.0 can flash the package and recognize the serial URL without a trailing slash. .NET SDK unavailable locally: build and run the existing Windows tests on GitHub before relying on the new executable.
