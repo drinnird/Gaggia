@@ -9,14 +9,14 @@ namespace Gaggia.Flasher;
 internal sealed record ReleaseItem(string Tag,string Label,DateTimeOffset? Timestamp=null,bool Web=false,string? WebVersion=null){public override string ToString()=>Label;}
 internal sealed record OperationalRelease(string Tag,string Commit,DateTimeOffset Timestamp,long Bytes,string? Digest)
 {
-    public override string ToString()=> $"RC10 R3 operational | {ReleaseClient.LocalTimestamp(Timestamp,TimeZoneInfo.Local)} | {Commit[..12]} | {Tag}";
+    public override string ToString()=> $"{(Tag.StartsWith("gaggia-operational-v1-",StringComparison.Ordinal)?"Operational v1":"RC10 R3 operational")} | {ReleaseClient.LocalTimestamp(Timestamp,TimeZoneInfo.Local)} | {Commit[..12]} | {Tag}";
 }
 internal static class ReleaseClient
 {
     private const string Api="https://api.github.com/repos/drinnird/Gaggia/releases";
     private const string Assets="https://github.com/drinnird/Gaggia/releases/download/";
     private static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(60)};
-    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/2.3");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
+    static ReleaseClient(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("GaggiaFlasher/1.0");Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");}
     internal static bool IsRuntimeTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp54-validated-[0-9]{1,20}-[0-9]{1,10}\z");
     internal static bool IsPassiveTag(string tag)=>Regex.IsMatch(tag,@"\Agaggia-wp53-passive-[0-9]{1,20}-[0-9]{1,10}\z");
     private static async Task<byte[]> Get(string url,int limit,CancellationToken token)
@@ -99,8 +99,8 @@ internal static class ReleaseClient
     {
         if(r.GetProperty("draft").GetBoolean())return null;
         string tag=r.GetProperty("tag_name").GetString()??"";
-        if(!Regex.IsMatch(tag,@"\Agaggia-operational-[0-9]{1,20}-[0-9]{1,10}\z"))return null;
-        const string prefix="RC10 R3 operational | ";
+        if(!Regex.IsMatch(tag,@"\Agaggia-operational-(?:v1-)?[0-9]{1,20}-[0-9]{1,10}\z"))return null;
+        string prefix=tag.StartsWith("gaggia-operational-v1-",StringComparison.Ordinal)?"Gaggia Operational Firmware v1 | ":"RC10 R3 operational | ";
         string title=r.GetProperty("name").GetString()??"";
         if(!title.StartsWith(prefix,StringComparison.Ordinal))return null;
         string commit=title[prefix.Length..];
@@ -137,13 +137,13 @@ internal static class ReleaseClient
         FirmwarePackage.Require(bytes.LongLength==item.Bytes&&(item.Digest==null||FirmwarePackage.Sha(bytes)==item.Digest),"Firmware download size or checksum mismatch. Refresh and retry.");
         var p=FirmwarePackage.LoadOperational(bytes);
         FirmwarePackage.Require(p.Commit==item.Commit,"Firmware source commit differs from the release label.");
-        return p with {Run=item.Tag["gaggia-operational-".Length..].Replace('-','/')};
+        return p with {Run=item.Tag["gaggia-operational-".Length..].Replace("v1-","").Replace('-','/')};
     }
     internal static async Task<FirmwarePackage> DownloadOperational(OperationalRelease item,CancellationToken token)
     {
         // The list is obtained from the fixed public repository. Construct the
         // official asset URL locally, rather than trusting arbitrary URL fields.
-        FirmwarePackage.Require(Regex.IsMatch(item.Tag,@"\Agaggia-operational-[0-9]{1,20}-[0-9]{1,10}\z"),"Invalid operational release tag.");
+        FirmwarePackage.Require(Regex.IsMatch(item.Tag,@"\Agaggia-operational-(?:v1-)?[0-9]{1,20}-[0-9]{1,10}\z"),"Invalid operational release tag.");
         return ValidateOperationalDownload(item,await Get(Url(item.Tag,ActionsClient.InnerName),FirmwarePackage.MaxZip,token));
     }
     // Pure gate parser. Its input must have been independently matched to the

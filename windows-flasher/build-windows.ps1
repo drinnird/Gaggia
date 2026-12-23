@@ -24,7 +24,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     $asset = 'esptool-v4.9.0-windows-amd64.zip'
     # Authenticate only the GitHub REST request; never forward the token to asset downloads.
-    $apiHeaders = @{'User-Agent'='GaggiaFlasher-build/2.3'; 'Accept'='application/vnd.github+json'; 'X-GitHub-Api-Version'='2022-11-28'}
+    $apiHeaders = @{'User-Agent'='GaggiaFlasher-build/1.0'; 'Accept'='application/vnd.github+json'; 'X-GitHub-Api-Version'='2022-11-28'}
     if ($env:GITHUB_TOKEN) {
         $apiHeaders['Authorization'] = "Bearer $($env:GITHUB_TOKEN)"
     } elseif ($env:GITHUB_ACTIONS -eq 'true') {
@@ -52,7 +52,7 @@ try {
 Copy-Item (Join-Path $PSScriptRoot 'README.md') (Join-Path $app 'README.md')
 $toolBytes = [long](Get-ChildItem (Join-Path $app 'tools') -Recurse -File | Measure-Object Length -Sum).Sum
 $info = [ordered]@{
-    version = '2.3.0'
+    version = '1.0.0'
     mode = $mode
     required_desktop_runtime = $(if ($Portable) { 'bundled' } else { '.NET 10 Desktop Runtime x64' })
     app_publish_bytes = $appBytes

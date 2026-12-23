@@ -209,6 +209,9 @@ byte[] publicInner=OperationalZip(j=>j["commit"]=publicCommit);
 var publicMeta=new JsonObject{["tag_name"]="gaggia-operational-51211073390-2",["name"]="RC10 R3 operational | "+publicCommit,["draft"]=false,["prerelease"]=true,["published_at"]="2026-12-23T10:00:00Z",["assets"]=new JsonArray(new JsonObject{["name"]=ActionsClient.InnerName,["state"]="uploaded",["size"]=publicInner.Length,["digest"]="sha256:"+FirmwarePackage.Sha(publicInner)})};
 OperationalRelease? PublicFixture(Action<JsonObject>? edit=null){var j=publicMeta.DeepClone().AsObject();edit?.Invoke(j);using var d=System.Text.Json.JsonDocument.Parse(j.ToJsonString());return ReleaseClient.ParseOperationalRelease(d.RootElement);}
 var publicRelease=PublicFixture()!;Assert(publicRelease!=null,"recognize public operational release");
+var v1Release=PublicFixture(j=>{j["tag_name"]="gaggia-operational-v1-51211073390-2";j["name"]="Gaggia Operational Firmware v1 | "+publicCommit;})!;
+Assert(v1Release!=null&&ReleaseClient.ValidateOperationalDownload(v1Release,publicInner).Run=="51211073390/2","v1 release discovered and validated");
+Assert(FlashTool.EraseArgs("COM4").Last()=="erase_flash"&&!FlashTool.EraseArgs("COM4").Contains("write_flash"),"explicit full flash erase only");
 Assert(PublicFixture(j=>j["draft"]=true)==null,"draft release excluded");
 Assert(PublicFixture(j=>j["tag_name"]="gaggia-wp54-validated-51211073390-2")==null,"historical release excluded");
 Assert(PublicFixture(j=>j["assets"]![0]!["name"]="Gaggia-diagnostics.zip")==null,"diagnostic asset excluded");

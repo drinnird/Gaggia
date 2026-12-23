@@ -10,11 +10,14 @@ on:
       portable:
         description: 'Bundle .NET Desktop Runtime (larger; no separate installation)'
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:
   build:
+    if: github.ref == 'refs/heads/esp32-flasher'
+    permissions:
+      contents: write
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -27,7 +30,7 @@ jobs:
       - name: Test package validation and build Windows flasher
         shell: pwsh
         env:
-          PORTABLE: ${{ inputs.portable && 'true' || 'false' }}
+          PORTABLE: ${{ (github.event_name == 'push' || inputs.portable) && 'true' || 'false' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           ./windows-flasher/build-windows.ps1 -Output (Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output') -Portable:($env:PORTABLE -eq 'true')
@@ -40,3 +43,16 @@ jobs:
             ${{ runner.temp }}/gaggia-flasher-output/size-report.json
           if-no-files-found: error
           retention-days: 30
+      - name: Publish Windows Flasher v1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output'
+          $tag = "gaggia-flasher-v1-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          gh release create $tag (Join-Path $out 'GaggiaFlasher-Windows-x64.zip') (Join-Path $out 'GaggiaFlasher-Windows-x64.zip.sha256') --target $env:DEFAULT_BRANCH --draft --title "Gaggia Windows Flasher v1 | $env:GITHUB_SHA" --notes "Windows x64 flasher v1. Source: $env:GITHUB_SHA. Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID."
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
+          gh release edit $tag --draft=false
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

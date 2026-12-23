@@ -9,6 +9,7 @@ internal static class FlashTool
         FirmwarePackage.Require(baud is 115200 or 460800, "Unsupported baud rate.");
         return ["--chip","esp32","--port",port,"--baud",baud.ToString(System.Globalization.CultureInfo.InvariantCulture),"--before","default_reset","--after",after];
     }
+    internal static string[] EraseArgs(string port)=>Prefix(port,115200,"no_reset").Concat(["erase_flash"]).ToArray();
     internal static string[] WriteArgs(string port,int baud,FirmwarePackage package,string directory,bool preserve=false)
     {
         return Prefix(port,baud,"hard_reset").Concat(["write_flash","--flash_mode","dio","--flash_freq","40m","--flash_size","4MB"])
