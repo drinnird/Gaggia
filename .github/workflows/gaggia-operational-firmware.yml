@@ -1,0 +1,47 @@
+name: Gaggia Operational Firmware Build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gaggia-operational-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  operational:
+    if: github.ref == 'refs/heads/esp32-firmware'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    environment: machine-commissioning
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.18'
+      - name: Verify and isolate locked source
+        run: python -B .github/scripts/stage_wp54_development.py
+      - name: Check optional reviewed configuration input
+        env:
+          GAGGIA_REVIEWED_STARTUP_JSON: ${{ secrets.GAGGIA_REVIEWED_STARTUP_JSON }}
+        run: |
+          python -B -c 'import sys; sys.path.insert(0,".github/scripts"); from build_operational_firmware import load_review; print("Reviewed input schema accepted." if load_review(None) else "No reviewed input: interface-only image; no machine authority.")'
+      - name: Install pinned PlatformIO
+        run: |
+          python -m venv "$RUNNER_TEMP/gaggia-operational-venv"
+          "$RUNNER_TEMP/gaggia-operational-venv/bin/python" -m pip install platformio==6.1.18
+      - name: Build and inspect real operational target
+        env:
+          GAGGIA_REVIEWED_STARTUP_JSON: ${{ secrets.GAGGIA_REVIEWED_STARTUP_JSON }}
+        run: |
+          "$RUNNER_TEMP/gaggia-operational-venv/bin/python" -B .github/scripts/build_operational_firmware.py \
+            --pio "$RUNNER_TEMP/gaggia-operational-venv/bin/pio" \
+            --core "$RUNNER_TEMP/gaggia-operational-pio-core" \
+            --out "$RUNNER_TEMP/gaggia-operational-images"
+      - name: Upload operational build candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-operational-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-operational-images/
+          if-no-files-found: error
+          retention-days: 14
