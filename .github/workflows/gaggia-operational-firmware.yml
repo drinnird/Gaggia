@@ -24,6 +24,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 50
+    outputs:
+      reviewed: ${{ steps.report.outputs.reviewed }}
     env:
       GAGGIA_REQUIRE_REVIEWED: ${{ (github.event_name == 'workflow_dispatch' && inputs.require_reviewed) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[diagnostic-build]')) }}
     steps:
@@ -78,12 +80,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Report build mode and artifact location
+        id: report
         run: |
           python - <<'PYCODE'
           import json, os, pathlib
           out = pathlib.Path(os.environ['RUNNER_TEMP']) / 'gaggia-operational-images'
           doc = json.loads((out / 'operational-build.json').read_text())
-          mode = 'Reviewed development candidate' if doc['reviewed_header_sha256'] else 'Interface-only diagnostic candidate (no actuator authority)'
+          reviewed = bool(doc['reviewed_header_sha256']) and doc['configured_features']['mode'] == 'reviewed'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              print('reviewed=' + str(reviewed).lower(), file=f)
+          mode = 'Reviewed development candidate' if reviewed else 'Interface-only diagnostic candidate (no actuator authority)'
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
               print('## Gaggia v1.1 build', mode, 'Download the ZIP from the Actions artifact. This build does not establish hardware qualification.', sep='\n\n', file=f)
               for key, enabled in doc.get('configured_features', {}).items():
@@ -99,3 +105,31 @@ jobs:
             ${{ runner.temp }}/gaggia-build-logs/
           if-no-files-found: warn
           retention-days: 14
+  publish:
+    name: Publish ESP32 development prerelease
+    needs: operational
+    if: needs.operational.outputs.reviewed == 'true' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[diagnostic-build]')) && (github.event_name != 'workflow_dispatch' || inputs.require_reviewed)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Gaggia-operational-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-release
+      - name: Publish exact compiled firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gaggia-release"
+          asset=Gaggia-operational-firmware.zip
+          sha256sum "$asset" > "$asset.sha256"
+          tag="gaggia-operational-v1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "$asset" "$asset.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Gaggia Operational Firmware v1 | $GITHUB_SHA" \
+            --prerelease --latest=false \
+            --notes "Reviewed ESP32 v1.1 development candidate. Source: $GITHUB_SHA. Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Not hardware qualified; no automatic flash authorization. Use an isolated ESP32 for initial testing. Nextion TFT not included."

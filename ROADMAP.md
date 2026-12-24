@@ -10,9 +10,9 @@ Target: Gaggia Classic Pro, PCBv3a, Rev-B ESP32 WROOM 4 MiB, 110 V / 60 Hz, ULKA
 | Factory-only migration and build simplification | Implemented: obsolete six-run delivery journal ignored, no mandatory legacy delivery fields, root platform file or repository secret, single target build and optional regressions. |
 | Native HTTP first-installation networking and source cleanup | Implemented: no certificate/password-verifier requirement for qualified local HTTP startup; retired synthetic distribution removed; current source automatically hashed. |
 | Complete actual platform configuration | Proposed 11-bar physical boundary separated from 10-bar nominal model range; duplicate pump count settings removed from compact template. Manual edge-rate selection removed; existing detector supplies the rate to optional calibration. Physical review and existing approval outstanding. Normal adaptive relief uses offset-corrected temperature; high-pressure guard retains raw discharge limit. Changed normal discharge envelope remains subject to physical review. |
-| Build and package actual operational candidate | Next after review and configuration supplied; normal push triggers workflow. No repeat diagnostic suite needed. |
+| Build and package actual operational candidate | Reviewed build 51522535244 / 5d0c7be compiled and packaged; next push builds and publishes a development prerelease. |
 | Supervised ESP32 integration | Outstanding |
 | Matching native Nextion TFT | Deferred; not an ESP32 build dependency |
-| Release | Working tested source, four flash images, matching TFT and manifest. |
+| Release | ESP32 prereleases automatically publish four images and manifest; TFT is independent and deferred. Hardware qualification remains separate. |
 
 No additional verification frameworks are planned. Keep runtime sensor freshness, watchdog, pressure/thermal and actuator lease protections; do not conflate them with per-user calibration. Use actual build failures and hardware observations to drive corrections. See INSTALL.md for the single platform configuration and routine build commands.

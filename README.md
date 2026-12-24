@@ -20,4 +20,4 @@ The earlier archives preserve removed legacy distributions, frozen synthetic-con
 
 Native HTTP now supports certificate-free first-installation Wi-Fi selection on the qualified local controller. Legacy TLS enrollment records remain readable; existing HTTP session checks and atomic storage are retained. The regular build snapshots current source and records hashes automatically; there is no historical source-lock manifest to regenerate after edits. See [INSTALL.md](INSTALL.md) for remaining actual platform configuration.
 
-The root factory template now contains proposed numerical machine, pump and adaptive-relief policies, not an active reviewed configuration. See INSTALL.md for their basis and remaining engineering inputs.
+The root factory template documents the numerical platform policy. This source package also contains the operator-attested FACTORY-PLATFORM.json used for the reviewed development build. A successful reviewed build publishes the exact inner firmware ZIP as a GitHub prerelease; diagnostic builds never publish. See INSTALL.md and AUDIT.md.
