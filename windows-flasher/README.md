@@ -1,4 +1,4 @@
-# Gaggia Windows Flasher v1
+# Gaggia Windows Flasher v1.1
 
 ## Use
 
@@ -23,3 +23,7 @@ Local build: install .NET 10 SDK and PowerShell on Windows and run `pwsh -File w
 ## Runtime installer distribution
 
 Compact releases publish the official Microsoft x64 Desktop Runtime installer as a separate asset, not inside the flasher ZIP. The build reads the official .NET 10 release metadata and verifies the installer SHA-512; the small Windows .NET Framework launcher embeds that release asset URL and hash. Local non-CI builds use the corresponding official Microsoft URL because they have no GitHub release tag. The compact distribution targets Windows 10/11 x64 with the built-in .NET Framework. The launcher tests run during the Windows build; a real missing-runtime installation should also be tested on a clean Windows VM. Portable builds remain self-contained and do not need a launcher or installer asset.
+
+## ESP32 v1.1 and future compatible builds
+
+The firmware branch publishes `Gaggia-operational-firmware.zip` with the stable `gaggia-local-operational-build-v1` manifest and 4 MB ESP32 geometry. Existing v1 flasher releases already support this format and the outer Actions wrapper. The v1.1 flasher recognizes versioned operational release tags without a version allowlist, labels reviewed/diagnostic packages accurately and identifies current source and diagnostic archives as read-only. Future builds using the same schema, chip and layout need no flasher change; a new schema or flash layout must be explicitly supported. Hardware qualification is not implied. The release tag uses `gaggia-operational-v1-<run>-<attempt>` for compatibility with installed v1 flashers.

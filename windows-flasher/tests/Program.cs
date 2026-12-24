@@ -211,6 +211,12 @@ OperationalRelease? PublicFixture(Action<JsonObject>? edit=null){var j=publicMet
 var publicRelease=PublicFixture()!;Assert(publicRelease!=null,"recognize public operational release");
 var v1Release=PublicFixture(j=>{j["tag_name"]="gaggia-operational-v1-51211073390-2";j["name"]="Gaggia Operational Firmware v1 | "+publicCommit;})!;
 Assert(v1Release!=null&&ReleaseClient.ValidateOperationalDownload(v1Release,publicInner).Run=="51211073390/2","v1 release discovered and validated");
+var futureRelease=PublicFixture(j=>{j["tag_name"]="gaggia-operational-v2.3.4-51211073390-2";j["name"]="Gaggia Operational Firmware v2.3.4 | "+publicCommit;})!;
+Assert(futureRelease!=null&&ReleaseClient.ValidateOperationalDownload(futureRelease,publicInner).Run=="51211073390/2","future version release discovered without revision allowlist");
+Assert(PublicFixture(j=>{j["tag_name"]="gaggia-operational-v2.3-51211073390-2";j["name"]="Gaggia Operational Firmware v1 | "+publicCommit;})==null,"version/title mismatch rejected");
+Assert(Inspect(InspectionZip((".github/workflows/gaggia-operational-firmware.yml",Msg("workflow")),(".github/scripts/build_operational_firmware.py",Msg("source")))).FirmwareBytes==null,"current lean source archive is read-only");
+Assert(Inspect(InspectionZip(("gaggia-build-logs/compile.txt",Msg("log")))).FirmwareBytes==null,"current build diagnostics are read-only");
+
 Assert(FlashTool.EraseArgs("COM4").Last()=="erase_flash"&&!FlashTool.EraseArgs("COM4").Contains("write_flash"),"explicit full flash erase only");
 Assert(PublicFixture(j=>j["draft"]=true)==null,"draft release excluded");
 Assert(PublicFixture(j=>j["tag_name"]="gaggia-wp54-validated-51211073390-2")==null,"historical release excluded");
@@ -228,5 +234,11 @@ Reject(()=>ActionsClient.ExtractInner(InspectionZip(("firmware.bin",new byte[24]
 Reject(()=>ActionsClient.ExtractInner(InspectionZip((ActionsClient.InnerName,publicInner),(ActionsClient.InnerName,publicInner))),"reject duplicate inner archive");
 Reject(()=>Inspect(InspectionZip((ActionsClient.InnerName,zip))),"reject historical ZIP disguised as operational wrapper");
 Reject(()=>ActionsClient.ExtractInner(InspectionZip((ActionsClient.InnerName,new byte[FirmwarePackage.MaxZip+1]))),"reject oversized inner archive");
+
+// Optional exact real firmware package regression, never invokes the flash tool.
+if(args.Length>1){
+    var actual=FirmwarePackage.LoadOperational(File.ReadAllBytes(args[1]));
+    Assert(actual.Operational&&actual.Parts.Length==4,"actual operational release package validated");
+}
 
 Console.WriteLine($"{checks} checks passed. No device access.");

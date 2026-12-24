@@ -49,7 +49,7 @@ internal sealed class MainForm : Form
     private SerialPort? serial;
     public MainForm()
     {
-        Text="Gaggia ESP32 Firmware Flasher v1.0 | Operational firmware"; ClientSize=new Size(920,780); MinimumSize=new Size(790,680); StartPosition=FormStartPosition.CenterScreen;
+        Text="Gaggia ESP32 Firmware Flasher v1.1 | Operational firmware"; ClientSize=new Size(920,780); MinimumSize=new Size(790,680); StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(244,247,248); ForeColor=Color.FromArgb(27,43,49);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),ColumnCount=1,RowCount=11};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));

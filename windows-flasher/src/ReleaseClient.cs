@@ -6,10 +6,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Gaggia.Flasher;
-internal sealed record ReleaseItem(string Tag,string Label,DateTimeOffset? Timestamp=null,bool Web=false,string? WebVersion=null){public override string ToString()=>Label;}
 internal sealed record OperationalRelease(string Tag,string Commit,DateTimeOffset Timestamp,long Bytes,string? Digest)
 {
-    public override string ToString()=> $"{(Tag.StartsWith("gaggia-operational-v1-",StringComparison.Ordinal)?"Operational v1":"RC10 R3 operational")} | {ReleaseClient.LocalTimestamp(Timestamp,TimeZoneInfo.Local)} | {Commit[..12]} | {Tag}";
+    public override string ToString()=> $"{ReleaseClient.OperationalLabel(Tag)} | {ReleaseClient.LocalTimestamp(Timestamp,TimeZoneInfo.Local)} | {Commit[..12]} | {Tag}";
 }
 internal static class ReleaseClient
 {
@@ -52,55 +51,18 @@ internal static class ReleaseClient
         var local=TimeZoneInfo.ConvertTime(value,zone);
         return local.ToString("MMM d, yyyy, h:mm tt 'UTC'zzz",CultureInfo.GetCultureInfo("en-US"));
     }
-    internal static async Task<ReleaseItem[]> List(CancellationToken token)
-    {
-        var found=new List<ReleaseItem>();
-        for(int page=1;page<=5;page++)
-        {
-            var bytes=await Get($"{Api}?per_page=30&page={page}",2*1024*1024,token);using var doc=JsonDocument.Parse(bytes);
-            foreach(var r in doc.RootElement.EnumerateArray())
-            {
-                if(r.GetProperty("draft").GetBoolean()||!r.GetProperty("prerelease").GetBoolean())continue;string tag=r.GetProperty("tag_name").GetString()??"";
-                bool runtime=IsRuntimeTag(tag);if(!runtime&&!IsPassiveTag(tag))continue;
-                var names=r.GetProperty("assets").EnumerateArray().Select(x=>x.GetProperty("name").GetString()).ToArray();string name=runtime?FirmwarePackage.RuntimeAssetName:FirmwarePackage.AssetName;
-                if(!names.Contains(name)||!names.Contains(name+".sha256")||(runtime&&!names.Contains(FirmwarePackage.GateAssetName)))continue;
-                string version=runtime?(VersionFromName(r.TryGetProperty("name",out var title)?title.GetString():null)??"WP54"):"WP53";
-                DateTimeOffset? built=null;bool verified=false;
-                if(runtime)
-                {
-                    try
-                    {
-                        var fw=Asset(r,FirmwarePackage.RuntimeAssetName);var ga=Asset(r,FirmwarePackage.GateAssetName);
-                        string dn="Gaggia-diagnostics-"+tag["gaggia-wp54-validated-".Length..]+".zip";
-                        var bytesGate=await Get(Url(tag,FirmwarePackage.GateAssetName),32768,token);CheckAsset(ga,bytesGate);
-                        var proof=ParseGate(bytesGate,tag,Digest(fw),fw.GetProperty("size").GetInt32(),dn,Digest(Asset(r,dn)));
-                        if(proof.Version!=null){version=proof.Version;built=proof.BuildTime;verified=true;}
-                    }
-                    catch(Exception ex) when(ex is HttpRequestException or InvalidDataException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-                    { /* Listing is not authorization. Download still requires the full gate. */ }
-                }
-                var stamp=built??ParseTimestamp(r.GetProperty("published_at").GetString());
-                var date=stamp.HasValue?LocalTimestamp(stamp.Value,TimeZoneInfo.Local):"time unavailable";
-                var kind=runtime?(verified?"verified bench":"release label; validate ZIP"):"isolated passive";
-                if(runtime)foreach(var assetName in names)
-                {
-                    var webVersion=FirmwarePackage.WebVersionFromAsset(assetName);
-                    if(webVersion!=null&&names.Contains(assetName+".sha256"))found.Add(new(tag,$"{webVersion} | WEB USB candidate; validate ZIP | {date} | {tag}",stamp,true,webVersion));
-                }
-                found.Add(new(tag,$"{version} | {kind} | {(built.HasValue?"Built":"Published")} {date} | {tag}",stamp));
-            }
-            if(doc.RootElement.GetArrayLength()<30)break;
-        }
-        return found.OrderByDescending(x=>x.Timestamp??DateTimeOffset.MinValue).ToArray();
-    }
     // Operational releases are normal public GitHub assets. No login, PAT,
     // Actions API download, or external artifact proxy is used.
+    // v1 is a package protocol, not a frozen firmware release number. Keep
+    // accepting historical tags and versioned titles without an allowlist.
+    private static Match OperationalTag(string tag)=>Regex.Match(tag,@"\Agaggia-operational-(?:v(?<version>[0-9]{1,4}(?:\.[0-9]{1,4}){0,3})-)?(?<run>[0-9]{1,20})-(?<attempt>[0-9]{1,10})\z");
+    internal static string OperationalLabel(string tag){var m=OperationalTag(tag);return m.Success&&m.Groups["version"].Success?"Operational v"+m.Groups["version"].Value:"Operational (legacy tag)";}
     internal static OperationalRelease? ParseOperationalRelease(JsonElement r)
     {
         if(r.GetProperty("draft").GetBoolean())return null;
         string tag=r.GetProperty("tag_name").GetString()??"";
-        if(!Regex.IsMatch(tag,@"\Agaggia-operational-(?:v1-)?[0-9]{1,20}-[0-9]{1,10}\z"))return null;
-        string prefix=tag.StartsWith("gaggia-operational-v1-",StringComparison.Ordinal)?"Gaggia Operational Firmware v1 | ":"RC10 R3 operational | ";
+        var match=OperationalTag(tag);if(!match.Success)return null;
+        string prefix=match.Groups["version"].Success?"Gaggia Operational Firmware v"+match.Groups["version"].Value+" | ":"RC10 R3 operational | ";
         string title=r.GetProperty("name").GetString()??"";
         if(!title.StartsWith(prefix,StringComparison.Ordinal))return null;
         string commit=title[prefix.Length..];
@@ -137,13 +99,14 @@ internal static class ReleaseClient
         FirmwarePackage.Require(bytes.LongLength==item.Bytes&&(item.Digest==null||FirmwarePackage.Sha(bytes)==item.Digest),"Firmware download size or checksum mismatch. Refresh and retry.");
         var p=FirmwarePackage.LoadOperational(bytes);
         FirmwarePackage.Require(p.Commit==item.Commit,"Firmware source commit differs from the release label.");
-        return p with {Run=item.Tag["gaggia-operational-".Length..].Replace("v1-","").Replace('-','/')};
+        var match=OperationalTag(item.Tag);FirmwarePackage.Require(match.Success,"Invalid operational release tag.");
+        return p with {Run=match.Groups["run"].Value+"/"+match.Groups["attempt"].Value};
     }
     internal static async Task<FirmwarePackage> DownloadOperational(OperationalRelease item,CancellationToken token)
     {
         // The list is obtained from the fixed public repository. Construct the
         // official asset URL locally, rather than trusting arbitrary URL fields.
-        FirmwarePackage.Require(Regex.IsMatch(item.Tag,@"\Agaggia-operational-(?:v1-)?[0-9]{1,20}-[0-9]{1,10}\z"),"Invalid operational release tag.");
+        FirmwarePackage.Require(OperationalTag(item.Tag).Success,"Invalid operational release tag.");
         return ValidateOperationalDownload(item,await Get(Url(item.Tag,ActionsClient.InnerName),FirmwarePackage.MaxZip,token));
     }
     // Pure gate parser. Its input must have been independently matched to the
@@ -203,13 +166,6 @@ internal static class ReleaseClient
         var zip=local??await Get(Url(tag,asset),FirmwarePackage.MaxZip,token);CheckAsset(fw,zip);
         var proof=new WebProof(tag,verified.Commit,Digest(fw),fw.GetProperty("size").GetInt32(),dh,FirmwarePackage.Sha(evidence),version);
         return FirmwarePackage.Load(zip,Encoding.ASCII.GetString(checksum),tag,webProof:proof);
-    }
-    internal static async Task<FirmwarePackage> Download(ReleaseItem item,CancellationToken token)
-    {
-        if(item.Web)return await LoadWeb(item.Tag,null,token,item.WebVersion);
-        if(IsRuntimeTag(item.Tag))return await LoadRuntime(item.Tag,null,token);
-        FirmwarePackage.Require(IsPassiveTag(item.Tag),"Unexpected release tag.");string url=Url(item.Tag,FirmwarePackage.AssetName);
-        string checksum=Encoding.ASCII.GetString(await Get(url+".sha256",1024,token));return FirmwarePackage.Load(await Get(url,FirmwarePackage.MaxZip,token),checksum,item.Tag);
     }
     internal static async Task<FirmwarePackage> LoadLocal(byte[] zip,CancellationToken token)
     {

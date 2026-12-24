@@ -59,8 +59,11 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
             string summary=Encoding.UTF8.GetString(ReadEntry(summaries[0],MaxSummary));
             return new(null,"Verification report only (not firmware). "+VerificationNotice,summary);
         }
-        if(names.Contains(".github/workflows/gaggia-passive-bench-firmware.yml")&&names.Contains("esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py"))
+        if((names.Contains(".github/workflows/gaggia-passive-bench-firmware.yml")&&names.Contains("esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py"))||
+            (names.Contains(".github/workflows/gaggia-operational-firmware.yml")&&names.Contains(".github/scripts/build_operational_firmware.py")))
             return new(null,"Firmware source archive, not a flashable package. "+VerificationNotice);
+        if(!names.Contains(ActionsClient.InnerName)&&names.Any(n=>n.StartsWith("gaggia-build-logs/",StringComparison.Ordinal)||n.StartsWith("gaggia-ci-logs/",StringComparison.Ordinal)))
+            return new(null,"Build diagnostics only. No firmware loaded.");
         if(names.Contains("Gaggia-Web-Interface-Preview.html"))
             return new(null,"Standalone browser preview, not firmware. Extract the HTML and open it in a browser; do not flash it.");
         if(names.Contains(ActionsClient.InnerName)){var inner=ActionsClient.ExtractInner(bytes);LoadOperational(inner);return new(inner,"Validate operational ZIP from local Actions wrapper (not independently authenticated).");}
@@ -150,7 +153,7 @@ internal sealed record FirmwarePackage(string Commit, string Run, FlashPart[] Pa
         var selector=parts[2].Data;Require(BinaryPrimitives.ReadUInt32LittleEndian(selector.AsSpan(0,4))==1&&BinaryPrimitives.ReadUInt32LittleEndian(selector.AsSpan(28,4))==0x4743989a&&(BinaryPrimitives.ReadUInt32LittleEndian(selector.AsSpan(4096,4)) is 0 or uint.MaxValue)&&selector.AsSpan(4100,28).ToArray().All(b=>b==0xff),"Invalid app0 selector.");
         var commit=m.GetProperty("commit");string id=commit.ValueKind==JsonValueKind.String?commit.GetString()??"":"local-build";
         Require(id=="local-build"||Regex.IsMatch(id,@"\A[0-9a-f]{40}\z"),"Invalid source commit.");
-        return new(id,"local",parts.ToArray(),review.ValueKind==JsonValueKind.Null?"RC10 R3 operational target (interface locked)":"RC10 R3 reviewed build candidate",false,true);
+        return new(id,"local",parts.ToArray(),review.ValueKind==JsonValueKind.Null?"ESP32 interface-only diagnostic candidate":"ESP32 reviewed development candidate",false,true);
     }
     internal static FirmwarePackage Load(byte[] zip,string? sidecar=null,string? expectedTag=null,RuntimeProof? proof=null,WebProof? webProof=null)
     {
