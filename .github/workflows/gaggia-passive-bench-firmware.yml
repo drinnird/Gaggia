@@ -1,5 +1,7 @@
 name: Gaggia ESP32 Production Verification
 on:
+  push:
+    branches: [esp32-firmware]
   workflow_dispatch:
     inputs:
       build_mode:
@@ -20,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   fast_build:
-    if: github.ref == 'refs/heads/esp32-firmware' && github.event_name == 'workflow_dispatch' && inputs.build_mode == 'fast'
+    if: github.ref == 'refs/heads/esp32-firmware' && ((github.event_name == 'workflow_dispatch' && inputs.build_mode == 'fast') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[fast-build]')))
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
