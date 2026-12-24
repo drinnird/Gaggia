@@ -1,4 +1,6 @@
-# Gaggia Windows Flasher v1.1
+# Gaggia Windows Flasher v1.1.1
+
+The compact main window reserves the remaining vertical space for the serial console. USB controls occupy three content-sized rows, and networking occupies a single row. The console expands with the window. Flashing, package validation and release discovery are unchanged.
 
 ## Use
 

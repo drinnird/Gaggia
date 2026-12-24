@@ -116,7 +116,7 @@ try {
 Copy-Item (Join-Path $PSScriptRoot 'README.md') (Join-Path $app 'README.md')
 $toolBytes = [long](Get-ChildItem (Join-Path $app 'tools') -Recurse -File | Measure-Object Length -Sum).Sum
 $info = [ordered]@{
-    version = '1.0.0'
+    version = '1.1.1'
     mode = $mode
     required_desktop_runtime = $(if ($Portable) { 'bundled' } else { '.NET 10 Desktop Runtime x64' })
     runtime_installer_asset = $runtimeAssetName

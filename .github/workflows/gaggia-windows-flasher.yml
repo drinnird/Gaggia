@@ -44,7 +44,7 @@ jobs:
             ${{ runner.temp }}/gaggia-flasher-output/windowsdesktop-runtime-*-win-x64.exe
           if-no-files-found: error
           retention-days: 30
-      - name: Publish Windows Flasher v1
+      - name: Publish Windows Flasher v1.1.1
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,7 +60,7 @@ jobs:
             if (!(Test-Path $runtime -PathType Leaf)) { throw 'Runtime installer missing' }
             $assets += $runtime
           }
-          gh release create $tag @assets --target $env:DEFAULT_BRANCH --draft --title "Gaggia Windows Flasher v1 | $env:GITHUB_SHA" --notes "Windows x64 flasher v1. Runtime: $($info.required_desktop_runtime). Compact builds offer one-click runtime installation on first launch. Download size: $([math]::Round($info.zip_bytes / 1MB, 2)) MiB. Source: $env:GITHUB_SHA. Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID."
+          gh release create $tag @assets --target $env:DEFAULT_BRANCH --draft --title "Gaggia Windows Flasher v1.1.1 | $env:GITHUB_SHA" --notes "Windows x64 flasher v1.1.1. Runtime: $($info.required_desktop_runtime). Compact builds offer one-click runtime installation on first launch. Download size: $([math]::Round($info.zip_bytes / 1MB, 2)) MiB. Source: $env:GITHUB_SHA. Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID."
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
           gh release edit $tag --draft=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
