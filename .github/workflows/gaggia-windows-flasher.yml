@@ -10,7 +10,7 @@ on:
       portable:
         description: 'Bundle .NET Desktop Runtime (larger; no separate installation)'
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: read
 jobs:
@@ -30,7 +30,7 @@ jobs:
       - name: Test package validation and build Windows flasher
         shell: pwsh
         env:
-          PORTABLE: ${{ (github.event_name == 'push' || inputs.portable) && 'true' || 'false' }}
+          PORTABLE: ${{ (github.event_name == 'workflow_dispatch' && inputs.portable) && 'true' || 'false' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           ./windows-flasher/build-windows.ps1 -Output (Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output') -Portable:($env:PORTABLE -eq 'true')
@@ -41,6 +41,7 @@ jobs:
             ${{ runner.temp }}/gaggia-flasher-output/GaggiaFlasher-Windows-x64.zip
             ${{ runner.temp }}/gaggia-flasher-output/GaggiaFlasher-Windows-x64.zip.sha256
             ${{ runner.temp }}/gaggia-flasher-output/size-report.json
+            ${{ runner.temp }}/gaggia-flasher-output/windowsdesktop-runtime-*-win-x64.exe
           if-no-files-found: error
           retention-days: 30
       - name: Publish Windows Flasher v1
@@ -51,8 +52,15 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'gaggia-flasher-output'
+          $info = Get-Content (Join-Path $out 'size-report.json') -Raw | ConvertFrom-Json
           $tag = "gaggia-flasher-v1-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          gh release create $tag (Join-Path $out 'GaggiaFlasher-Windows-x64.zip') (Join-Path $out 'GaggiaFlasher-Windows-x64.zip.sha256') --target $env:DEFAULT_BRANCH --draft --title "Gaggia Windows Flasher v1 | $env:GITHUB_SHA" --notes "Windows x64 flasher v1. Source: $env:GITHUB_SHA. Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID."
+          $assets = @((Join-Path $out 'GaggiaFlasher-Windows-x64.zip'), (Join-Path $out 'GaggiaFlasher-Windows-x64.zip.sha256'))
+          if ($info.runtime_installer_asset) {
+            $runtime = Join-Path $out $info.runtime_installer_asset
+            if (!(Test-Path $runtime -PathType Leaf)) { throw 'Runtime installer missing' }
+            $assets += $runtime
+          }
+          gh release create $tag @assets --target $env:DEFAULT_BRANCH --draft --title "Gaggia Windows Flasher v1 | $env:GITHUB_SHA" --notes "Windows x64 flasher v1. Runtime: $($info.required_desktop_runtime). Compact builds offer one-click runtime installation on first launch. Download size: $([math]::Round($info.zip_bytes / 1MB, 2)) MiB. Source: $env:GITHUB_SHA. Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID."
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
           gh release edit $tag --draft=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
