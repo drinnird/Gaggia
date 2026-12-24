@@ -1,0 +1,51 @@
+{
+  "sha256": "2589571015662a86c7e179e910f881e4841c904ea72b6f864d3acab52dc89928",
+  "series_mark": 100,
+  "direction_raw": 1,
+  "model_crc_hex": "bcc1495b",
+  "header_editor_version": "1.65.1",
+  "pages": 35,
+  "native_pages": 14,
+  "components": 164,
+  "paired_controls": 114,
+  "pictures": 30,
+  "fonts": [
+    {
+      "id": 0,
+      "height": 12,
+      "sha256": "eb73aa94d274e385c3948293deb21f894677a38af25b4a0627294321f08c9947",
+      "glyph_count": 224
+    },
+    {
+      "id": 1,
+      "height": 16,
+      "sha256": "5a8b7ec693d5dcb0e545580ff509183107c5dab8ad4ec81964e9f4a02de78b64",
+      "glyph_count": 224
+    },
+    {
+      "id": 2,
+      "height": 20,
+      "sha256": "c98ac57bb81cc4e677cec4aa53ce25c62f73197dd1ca132dda24cd567f1f81e4",
+      "glyph_count": 224
+    },
+    {
+      "id": 3,
+      "height": 32,
+      "sha256": "110833f1a8f9271fea3c9ac8e48173c9deba3cdb8883bd97ebff27be70ed9d76",
+      "glyph_count": 224
+    },
+    {
+      "id": 4,
+      "height": 24,
+      "sha256": "d6cf810bdafd8e8458c758dd2e4c3540473e0be208bf53697c8722e0771b814f",
+      "glyph_count": 224
+    },
+    {
+      "id": 5,
+      "height": 20,
+      "sha256": "fe876154095e73cb97f67b6e23cc99505d8894e31a199cffc228f5833e0d4aa3",
+      "glyph_count": 224
+    }
+  ],
+  "status": "structural/semantic pass only; not physical validation"
+}

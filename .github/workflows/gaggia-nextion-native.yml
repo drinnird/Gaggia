@@ -1,0 +1,103 @@
+name: Gaggia RC10 Nextion R3 (experimental)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Generate and compile, generate source only, validate, or compile an Editor-reviewed project
+        required: true
+        type: choice
+        options: [generate-compile, generate, validate, compile]
+        default: generate-compile
+permissions:
+  contents: read
+concurrency:
+  group: gaggia-nextion-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  nextion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NEXTION_COMPILER_IMAGE: ${{ vars.NEXTION_COMPILER_IMAGE }}
+    steps:
+      - name: Checkout exact selected revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate RC10 R3 source package (no Editor)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p nextion-build/diagnostics
+          python3 .github/scripts/stage_wp54_development.py --check-only | tee nextion-build/diagnostics/firmware-manifest.log
+          cd nextion/native/editor_package
+          sha256sum -c SHA256SUMS.txt
+          python3 verify_package.py --source ../../../esp32-dev/tools/esp32_port | tee ../../../nextion-build/diagnostics/source-validation.log
+          python3 panel_fixture.py --self-test | tee ../../../nextion-build/diagnostics/fixture-validation.log
+      - name: Set up Python
+        if: inputs.mode != 'validate'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install source generator dependency
+        if: inputs.mode != 'validate'
+        run: python3 -m pip install 'Pillow==11.3.0'
+      - name: Install Open Sans locally on runner
+        if: inputs.mode == 'generate' || inputs.mode == 'generate-compile'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-open-sans
+      - name: Generate native HMI source and six font resources
+        if: inputs.mode == 'generate' || inputs.mode == 'generate-compile'
+        shell: bash
+        run: |
+          set -euo pipefail
+          font=$(fc-match -f '%{file}' 'Open Sans:style=Regular')
+          family=$(fc-match -f '%{family}' 'Open Sans:style=Regular')
+          [[ "$family" == *'Open Sans'* && -f "$font" ]]
+          python3 nextion/native/ci/generate_hmi.py --font "$font" --out nextion-build/generated | tee nextion-build/diagnostics/generation.log
+          python3 nextion/native/ci/audit_saved_hmi.py nextion-build/generated/Gaggia-RC10-Discovery-candidate.HMI --report nextion-build/diagnostics/generated-source-audit.json
+          (cd nextion-build/generated && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - name: Upload experimental generated source for inspection
+        if: success() && (inputs.mode == 'generate' || inputs.mode == 'generate-compile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: RC10-UNCOMPILED-source-${{ github.run_id }}-${{ github.run_attempt }}
+          path: nextion-build/generated/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Require reviewed HMI for manual compile mode
+        if: inputs.mode == 'compile'
+        run: |
+          test -s nextion/native/project/Gaggia-RC10-Discovery.HMI
+          test -s nextion/native/project/device-review.json
+      - name: Install pinned independent TFT audit dependency
+        if: inputs.mode == 'generate-compile' || inputs.mode == 'compile'
+        run: |
+          python3 -m pip install --require-hashes --only-binary=:all: --no-deps -r nextion/native/ci/requirements.txt
+      - name: Compile automatically generated HMI using actual Nextion Editor
+        if: inputs.mode == 'generate-compile'
+        run: bash nextion/native/ci/compile.sh nextion-build/compiler nextion-build/generated/Gaggia-RC10-Discovery-candidate.HMI
+      - name: Compile reviewed HMI using actual Nextion Editor
+        if: inputs.mode == 'compile'
+        run: bash nextion/native/ci/compile.sh nextion-build/compiler nextion/native/project/Gaggia-RC10-Discovery.HMI nextion/native/project/device-review.json
+      - name: Upload experimental compiled display files only after checks pass
+        if: success() && (inputs.mode == 'generate-compile' || inputs.mode == 'compile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-RC10-NX3224F028-experimental-${{ github.run_id }}-${{ github.run_attempt }}
+          path: nextion-build/compiler/artifacts/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload logs and available Editor screenshots (including failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextion-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            nextion-build/diagnostics/
+            nextion-build/compiler/diagnostics/
+            nextion-build/compiler/input/*.png
+            nextion-build/compiler/input/*.log
+          if-no-files-found: warn
+          retention-days: 7

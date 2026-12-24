@@ -1,0 +1,1 @@
+nextion-tools==0.2.0 --hash=sha256:8c2e3329250b7d85625661b5dbb7da4aec85e9f6d89127ac72ae366a77fb962d

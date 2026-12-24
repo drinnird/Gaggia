@@ -1,0 +1,5 @@
+elapsed.txt=""
+water.txt=""
+yield.txt=""
+reason.txt=""
+sendme

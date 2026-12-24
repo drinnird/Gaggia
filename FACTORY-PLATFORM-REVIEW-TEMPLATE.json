@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "machine": {
+    "policy.minTemperature": null,
+    "policy.maxTemperature": null,
+    "policy.minPressure": null,
+    "policy.maxPressure": null,
+    "policy.maxTempAge": null,
+    "policy.maxPressureAge": null,
+    "policy.maxControlGap": null,
+    "policy.maxLease": null,
+    "policy.maxSession": null,
+    "flowPeriod": null,
+    "maxFlowInterval": null,
+    "recoveryUs": null,
+    "fill.maxPressure": null,
+    "thermal.maxSteamPressure": null
+  },
+  "delivery": {
+    "fit.minReference": null,
+    "fit.maxReference": null,
+    "fit.minSpan": null,
+    "fit.maxAbsoluteError": null,
+    "fit.maxRelativeError": null,
+    "maxIntervalUs": null,
+    "maxPressureAgeUs": null,
+    "minClicks": null,
+    "minPressureSpan": null,
+    "maxZeroFlowShift": null
+  },
+  "deliverySource": "factory",
+  "runtimeCalibration": null,
+  "automatedPump": null,
+  "adaptiveRelief": null,
+  "reviewConfirmed": false,
+  "reviewEvidence": {
+    "nativeProtectionReviewed": null,
+    "resetAndElectricalVerified": null,
+    "timerAndCacheOffVerified": null,
+    "independentThermalPressureVerified": null,
+    "controllerCalibrationVerified": null,
+    "localAuthorized": null,
+    "exclusiveCapture": null,
+    "outputsInhibited": null,
+    "independentReference": null,
+    "matchedIntervals": null,
+    "reviewedForController": null
+  }
+}

@@ -1,0 +1,22 @@
+zone.txt=""
+format.txt=""
+bright.txt=""
+sleep.txt=""
+units.txt=""
+ret.txt=""
+timer.txt=""
+vis 1,0
+tsw 1,0
+vis 2,0
+tsw 2,0
+vis 6,0
+tsw 6,0
+vis 9,0
+tsw 9,0
+vis 10,0
+tsw 10,0
+vis 11,0
+tsw 11,0
+vis 12,0
+tsw 12,0
+sendme

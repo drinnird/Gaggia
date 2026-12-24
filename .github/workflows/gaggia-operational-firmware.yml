@@ -1,6 +1,13 @@
 name: Gaggia Operational Firmware Build
 on:
+  push:
+    branches: [esp32-firmware]
   workflow_dispatch:
+    inputs:
+      require_reviewed:
+        description: Require actual operating configuration (fail rather than substitute a diagnostic build)
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -10,8 +17,12 @@ jobs:
   operational:
     if: github.ref == 'refs/heads/esp32-firmware'
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     timeout-minutes: 50
     environment: machine-commissioning
+    env:
+      GAGGIA_REQUIRE_REVIEWED: ${{ github.event_name == 'workflow_dispatch' && inputs.require_reviewed }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -21,15 +32,27 @@ jobs:
           python-version: '3.11.18'
       - name: Verify and isolate locked source
         run: python -B .github/scripts/stage_wp54_development.py
-      - name: Check optional reviewed configuration input
+      - name: Check configuration against actual controller policies before SDK install
         env:
           GAGGIA_REVIEWED_STARTUP_JSON: ${{ secrets.GAGGIA_REVIEWED_STARTUP_JSON }}
         run: |
-          python -B -c 'import sys; sys.path.insert(0,".github/scripts"); from build_operational_firmware import load_review; print("Reviewed input schema accepted." if load_review(None) else "No reviewed input: interface-only image; no machine authority.")'
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/gaggia-ci-logs"
+          python -B .github/scripts/build_operational_firmware.py --preflight 2>&1 | tee "$RUNNER_TEMP/gaggia-ci-logs/preflight.txt"
+      - name: Run portable startup and build-policy regressions
+        run: |
+          set -o pipefail
+          python -B .github/scripts/test_operational_config_preflight.py 2>&1 | tee "$RUNNER_TEMP/gaggia-ci-logs/policy-regression.txt"
+      - name: Verify exact factory pump baseline and optional calibration lifecycle
+        run: |
+          set -o pipefail
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fno-fast-math -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -no-pie esp32-dev/tools/esp32_port/target/test_operational_pump.cpp -o "$RUNNER_TEMP/gaggia-factory-pump-test" 2>&1 | tee "$RUNNER_TEMP/gaggia-ci-logs/factory-pump-compile.txt"
+          "$RUNNER_TEMP/gaggia-factory-pump-test" 2>&1 | tee "$RUNNER_TEMP/gaggia-ci-logs/factory-pump-regression.txt"
       - name: Install pinned PlatformIO
         run: |
+          set -o pipefail
           python -m venv "$RUNNER_TEMP/gaggia-operational-venv"
-          "$RUNNER_TEMP/gaggia-operational-venv/bin/python" -m pip install platformio==6.1.18
+          "$RUNNER_TEMP/gaggia-operational-venv/bin/python" -m pip install platformio==6.1.18 2>&1 | tee "$RUNNER_TEMP/gaggia-ci-logs/toolchain.txt"
       - name: Build and inspect real operational target
         env:
           GAGGIA_REVIEWED_STARTUP_JSON: ${{ secrets.GAGGIA_REVIEWED_STARTUP_JSON }}
@@ -37,11 +60,34 @@ jobs:
           "$RUNNER_TEMP/gaggia-operational-venv/bin/python" -B .github/scripts/build_operational_firmware.py \
             --pio "$RUNNER_TEMP/gaggia-operational-venv/bin/pio" \
             --core "$RUNNER_TEMP/gaggia-operational-pio-core" \
-            --out "$RUNNER_TEMP/gaggia-operational-images"
+            --out "$RUNNER_TEMP/gaggia-operational-images" \
+            --diagnostics "$RUNNER_TEMP/gaggia-build-logs"
       - name: Upload operational build candidate
         uses: actions/upload-artifact@v4
         with:
           name: Gaggia-operational-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gaggia-operational-images/
           if-no-files-found: error
+          retention-days: 14
+      - name: Report build mode and artifact location
+        run: |
+          python - <<'PYCODE'
+          import json, os, pathlib
+          out = pathlib.Path(os.environ['RUNNER_TEMP']) / 'gaggia-operational-images'
+          doc = json.loads((out / 'operational-build.json').read_text())
+          mode = 'Reviewed development candidate' if doc['reviewed_header_sha256'] else 'Interface-only diagnostic candidate (no actuator authority)'
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              print('## Gaggia v1.1 build', mode, 'Download the ZIP from the Actions artifact. This build does not establish hardware qualification.', sep='\n\n', file=f)
+              for key, enabled in doc.get('configured_features', {}).items():
+                  if key != 'mode': print(f'- {key.replace("_", " ")}: {"configured" if enabled else "not configured"}', file=f)
+          PYCODE
+      - name: Upload build diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/gaggia-ci-logs/
+            ${{ runner.temp }}/gaggia-build-logs/
+          if-no-files-found: warn
           retention-days: 14

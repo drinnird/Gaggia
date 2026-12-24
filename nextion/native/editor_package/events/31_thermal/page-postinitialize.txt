@@ -1,0 +1,5 @@
+delta.txt=""
+steam.txt=""
+status.txt=""
+tsw 5,0
+sendme

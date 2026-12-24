@@ -1,0 +1,52 @@
+{
+  "pages": 35,
+  "native_pages": 14,
+  "reserved_pages": 21,
+  "components": 164,
+  "paired_controls": 114,
+  "pictures": 30,
+  "fonts": 6,
+  "sha256": "2589571015662a86c7e179e910f881e4841c904ea72b6f864d3acab52dc89928",
+  "model_crc_inferred": "5b49c1bc",
+  "status": "EXPERIMENTAL GENERATED SOURCE; Editor acceptance and TFT compilation not demonstrated",
+  "font_details": [
+    {
+      "height": 12,
+      "raster_size": 10,
+      "glyphs": 224,
+      "max_width": 10
+    },
+    {
+      "height": 16,
+      "raster_size": 14,
+      "glyphs": 224,
+      "max_width": 14
+    },
+    {
+      "height": 20,
+      "raster_size": 17,
+      "glyphs": 224,
+      "max_width": 16
+    },
+    {
+      "height": 32,
+      "raster_size": 27,
+      "glyphs": 224,
+      "max_width": 26
+    },
+    {
+      "height": 24,
+      "raster_size": 21,
+      "glyphs": 224,
+      "max_width": 20
+    },
+    {
+      "height": 20,
+      "raster_size": 17,
+      "glyphs": 224,
+      "max_width": 17
+    }
+  ],
+  "font_source_sha256": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
+  "bold_font_source_sha256": "5894a3649b213cf5b2d673b6e7a871815fd1d120fa68a463592f27db14eae323"
+}

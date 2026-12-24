@@ -1,0 +1,8 @@
+prefill.txt=""
+startup.txt=""
+status.txt=""
+ret.txt=""
+timer.txt=""
+tsw 2,0
+tsw 3,0
+sendme

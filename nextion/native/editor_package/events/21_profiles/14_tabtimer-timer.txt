@@ -1,0 +1,22 @@
+if(status.txt=="")
+{
+if(tabseen.val!=0)
+{
+vis 3,0
+tsw 3,0
+local.bco=4942
+online.bco=12809
+tabseen.val=0
+}
+}else
+{
+if(tabseen.val!=1)
+{
+vis 3,1
+tsw 3,1
+local.bco=12809
+online.bco=4942
+tabseen.val=1
+}
+}
+

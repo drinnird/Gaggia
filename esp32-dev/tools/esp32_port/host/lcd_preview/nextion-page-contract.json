@@ -1,0 +1,848 @@
+{
+  "schema": 1,
+  "dimensions": [
+    320,
+    240
+  ],
+  "model": "unconfirmed",
+  "status": "proposed-editor-input-not-HMI-or-TFT",
+  "pages": [
+    {
+      "id": 20,
+      "name": "home",
+      "components": [
+        {
+          "id": 1,
+          "name": "profile",
+          "rect": [
+            7,
+            34,
+            202,
+            52
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Selected profile",
+          "touch_action": "Profiles"
+        },
+        {
+          "id": 2,
+          "name": "manual",
+          "rect": [
+            215,
+            34,
+            98,
+            52
+          ],
+          "kind": "button",
+          "label": "Manual brew",
+          "touch_action": "Manual"
+        },
+        {
+          "id": 3,
+          "name": "gear",
+          "rect": [
+            278,
+            2,
+            35,
+            30
+          ],
+          "kind": "button",
+          "label": "Settings icon",
+          "touch_action": "Settings"
+        },
+        {
+          "id": 4,
+          "name": "weight",
+          "rect": [
+            13,
+            183,
+            94,
+            36
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Weight",
+          "touch_action": "Weight"
+        },
+        {
+          "id": 5,
+          "name": "volume",
+          "rect": [
+            113,
+            183,
+            94,
+            36
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Volume",
+          "touch_action": "Volume"
+        },
+        {
+          "id": 6,
+          "name": "time",
+          "rect": [
+            213,
+            183,
+            94,
+            36
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Time",
+          "touch_action": "Time"
+        },
+        {
+          "id": 7,
+          "name": "clock",
+          "rect": [
+            10,
+            4,
+            106,
+            26
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "status",
+          "rect": [
+            117,
+            4,
+            150,
+            26
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 9,
+          "name": "pressure",
+          "rect": [
+            10,
+            119,
+            145,
+            44
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Pressure"
+        },
+        {
+          "id": 10,
+          "name": "temp",
+          "rect": [
+            165,
+            119,
+            145,
+            44
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Temperature"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "profiles",
+      "components": [
+        {
+          "id": 1,
+          "name": "local",
+          "rect": [
+            7,
+            38,
+            125,
+            36
+          ],
+          "kind": "button",
+          "label": "Local",
+          "touch_action": "Local"
+        },
+        {
+          "id": 2,
+          "name": "online",
+          "rect": [
+            136,
+            38,
+            125,
+            36
+          ],
+          "kind": "button",
+          "label": "Online",
+          "touch_action": "Online"
+        },
+        {
+          "id": 3,
+          "name": "refresh",
+          "rect": [
+            265,
+            38,
+            48,
+            36
+          ],
+          "kind": "button",
+          "label": "Refresh icon (Online only)",
+          "touch_action": "Refresh"
+        },
+        {
+          "id": 4,
+          "name": "home",
+          "rect": [
+            240,
+            4,
+            73,
+            29
+          ],
+          "kind": "button",
+          "label": "Home",
+          "touch_action": "Home"
+        },
+        {
+          "id": 5,
+          "name": "row0",
+          "rect": [
+            7,
+            80,
+            306,
+            39
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 6,
+          "name": "row1",
+          "rect": [
+            7,
+            122,
+            306,
+            39
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 7,
+          "name": "row2",
+          "rect": [
+            7,
+            164,
+            306,
+            39
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "pg",
+          "rect": [
+            115,
+            209,
+            90,
+            27
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 9,
+          "name": "token",
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "stopedit",
+      "components": [
+        {
+          "id": 1,
+          "name": "minus5",
+          "rect": [
+            7,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "-5",
+          "touch_action": "Minus5"
+        },
+        {
+          "id": 2,
+          "name": "minus",
+          "rect": [
+            85,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "-",
+          "touch_action": "Minus"
+        },
+        {
+          "id": 3,
+          "name": "plus",
+          "rect": [
+            163,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "+",
+          "touch_action": "Plus"
+        },
+        {
+          "id": 4,
+          "name": "plus5",
+          "rect": [
+            241,
+            125,
+            73,
+            51
+          ],
+          "kind": "button",
+          "label": "+5",
+          "touch_action": "Plus5"
+        },
+        {
+          "id": 5,
+          "name": "off",
+          "rect": [
+            7,
+            190,
+            151,
+            43
+          ],
+          "kind": "button",
+          "label": "Off",
+          "touch_action": "Off"
+        },
+        {
+          "id": 6,
+          "name": "done",
+          "rect": [
+            162,
+            190,
+            151,
+            43
+          ],
+          "kind": "button",
+          "label": "Done",
+          "touch_action": "Done"
+        },
+        {
+          "id": 7,
+          "name": "title",
+          "rect": [
+            7,
+            4,
+            306,
+            35
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "target",
+          "rect": [
+            7,
+            54,
+            306,
+            65
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "summary",
+      "components": [
+        {
+          "id": 1,
+          "name": "flush",
+          "rect": [
+            7,
+            198,
+            151,
+            39
+          ],
+          "kind": "button",
+          "label": "Flush head",
+          "touch_action": "Flush"
+        },
+        {
+          "id": 2,
+          "name": "home",
+          "rect": [
+            163,
+            198,
+            150,
+            39
+          ],
+          "kind": "button",
+          "label": "Home",
+          "touch_action": "Home"
+        },
+        {
+          "id": 3,
+          "name": "elapsed",
+          "rect": [
+            220,
+            4,
+            93,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Elapsed"
+        },
+        {
+          "id": 4,
+          "name": "water",
+          "rect": [
+            7,
+            164,
+            95,
+            20
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. water"
+        },
+        {
+          "id": 5,
+          "name": "yield",
+          "rect": [
+            108,
+            164,
+            100,
+            20
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. yield"
+        },
+        {
+          "id": 6,
+          "name": "reason",
+          "rect": [
+            7,
+            183,
+            306,
+            14
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "display",
+      "components": [
+        {
+          "id": 1,
+          "name": "zone",
+          "rect": [
+            165,
+            39,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Timezone",
+          "bench_touch": true
+        },
+        {
+          "id": 2,
+          "name": "format",
+          "rect": [
+            165,
+            71,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Time format",
+          "bench_touch": true
+        },
+        {
+          "id": 3,
+          "name": "bright",
+          "rect": [
+            165,
+            103,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Brightness",
+          "bench_touch": true
+        },
+        {
+          "id": 4,
+          "name": "sleep",
+          "rect": [
+            165,
+            135,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Sleep timeout",
+          "bench_touch": true
+        },
+        {
+          "id": 5,
+          "name": "units",
+          "rect": [
+            165,
+            167,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Units",
+          "bench_touch": true
+        },
+        {
+          "id": 6,
+          "name": "ret",
+          "rect": [
+            165,
+            199,
+            145,
+            29
+          ],
+          "kind": "button",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Return home",
+          "bench_touch": true
+        },
+        {
+          "id": 7,
+          "name": "cancel",
+          "rect": [
+            164,
+            4,
+            70,
+            30
+          ],
+          "kind": "button",
+          "label": "Back",
+          "bench_touch": true
+        },
+        {
+          "id": 8,
+          "name": "done",
+          "rect": [
+            239,
+            4,
+            74,
+            30
+          ],
+          "kind": "button",
+          "label": "Done",
+          "bench_touch": true
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "networks",
+      "components": [
+        {
+          "id": 1,
+          "name": "row0",
+          "rect": [
+            7,
+            40,
+            205,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 2,
+          "name": "row1",
+          "rect": [
+            7,
+            80,
+            205,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 3,
+          "name": "row2",
+          "rect": [
+            7,
+            120,
+            205,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 4,
+          "name": "info0",
+          "rect": [
+            215,
+            40,
+            98,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 5,
+          "name": "info1",
+          "rect": [
+            215,
+            80,
+            98,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 6,
+          "name": "info2",
+          "rect": [
+            215,
+            120,
+            98,
+            36
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 7,
+          "name": "pg",
+          "rect": [
+            115,
+            165,
+            90,
+            29
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        },
+        {
+          "id": 8,
+          "name": "token",
+          "rect": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "hidden": true
+        },
+        {
+          "id": 9,
+          "name": "status",
+          "rect": [
+            7,
+            129,
+            306,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "extraction",
+      "components": [
+        {
+          "id": 1,
+          "name": "elapsed",
+          "rect": [
+            220,
+            4,
+            93,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Elapsed"
+        },
+        {
+          "id": 2,
+          "name": "pressure",
+          "rect": [
+            7,
+            166,
+            73,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Pressure"
+        },
+        {
+          "id": 3,
+          "name": "temp",
+          "rect": [
+            84,
+            166,
+            73,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Temperature"
+        },
+        {
+          "id": 4,
+          "name": "flow",
+          "rect": [
+            161,
+            166,
+            73,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. flow"
+        },
+        {
+          "id": 5,
+          "name": "yield",
+          "rect": [
+            238,
+            166,
+            75,
+            66
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Est. yield"
+        },
+        {
+          "id": 6,
+          "name": "phase",
+          "rect": [
+            7,
+            4,
+            207,
+            28
+          ],
+          "kind": "text",
+          "global_scope": true,
+          "max_text_bytes": 40,
+          "label": "Phase"
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Text fields require global scope to accept page-qualified assignments.",
+    "Stop on labels remain static; the values are dynamic. No arming indication in read-only contract.",
+    "Hidden tokens are decimal text; Nextion signed numeric range is not used.",
+    "Rows, paging, settings controls, and networks touch events still require actual bindings.",
+    "Graph occupies summary x23 y39 w271 h119; not encoded by this contract.",
+    "Wi-Fi header fixed label: Wi-Fi - 2.4 GHz only. Network status is shown only in place of rows when no list is available.",
+    "Local tab expands to fill refresh button space; Online displays refresh icon only.",
+    "All coordinates and IDs require verification in Nextion Editor on the actual model.",
+    "Stop edit and local row touch simulation require an explicit bench context; not a physical touch binding."
+  ],
+  "graph": {
+    "page_ids": [
+      23,
+      28
+    ],
+    "bounds": [
+      23,
+      39,
+      294,
+      158
+    ],
+    "window_us": 30000000,
+    "transport": "bench line-command batches; caller confirms page and clears plot before replay",
+    "curves": [
+      "pressure",
+      "temperature",
+      "estimated flow",
+      "estimated yield",
+      "estimated water",
+      "logical pump",
+      "logical heater"
+    ]
+  }
+}

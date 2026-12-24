@@ -1,0 +1,12 @@
+row0.txt=""
+row1.txt=""
+row2.txt=""
+pg.txt=""
+token.txt=""
+status.txt=""
+status.txt=""
+tabseen.val=255
+vis 9,0
+vis 3,0
+tsw 3,0
+sendme

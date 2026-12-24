@@ -1,0 +1,3 @@
+tsw 5,0
+tsw 6,0
+sendme

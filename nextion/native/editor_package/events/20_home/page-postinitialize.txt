@@ -1,0 +1,21 @@
+profile.txt=""
+weight.txt=""
+volume.txt="--"
+time.txt="--"
+clock.txt=""
+status.txt=""
+pressure.txt=""
+temp.txt=""
+vis 4,0
+tsw 4,0
+volume.bco=6437
+time.bco=6437
+vollabel.bco=6437
+timlabel.bco=6437
+volume.pco=33971
+time.pco=33971
+vollabel.pco=33971
+timlabel.pco=33971
+volume.font=2
+time.font=2
+sendme

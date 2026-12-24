@@ -1,0 +1,5 @@
+status.txt=""
+pressure.txt=""
+temp.txt=""
+tsw 1,0
+sendme

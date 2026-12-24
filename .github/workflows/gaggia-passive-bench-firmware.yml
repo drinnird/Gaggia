@@ -1,0 +1,161 @@
+name: Gaggia ESP32 Production Verification
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Fast compile or full production verification'
+        type: choice
+        required: true
+        default: fast
+        options: [fast, release]
+      full_regression:
+        description: 'Full release workflow: force all host regressions fresh (otherwise exact verified reuse only)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gaggia-firmware-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fast_build:
+    if: github.ref == 'refs/heads/esp32-firmware' && github.event_name == 'workflow_dispatch' && inputs.build_mode == 'fast'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.18'
+      - name: Verify and isolate exact source
+        run: python -B .github/scripts/stage_wp54_development.py
+      - name: Install pinned PlatformIO
+        run: |
+          python -m venv "$RUNNER_TEMP/gaggia-fast-venv"
+          "$RUNNER_TEMP/gaggia-fast-venv/bin/python" -m pip install platformio==6.1.18
+      - name: Compile actual SDK entry points and run essential fresh checks
+        run: |
+          python -u -B .github/scripts/run_fast_firmware.py \
+            --out "$RUNNER_TEMP/gaggia-fast-diagnostics" \
+            --pio "$RUNNER_TEMP/gaggia-fast-venv/bin/pio" \
+            --sdk-python "$RUNNER_TEMP/gaggia-fast-venv/bin/python" \
+            --core "$RUNNER_TEMP/gaggia-fast-pio-core"
+      - name: Summary
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/gaggia-fast-diagnostics/SUMMARY.md"; then
+            cat "$RUNNER_TEMP/gaggia-fast-diagnostics/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Fast diagnostics did not start; inspect Actions logs.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload compile-only diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-fast-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-fast-diagnostics/
+          if-no-files-found: warn
+          retention-days: 30
+  verify_build:
+    # A normal development push creates a skipped job, not a hosted build.
+    if: github.ref == 'refs/heads/esp32-firmware' && github.event_name == 'workflow_dispatch' && inputs.build_mode == 'release'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.18'
+      - name: Verify and isolate exact WP60 source tree (WP54 release protocol v1)
+        run: python -B .github/scripts/stage_wp54_development.py
+      - name: Check cost guard and packaging/release rejection fixtures before lengthy diagnostics
+        run: |
+          python -B .github/scripts/test_diagnostic_cost_guard.py
+          python -B esp32-dev/tools/esp32_port/diagnostics/test_compile_sdk_targets.py
+          python -B .github/scripts/test_verify_runtime_release.py
+          python -B .github/scripts/test_package_runtime_bench.py --root esp32-dev/tools/esp32_port/runtime_bench --inspector esp32-dev/tools/esp32_port/diagnostics/inspect_runtime_bench.py
+      - name: Verify full browser interface and build offline test preview
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          PORT=esp32-dev/tools/esp32_port
+          python -B "$PORT/web/embed_dashboard.py" --check
+          python -B "$PORT/web/test_profile_dom.py"
+          python -B "$PORT/web/test_delivery_wizard_dom.py"
+          python -B "$PORT/web/test_automated_calibration_dom.py"
+          python -B "$PORT/diagnostics/build_isolated_web.py"
+          python -B "$PORT/diagnostics/test_isolated_web.py"
+          GAGGIA_NATIVE_DIRECT=1 python -u -B "$PORT/web/test_native_web.py"
+          GAGGIA_PREVIEW_FILE=1 python -B "$PORT/web/test_browser_preview.py"
+          GAGGIA_WIFI_DIRECT=1 python -B "$PORT/web/test_wifi_panel.py"
+          python -B "$PORT/web/build_browser_preview.py" --out "$RUNNER_TEMP/gaggia-web-preview/Gaggia-Web-Interface-Preview.html"
+      - name: Upload standalone web interface test (not firmware)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-web-interface-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-web-preview/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Compute exact host regression input fingerprint
+        id: regression-key
+        run: |
+          KEY=$(python -B esp32-dev/tools/esp32_port/diagnostics/regression_cache.py "$GITHUB_WORKSPACE")
+          if [ -n "$KEY" ]; then echo "key=gaggia-host-regression-v1-$KEY" >> "$GITHUB_OUTPUT"; fi
+      - name: Restore exact verified host evidence (optional)
+        id: regression-restore
+        if: ${{ !inputs.full_regression && steps.regression-key.outputs.key != '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gaggia-regression-cache
+          key: ${{ steps.regression-key.outputs.key }}
+      - name: Run required diagnostics and compile SDK entry points (internal bench fixture only)
+        env:
+          GAGGIA_CACHE_KEY: ${{ steps.regression-key.outputs.key }}
+          GAGGIA_FULL_REGRESSION: ${{ inputs.full_regression }}
+        run: |
+          EXTRA=()
+          CACHE=()
+          if [ -n "$GAGGIA_CACHE_KEY" ]; then CACHE+=(--regression-cache "$RUNNER_TEMP/gaggia-regression-cache"); fi
+          if [ "$GAGGIA_FULL_REGRESSION" = true ]; then EXTRA+=(--full-regression); fi
+          python -u esp32-dev/tools/esp32_port/diagnostics/run_diagnostics.py --source "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/gaggia-diagnostics" --target --release-bundle "$RUNNER_TEMP/gaggia-runtime-bundle" "${CACHE[@]}" "${EXTRA[@]}"
+      - name: Verify full release gate and flat ZIP, bind exact binaries to diagnostic run
+        run: |
+          mv "$RUNNER_TEMP/gaggia-diagnostics.zip" "$RUNNER_TEMP/gaggia-runtime-bundle/Gaggia-diagnostics-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          python -B .github/scripts/verify_runtime_release.py --bundle "$RUNNER_TEMP/gaggia-runtime-bundle" --diagnostics "$RUNNER_TEMP/gaggia-runtime-bundle/Gaggia-diagnostics-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+      - name: Save host evidence only after complete release gate passes
+        if: steps.regression-key.outputs.key != '' && steps.regression-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/gaggia-regression-cache
+          key: ${{ steps.regression-key.outputs.key }}
+      - name: Publish diagnostic summary
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/gaggia-diagnostics/SUMMARY.md"; then
+            cat "$RUNNER_TEMP/gaggia-diagnostics/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Diagnostics did not start; inspect Actions logs.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gaggia-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gaggia-diagnostics/
+          if-no-files-found: warn
+          retention-days: 30
+  production_gate:
+    if: github.ref == 'refs/heads/esp32-firmware' && needs.verify_build.result == 'success'
+    needs: verify_build
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Record software verification boundary
+        run: |
+          echo 'Software verification only. No operational image or synthetic USB firmware is published. Reviewed local inputs and physical qualification remain required.' >> "$GITHUB_STEP_SUMMARY"
