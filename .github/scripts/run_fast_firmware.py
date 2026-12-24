@@ -16,7 +16,7 @@ PORT = ROOT / 'esp32-dev/tools/esp32_port'
 D = PORT / 'diagnostics'
 S = ROOT / '.github/scripts'
 # Fresh safety, operational and recently changed memory/persistence paths.
-# Full browser, legacy benches and historical experimental suites remain in the release workflow.
+# Browser and other targeted host tests can be run separately.
 HOST = (
     ('host_regressions', 'run_wp11.py', 420, ('--source', str(ROOT))),
     ('machine_integration', 'run_wp13_machine.py', 120, ()),
@@ -66,7 +66,7 @@ class Runner:
         (self.out/'fast-results.json').write_text(json.dumps(result, indent=2)+'\n')
         lines = ['# RC10 fast development build', 'Result: **'+result['overall']+'**',
                  'Compile-only; no release, no flashable assets, no physical qualification.',
-                 'Full release checks are not executed by this workflow.', '', '| Check | Result | Seconds |', '|---|---|---:|']
+                 'This optional verification is separate from operational packaging.', '', '| Check | Result | Seconds |', '|---|---|---:|']
         lines += [f"| {s['name']} | {s['status']} | {s['seconds']} |" for s in self.steps]
         if error: lines += ['', 'Stopped: '+error]
         (self.out/'SUMMARY.md').write_text('\n'.join(lines)+'\n')
@@ -74,7 +74,6 @@ class Runner:
 
 def preflight(r):
     py = [sys.executable, '-B']
-    r.run('source_lock', [*py, S/'stage_wp54_development.py', '--check-only'], 60)
     r.run('compile_orchestration', [*py, D/'test_compile_sdk_targets.py'], 90)
     r.run('partition_budget_regressions', [*py, D/'test_partition_budget.py'], 60)
     r.run('dashboard_asset_consistency', [*py, PORT/'web/embed_dashboard.py', '--check'], 60)

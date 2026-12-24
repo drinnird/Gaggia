@@ -4,6 +4,7 @@ No upload, device interaction or production source. Explicit test-only network a
 The historical WP54 flat package is never modified or relabelled.
 """
 import argparse
+import ast
 import configparser
 import hashlib
 import json
@@ -61,7 +62,6 @@ target/Gen3Compatibility.h
 target/Gen3ProfilePreview.h
 target/HttpRequestFrame.h
 target/HttpsLifecycle.h
-target/IdleRelief.h
 target/IsolatedDashboardAsset.h
 target/PasswordlessDashboardAsset.h
 target/PersistenceOwner.h
@@ -173,10 +173,59 @@ def check_symbols(text):
     for required in ('webWorker(void*)','mbedtls_ssl_handshake_step','WiFiAPClass::softAP','esp_wifi_set_storage'):
         require(any(required in s for s in symbols),'Missing native runtime symbol '+required)
 
-# Reuse only generic image/offset validation from the frozen bench protocol.
+# Local image parsing retained for the optional isolated web test.
+FIXED_IMAGES = {
+    'partitions.bin': (3072, '148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1'),
+    'boot_app0.bin': (8192, 'f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0'),
+}
+
+def fixed_compatible(name, blob):
+    return name not in FIXED_IMAGES or (len(blob), hashlib.sha256(blob).hexdigest()) == FIXED_IMAGES[name]
+
+def extra_images(text):
+    # Read only the list from SCons envdump, never evaluate its code or other values.
+    m = re.search(r"['\"]FLASH_EXTRA_IMAGES['\"]\s*:\s*", text)
+    require(m is not None, 'No FLASH_EXTRA_IMAGES in resolved PlatformIO environment')
+    tail = text[m.end():].lstrip()
+    require(tail.startswith('['), 'Unexpected flash image list')
+    # Find balanced brackets, accounting for quoted strings and escape sequences.
+    depth = 0
+    quote = None
+    escaped = False
+    for i, c in enumerate(tail):
+        if quote:
+            if escaped:
+                escaped = False
+            elif c == '\\':
+                escaped = True
+            elif c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c == '[':
+            depth += 1
+        elif c == ']':
+            depth -= 1
+            if not depth:
+                value = ast.literal_eval(tail[:i + 1])
+                require(isinstance(value, list), 'Bad flash image list')
+                result = {}
+                for pair in value:
+                    require(isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[1], str), 'Bad flash image entry')
+                    offset = int(str(pair[0]), 0)
+                    require(offset not in result, 'Duplicate flash address')
+                    result[offset] = pair[1]
+                require(set(result) == {0x1000, 0x8000, 0xe000}, 'Unexpected framework flash offsets')
+                return result
+    raise ValueError('Incomplete flash image list')
+
+def image(data, label):
+    require(len(data) >= 24 and data[0] == 0xe9 and data[1] > 0, label + ': invalid ESP image header')
+    require(int.from_bytes(data[12:14], 'little') == 0, label + ': not original ESP32')
+    require(data[3] == 0x20 and data[2] == 2, label + ': expected 4 MB / 40 MHz / DIO header')
+
 def package_helpers():
     sys.path.insert(0,str(PORT.parents[2]/'.github/scripts'))
-    from package_runtime_bench import extra_images,image,fixed_compatible
     return extra_images,image,fixed_compatible
 
 def run_logged(cmd,cwd,env,log,timeout):

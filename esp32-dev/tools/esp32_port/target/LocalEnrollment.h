@@ -13,11 +13,14 @@ struct EnrollmentInput {
     const uint8_t* cert=nullptr;size_t certLen=0;
     const uint8_t* key=nullptr;size_t keyLen=0;
 };
+// Native HTTP requires only station credentials; no owner password or DER.
+inline bool validStationCredentials(std::string_view ssid,std::string_view wifiPassword){
+    return !ssid.empty()&&ssid.size()<=32&&ssid.find('\0')==std::string_view::npos&&
+        wifiPassword.size()>=8&&wifiPassword.size()<=63&&wifiPassword.find('\0')==std::string_view::npos;
+}
 // One validation contract for staging and the service-owner enrollment.
 inline bool validEnrollmentNetwork(std::string_view ssid,std::string_view wifiPassword,const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen){
-    return !ssid.empty()&&ssid.size()<=32&&ssid.find('\0')==std::string_view::npos&&
-        wifiPassword.size()>=8&&wifiPassword.size()<=63&&wifiPassword.find('\0')==std::string_view::npos&&
-        cert&&certLen&&certLen<=4096&&key&&keyLen&&keyLen<=1024;
+    return validStationCredentials(ssid,wifiPassword)&&cert&&certLen&&certLen<=4096&&key&&keyLen&&keyLen<=1024;
 }
 inline bool validEnrollmentInput(const EnrollmentInput& in){
     return validEnrollmentNetwork(in.ssid,in.wifiPassword,in.cert,in.certLen,in.key,in.keyLen)&&
@@ -100,6 +103,21 @@ public:
         if(!backend_.installStoredVerifier(verifier))return fail(EnrollmentFailure::Install);
         if(!backend_.startDiscovery())return fail(EnrollmentFailure::Radio);
         restored_=true;state_=EnrollmentState::Configured;return true;
+    }
+    // Explicit native HTTP path. The backend must implement its existing
+    // passwordless station-bound HTTP listener; never call from TLS targets.
+    // Offline mode enables scan only, with no listener until local Wi-Fi join.
+    bool restoreHttp(uint64_t now,bool trustedLocal,bool allowNetwork,bool offline,
+                     std::string_view ssid={},std::string_view wifi={}){
+        if(state_!=EnrollmentState::Off)return false;
+        if(!trustedLocal||!allowNetwork){failure_=EnrollmentFailure::Permission;return false;}
+        if(seen_&&now<last_){failure_=EnrollmentFailure::Clock;return false;}
+        if((offline?(!ssid.empty()||!wifi.empty()):!validStationCredentials(ssid,wifi))||!policy_.linkTimeoutUs){failure_=EnrollmentFailure::InvalidInput;return false;}
+        if(!backend_.acquire()){failure_=EnrollmentFailure::Unavailable;return false;}
+        owned_=true;seen_=true;last_=since_=now;failure_=EnrollmentFailure::None;
+        if(!backend_.configureTls(nullptr,0,nullptr,0))return fail(EnrollmentFailure::Certificate);
+        if(!(offline?backend_.startDiscovery():backend_.startRadio(now,ssid,wifi)))return fail(EnrollmentFailure::Radio);
+        restored_=true;state_=offline?EnrollmentState::Configured:EnrollmentState::WaitingForLink;return true;
     }
     bool step(uint64_t now,bool trustedLocal,bool allowNetwork,bool allowService){
         if(state_==EnrollmentState::Off||state_==EnrollmentState::Failed)return false;

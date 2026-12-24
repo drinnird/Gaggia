@@ -80,6 +80,18 @@ int main(){
     assert(tick(2020000,1,93).countdown==1);
     assert(tick(3019999,1,93).countdown==1);
     assert(tick(3020000,1,93).active);
+    // Blackpill-equivalent temperature convention: no cooling after warmup.
+    AdaptiveRelief offset(warnedConfig);
+    auto o=[&](uint64_t n,float p,float t){return offset.step(n,true,true,p,p,t,101,12,n,8);};
+    assert(o(0,1,99).countdown==-1);
+    assert(o(10000,1,101).countdown==-1);
+    assert(o(20000,1,101).countdown==3);
+    assert(o(3020000,1,101).active);
+    assert(!o(3020001,1,108).active); // corrected 100 C still prohibits vent
+    AdaptiveRelief offsetGuard(warnedConfig);
+    auto og=[&](uint64_t n,float p,float t){return offsetGuard.step(n,true,true,p,p,t,101,12,n,8);};
+    auto hotGuard=og(0,2.1f,101);assert(hotGuard.inhibitHeat&&!hotGuard.active&&hotGuard.countdown==-1);
+    assert(og(10000,2.1f,99).active);
     AdaptiveRelief interrupted(warnedConfig);
     auto i=[&](uint64_t n,float p,bool released=true){return interrupted.step(n,true,released,p,p,93,93,12,n);};
     i(0,1);assert(i(10000,1).countdown==3);assert(i(10001,.1f).countdown==-1);

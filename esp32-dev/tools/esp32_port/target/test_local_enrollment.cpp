@@ -14,9 +14,9 @@ struct Radio {
     void shutdown(){++stops;enabled=false;current={0,current.epoch+1};}
 };
 struct Service {
-    OwnerLogin<HostHmac>& login;WebSessions& sessions;bool active=false;unsigned starts=0,steps=0,stops=0;
-    bool start(uint64_t){assert(!active&&login.ready());active=true;++starts;return true;}
-    bool step(uint64_t){assert(active&&login.ready());++steps;return true;}
+    OwnerLogin<HostHmac>& login;WebSessions& sessions;bool active=false;unsigned starts=0,steps=0,stops=0;bool http=false;
+    bool start(uint64_t){assert(!active&&(login.ready()||http));active=true;++starts;return true;}
+    bool step(uint64_t){assert(active&&(login.ready()||http));++steps;return true;}
     void stop(){active=false;++stops;sessions.revokeAll();}
 };
 struct Backend {
@@ -26,7 +26,7 @@ struct Backend {
     bool unavailable=false,certFail=false,radioFail=false,installFail=false,changeDuringSlice=false,changeDuringInstall=false,changeDuringBegin=false;
     bool acquired=false,configured=false,started=false;unsigned acquires=0,releases=0,slices=0;PasswordBytes salt{},digest{};
     bool acquire(){if(unavailable||acquired)return false;acquired=true;++acquires;login.clear();return true;}
-    bool configureTls(const uint8_t*,size_t,const uint8_t*,size_t){assert(acquired&&!started);configured=!certFail;return configured;}
+    bool configureTls(const uint8_t* cert,size_t,const uint8_t*,size_t){assert(acquired&&!started);service.http=!cert;configured=!certFail;return configured;}
     bool startRadio(uint64_t now,std::string_view,std::string_view){assert(configured);if(radioFail)return false;radio.enabled=true;started=true;return network.start(now);}
     bool startDiscovery(){if(radioFail)return false;radio.enabled=discovery=started=true;return true;}
     bool recoverDiscovery(){if(!recover)return false;network.stop();return startDiscovery();}
@@ -149,4 +149,12 @@ static void storedRestore(){
     e.stop();off(b);wipePasswordBytes(view.verifier.digest);wipePasswordBytes(view.verifier.salt);wipePasswordBytes(verifier.digest);wipePasswordBytes(verifier.salt);encoded.wipe();for(size_t i=0;i<encoded.Size;++i)assert(encoded.data()[i]==0);
     std::cout<<"Stored credential payload canonical validation, authenticated admission, failure cleanup, link-gated restore and real owner login passed. No protected store or target boot path exercised.\n";
 }
-int main(){storedRestore();staging();success();failures();assert(validEnrollmentInput(input));auto bad=input;bad.wifiPassword=std::string_view("password\0more",13);assert(!validEnrollmentInput(bad));EnrollmentPublication pub;for(unsigned i=0;i<5;++i)for(unsigned j=0;j<=unsigned(EnrollmentFailure::Install);++j)for(bool allowed:{false,true})for(bool serving:{false,true}){EnrollmentStatus s{EnrollmentState(i),EnrollmentFailure(j),allowed,serving};pub.publish(s);const auto got=pub.snapshot();assert(got.state==s.state&&got.failure==s.failure&&got.allowed==allowed&&got.serving==serving);}std::cout<<"Strict credential staging and 240 coherent secret-free enrollment status combinations passed.\n";}
+void nativeHttpRestore(){
+    {Backend b;Enrollment e(b,policy);assert(!e.restoreHttp(0,false,true,true));assert(!e.restoreHttp(0,true,false,true));assert(!e.restoreHttp(0,true,true,true,"unexpected","test-passphrase"));assert(!b.acquires);}
+    {Backend b;Enrollment e(b,policy);assert(e.restoreHttp(0,true,true,true));assert(e.step(1,true,true,true)&&b.discovery&&!b.login.ready()&&!b.service.active&&b.slices==0);e.stop();off(b);}
+    {Backend b;Enrollment e(b,policy);assert(e.restoreHttp(0,true,true,false,"test-network","test-passphrase"));assert(e.step(1,true,true,true)&&!b.service.active);link(b);assert(e.step(2,true,true,true)&&e.state()==EnrollmentState::Configured&&!b.service.active);assert(e.step(3,false,true,true)&&b.service.active&&!b.login.ready()&&!b.slices);e.stop();off(b);}
+    {Backend b;Enrollment e(b,policy);b.certFail=true;assert(!e.restoreHttp(0,true,true,true));off(b);}
+    {Backend b;Enrollment e(b,policy);b.recover=true;assert(e.restoreHttp(0,true,true,false,"test-network","test-passphrase"));assert(e.step(500,true,true,true)&&b.discovery&&!b.service.active);e.stop();off(b);}
+    std::cout<<"Native HTTP offline discovery, saved network restore, link timeout recovery and no password derivation passed.\n";
+}
+int main(){nativeHttpRestore();storedRestore();staging();success();failures();assert(validEnrollmentInput(input));auto bad=input;bad.wifiPassword=std::string_view("password\0more",13);assert(!validEnrollmentInput(bad));EnrollmentPublication pub;for(unsigned i=0;i<5;++i)for(unsigned j=0;j<=unsigned(EnrollmentFailure::Install);++j)for(bool allowed:{false,true})for(bool serving:{false,true}){EnrollmentStatus s{EnrollmentState(i),EnrollmentFailure(j),allowed,serving};pub.publish(s);const auto got=pub.snapshot();assert(got.state==s.state&&got.failure==s.failure&&got.allowed==allowed&&got.serving==serving);}std::cout<<"Strict credential staging and 240 coherent secret-free enrollment status combinations passed.\n";}

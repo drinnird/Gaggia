@@ -1,7 +1,20 @@
 #pragma once
-#include "IdleRelief.h"
+#include <cstdint>
+#include <cmath>
 namespace gaggia::target {
-// Shadow experiment only. No production pressure limits or remote guard overrides.
+// Shared adaptive relief status and diagnostics. The legacy idle timer is removed.
+// All actuator authorization and sensor validation remain with MachineShadow.
+// Diagnostic counters are RAM-only, not proof of valve motion or manual venting.
+struct ReliefDiagnostics {
+    uint64_t routineStarts=0, guardStarts=0, routineExhaustions=0, guardExhaustions=0, lowPressureRecoveries=0;
+};
+struct ReliefView {
+    bool active=false; int countdown=-1; bool inhibitHeat=false, highIdlePressure=false;
+    uint64_t remainingUs=0;
+    bool routineExhausted=false, guardExhausted=false, inputInvalid=false;
+};
+
+// Adaptive pressure relief only; no legacy periodic idle relief.
 // Pressure in calibrated gauge bar. All upper limits require hydraulic review.
 struct AdaptiveReliefSettings {
     bool enabled=false;
@@ -23,7 +36,7 @@ public:
     // Cancel rather than forget a failed attempt or an outstanding guard.
     void cancel(uint64_t now){if(active_)end(now);ready_=false;near_=false;warning_=false;}
     ReliefDiagnostics diagnostics()const{return diag_;}
-    ReliefView step(uint64_t now,bool idle,bool released,float raw,float filtered,float temperature,float target,float independentMax,uint64_t sampleTime){
+    ReliefView step(uint64_t now,bool idle,bool released,float raw,float filtered,float temperature,float target,float independentMax,uint64_t sampleTime,float brewOffset=0){
         if(!s_.enabled)return {};
         if(inputInvalid_)return status();
         if(!s_.valid(target,independentMax)||!std::isfinite(raw)||!std::isfinite(filtered)||!std::isfinite(temperature)||sampleTime>now||(haveTime_&&now<last_)){
@@ -47,7 +60,10 @@ public:
         if(!idle||!released){cancel(now);return status();}
         if(temperature>=target-s_.readyBand){if(!near_){near_=true;nearAt_=now;}if(now-nearAt_>=s_.readyHoldUs)ready_=true;}
         else if(!ready_)near_=false;
-        const bool ventable=temperature<s_.maxVentTemp;
+        // Normal adaptive relief follows the Blackpill's offset-corrected
+        // brew temperature. The existing high-pressure guard retains its raw
+        // discharge limit. Readiness still uses the raw sensor and raw target.
+        const bool ventable=(guard_?temperature:temperature-brewOffset)<s_.maxVentTemp;
         if(active_){
             // A fresh low raw reading (including a manual vent) ends the
             // current request immediately, even if smoothing is still high.

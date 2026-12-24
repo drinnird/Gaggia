@@ -18,8 +18,9 @@ public:
     static constexpr size_t RecordBytes=140,ImageSize=16+2*RecordBytes+4;
     using Image=std::array<uint8_t,ImageSize>;
     PumpCalibrationRegistry(PumpCalibration factory,uint32_t factoryRevision,unsigned edgeRate,const Policy& policy):factory_(factory),policy_(policy),factoryRevision_(factoryRevision),edgeRate_(edgeRate),high_(factoryRevision){}
-    bool configured()const{return factoryRevision_&&policy_.valid(factory_)&&(edgeRate_==factory_.mainsHz||edgeRate_==2*factory_.mainsHz);}
-    bool matchesConfiguration(const PumpCalibration& factory,uint32_t factoryRevision,unsigned edgeRate)const{return configured()&&factoryRevision_==factoryRevision&&edgeRate_==edgeRate&&sameBaseline(factory_,factory);}
+    bool acceptsRate(unsigned rate)const{return (rate==factory_.mainsHz||rate==2*factory_.mainsHz)&&(!edgeRate_||rate==edgeRate_);}
+    bool configured()const{return factoryRevision_&&policy_.valid(factory_)&&(!edgeRate_||acceptsRate(edgeRate_));}
+    bool matchesConfiguration(const PumpCalibration& factory,uint32_t factoryRevision,unsigned edgeRate)const{return configured()&&factoryRevision_==factoryRevision&&acceptsRate(edgeRate)&&sameBaseline(factory_,factory)&&(!observationModel()||observationModel()->edgeRate==edgeRate);}
     uint32_t generation()const{return generation_;}
     bool canRollback()const{return !uncertain_&&generation_&&generation_!=UINT32_MAX&&!pending_.revision&&(active_.revision||previous_.revision);}
     uint32_t observationRevision()const{return !uncertain_&&active_.revision?active_.revision:factoryRevision_;}
@@ -61,7 +62,7 @@ public:
     }
     // Immutable observation only, exact legacy fallback outside learned
     // unloaded domain. A numeric result is not permission to use it for control.
-    bool observe(const Run& run,Summary& out)const{out={};return configured()&&run.initial.edgeRate==edgeRate_&&replay(run,factory_,policy_,out,observationModel());}
+    bool observe(const Run& run,Summary& out)const{out={};return configured()&&acceptsRate(run.initial.edgeRate)&&replay(run,factory_,policy_,out,observationModel());}
     bool encode(Image& out)const{
         if(uncertain_||!configured())return false;
         out.fill(0);Writer w{out.data()};w.u32(0x31435047u);w.u32(generation_);w.u32(high_);w.u32(factoryRevision_);write(w,active_);write(w,previous_);w.u32(ProfileLibrary::checksum(out.data(),ImageSize-4));return w.pos==ImageSize;
@@ -74,7 +75,7 @@ public:
     }
 private:
     static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559,"Binary64 required");
-    bool compatible(const Model& m)const{return m.valid(policy_)&&m.baselineRevision==factoryRevision_&&m.edgeRate==edgeRate_&&sameBaseline(m.baseline,factory_);}
+    bool compatible(const Model& m)const{return m.valid(policy_)&&m.baselineRevision==factoryRevision_&&acceptsRate(m.edgeRate)&&sameBaseline(m.baseline,factory_);}
     struct Writer {uint8_t* p;size_t pos=0;void u32(uint32_t v){for(unsigned i=0;i<4;++i)p[pos++]=uint8_t(v>>(i*8));}void u64(uint64_t v){u32(uint32_t(v));u32(uint32_t(v>>32));}void f64(double v){uint64_t u;std::memcpy(&u,&v,8);u64(u);}};
     struct Reader {const uint8_t* p;size_t pos=0;uint32_t u32(){uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(p[pos++])<<(i*8);return v;}uint64_t u64(){uint64_t v=u32();return v|(uint64_t(u32())<<32);}double f64(){auto u=u64();double v;std::memcpy(&v,&u,8);return v;}};
     static void write(Writer& w,const Model& m){

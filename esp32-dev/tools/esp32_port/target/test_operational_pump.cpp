@@ -32,7 +32,7 @@ struct Rig {
     MachineShadow machine;ShadowPump pump;LineTiming timing{};RuntimeStorageHandoff storage;
     uint64_t now=0,edge=0,alarm=UINT64_MAX,control=0,lastPoll=0;bool brew=false,steam=false,physical=true,dropContact=false;float temp=30,pressure=.2f;
     bool granted=false;char out[9600]{};uint64_t stageStart=0,stageClicks=0;unsigned checks=0;
-    explicit Rig(unsigned rate,Slots& s,bool factory=false):conf(factory?factoryFixture(rate):settings(rate)),pol(policy(rate)),service(pol,conf.calibration),slots(s),machine(conf){
+    explicit Rig(unsigned rate,Slots& s,bool factory=false):conf(factory?factoryFixture(rate):settings(rate)),pol(policy(factory?0:rate)),service(pol,conf.calibration),slots(s),machine(conf){
         if(factory)temp=90; // simulated warm boot; no physical water-level claim
         assert(pol.valid(conf));auto r=service.boot(slots,{true,true,true});assert(r==JournalResult::Ok||r==JournalResult::Empty);assert(machine.installDeliveryCurve(service.curve()));
         assert(timingFor(rate,timing));assert(pump.reset(0));for(int i=0;i<33;++i){now+=timing.nominalUs;pump.edge(now,[](uint64_t){return true;});}edge=now+timing.nominalUs;control=now;
@@ -70,10 +70,17 @@ int main(){
     for(unsigned rate:{60u,120u})for(bool advanced:{false,true}){
         Slots slots;Rig r(rate,slots,true);
         assert(r.conf.calibration.zeroFlowPerClick==factoryPlatformDefaults().calibration.zeroFlowPerClick);
-        assert(!r.machine.deliveryCalibrationRevision()&&!slots.writes);
+        assert(!r.machine.deliveryCalibrationRevision()&&!slots.writes&&r.pol.edgeRate==0);
         r.all(advanced);r.save(true);assert(slots.writes==1&&r.machine.deliveryCalibrationRevision()==2);
         Rig reload(rate,slots,true);assert(reload.machine.deliveryCalibrationRevision()==2);
         assert(sameBaseline(reload.service.curve().baseline,r.conf.calibration));
+    }
+    {Slots slots;Rig single(60,slots,true);single.all(false);single.save(true);
+        Rig doubleEdge(120,slots,true);const auto curve=doubleEdge.service.curve();
+        assert(curve.revision==2&&curve.edgeRate==60&&curve.correction(30,.2,120)==1.);
+        assert(doubleEdge.call("/start","quick",true)==409); // old evidence belongs to the other edge rate
+        doubleEdge.restore("1",true);doubleEdge.all(false);doubleEdge.save(true);
+        assert(doubleEdge.service.curve().edgeRate==120);
     }
     std::cout<<"Factory 60 Hz nominal startup and four optional calibration sessions: exact baseline, durable save and reboot passed. Host simulation only.\n";
     for(unsigned rate:{50u,60u,100u,120u})for(bool advanced:{false,true}){

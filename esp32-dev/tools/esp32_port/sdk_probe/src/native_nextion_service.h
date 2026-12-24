@@ -365,7 +365,7 @@ public:
             const auto& scan=operationalWifiScan();
             if(wifiToken_!=scan.token()){wifiOffset_=0;wifiToken_=scan.token();}
             const auto join=operationalWifiJoinState();
-            const char* status=join==RejoinState::Connecting?"Connecting - session only":join==RejoinState::Restoring?"Restoring previous network":join==RejoinState::Failed?"Network recovery required":wifiJoinRejected_?"Join unavailable - rescan":!operationalWifiDiscoveryReady()?"Local commissioning required":wifiNoticeAt_&&now>=wifiNoticeAt_&&now-wifiNoticeAt_<3000000?"Scan unavailable":scan.state()==webbench::ScanState::Empty?(join==RejoinState::Connected?"Connected - not saved":join==RejoinState::Restored?"Previous network restored":"Tap refresh to scan"):"";
+            const char* status=join==RejoinState::Connecting?"Connecting - session only":join==RejoinState::Restoring?"Restoring previous network":join==RejoinState::Failed?"Network recovery required":wifiJoinRejected_?"Join unavailable - rescan":!operationalWifiDiscoveryReady()?"Wi-Fi unavailable":wifiNoticeAt_&&now>=wifiNoticeAt_&&now-wifiNoticeAt_<3000000?"Scan unavailable":scan.state()==webbench::ScanState::Empty?(join==RejoinState::Connected?"Connected - not saved":join==RejoinState::Restored?"Previous network restored":"Tap refresh to scan"):"";
             const auto saving=operationalWifiSaveState();
             if(forgetConfirmAt_&&now>=forgetConfirmAt_&&now-forgetConfirmAt_<10000000)status="Tap Forget again to confirm";
             else if(saving!=WifiSaveState::Idle&&saving!=WifiSaveState::Unavailable)status=wifiSaveLabel(saving);

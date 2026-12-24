@@ -42,11 +42,11 @@ PUMP_FIELDS = {**dict.fromkeys(("edgeRate", "primeDemand"), "u32"),
     **dict.fromkeys(("maxTemperature", "referencePressure"), "f"),
     **dict.fromkeys(("evidence."+k for k in ("lowPressure", "highPressure", "minMl", "maxMl", "maxRelativeUncertainty", "minFactor", "maxFactor", "minKnotSpacing", "maxRateSpread", "maxRepeatSpread", "maxMeanError", "maxError")), "d")}
 # Null on a factory-only startup means inherit a source-defined preference
-# or derive the model domain from the supplied physical policy. This does
+# or constrain the factory model domain independently of physical policy. This does
 # not populate physical limits, timing leases, or evidence. Explicit values
 # remain supported, including older fully specified manifests.
 FACTORY_INHERITED_FIELDS = frozenset({
-    'calibration.minPressure', 'calibration.maxPressure',
+    'calibration.minPressure', 'calibration.maxPressure', 'flowPeriod',
     'phaseLimits.pressure', 'phaseLimits.flow', 'phaseLimits.weight',
     'phaseLimits.water', 'phaseLimits.timeMs', 'phaseLimits.temperatureMin',
     'phaseLimits.temperatureMax', 'thermal.activeSteamPressure',
@@ -85,7 +85,7 @@ def literal(value, kind, name):
 
 
 def generate(doc):
-    require(type(doc) is dict and doc.get('schema') == 1 and (set(template())-{'runtimeCalibration','automatedPump','adaptiveRelief'} <= set(doc) <= set(template())), 'Invalid reviewed configuration schema')
+    require(type(doc) is dict and doc.get('schema') == 1 and (set(template())-{'runtimeCalibration','automatedPump','adaptiveRelief','delivery'} <= set(doc) <= set(template())), 'Invalid reviewed configuration schema')
     lines = ['#pragma once', '// Generated from explicit local review. Not a qualification certificate.',
              'inline bool loadReviewedLocalConfig(gaggia::target::MachineSettings& c,',
              '    gaggia::target::Pcbv3aOutputApproval& output, gaggia::target::DeliveryBootInput& delivery){']
@@ -93,14 +93,17 @@ def generate(doc):
     if doc['deliverySource'] == 'factory':
         lines.append('    c=gaggia::target::factoryPlatformDefaults();')
     refs = doc['reviewEvidence']
-    require(type(refs) is dict and set(refs) == set(EVIDENCE), 'Missing or unknown review evidence field')
+    require(type(refs) is dict and set(EVIDENCE[:5]) <= set(refs) <= set(EVIDENCE), 'Missing or unknown platform review evidence field')
     # The old six-run GFD1 import is separate from the nominal model and the
     # automated Quick/Advanced pump wizard. On a fresh factory build its
     # policy and evidence can both be absent; partial reviews are rejected.
     measured_refs = EVIDENCE[5:10]
-    legacy_delivery = doc['deliverySource'] != 'factory' or any(refs[k] is not None for k in measured_refs)
+    legacy_delivery = doc['deliverySource'] != 'factory' or any(refs.get(k) is not None for k in measured_refs)
     if not legacy_delivery:
-        require(type(doc['delivery']) is dict and set(doc['delivery']) == set(FIELDS['delivery']) and all(v is None for v in doc['delivery'].values()), 'Factory-only delivery policy must be empty or supplied with a complete measured-delivery review')
+        values=doc.get('delivery', {})
+        require(type(values) is dict and set(values) <= set(FIELDS['delivery']) and all(v is None for v in values.values()), 'Factory-only delivery policy must be empty or supplied with a complete measured-delivery review')
+    else:
+        require('delivery' in doc and set(refs)==set(EVIDENCE), 'Measured-delivery policy and evidence required')
     for section, fields in FIELDS.items():
         if section == 'delivery' and not legacy_delivery:
             continue
@@ -111,12 +114,12 @@ def generate(doc):
             target = ('c.' if section == 'machine' else 'delivery.review.policy.') + field
             if section == 'machine' and doc['deliverySource'] == 'factory' and values.get(field) is None and field in FACTORY_INHERITED_FIELDS:
                 # Source defaults already loaded in factoryPlatformDefaults().
-                # The pressure domain follows the supplied physical policy;
+                # The model domain is bounded independently of physical pressure;
                 # the program duration cannot exceed its session bound.
                 if field == 'calibration.minPressure':
                     lines.append('    c.calibration.minPressure=c.policy.minPressure;')
                 elif field == 'calibration.maxPressure':
-                    lines.append('    c.calibration.maxPressure=c.policy.maxPressure;')
+                    lines.append('    c.calibration.maxPressure=std::min(c.policy.maxPressure,gaggia::target::FactoryNominalModelMaxBar);')
                 elif field == 'phaseLimits.timeMs':
                     lines.append('    c.phaseLimits.timeMs=uint32_t(std::min<uint64_t>(c.phaseLimits.timeMs,c.policy.maxSession/1000ULL));')
                 continue
@@ -131,7 +134,7 @@ def generate(doc):
         require(0<ar['maxVentTemp']<=100 and ar['readyBand']>=0, 'Invalid adaptive relief temperature thresholds')
     require(doc['reviewConfirmed'] is True, 'Explicit local reviewer confirmation required')
     for key in EVIDENCE:
-        if key in measured_refs and not legacy_delivery:
+        if not legacy_delivery and (key in measured_refs or key == 'reviewedForController'):
             continue
         ref = refs[key]
         require(isinstance(ref, str) and 1 <= len(ref.strip()) <= 256 and not any(ord(c)<32 for c in ref),
@@ -166,12 +169,29 @@ def generate(doc):
     ap=doc.get('automatedPump')
     if ap is not None:
         # Local-import now restores an accepted journal first, and only imports on an empty journal.
-        require(type(ap) is dict and set(ap)==set(PUMP_FIELDS)|{'demands','reviewReference','estimatorReference'},'All automated pump reviewed fields required')
+        # Retain existing explicit caps for older manifests. A compact manifest
+        # may omit both duplicate ceilings; derive a conservative cap from
+        # the physical activation rate and existing proposed 1500-click bound.
+        optional_counts={'hardClicks','evidence.maxClicks'}
+        required=set(PUMP_FIELDS)|{'demands','reviewReference','estimatorReference'}
+        require(type(ap) is dict and required-optional_counts-({'edgeRate'} if doc['deliverySource']=='factory' else set())<=set(ap)<=required,'All automated pump reviewed fields required')
+        ap=dict(ap)
+        edge=ap.get('edgeRate',0)
+        require(type(edge) is int and (edge in (50,60,100,120) or (edge==0 and doc['deliverySource']=='factory')), 'Invalid activation rate')
+        ap['edgeRate']=edge
+        if not optional_counts<=set(ap):
+            require(not (optional_counts&set(ap)), 'Specify both activation ceilings or omit both')
+            stage=ap['stageUs']
+            require(type(stage) is int and 0<stage<=2**64-1,'Invalid stage duration')
+            hz=60 if not edge else edge if edge<=60 else edge//2
+            ap['hardClicks']=ap['evidence.maxClicks']=min(1500,(stage*hz+999999)//1000000+1)
         for key in ('reviewReference','estimatorReference'):
             ref=ap[key];require(isinstance(ref,str) and 1<=len(ref.strip())<=256 and not any(ord(c)<32 for c in ref),key+': actual review reference required')
         require(type(ap['demands']) is list and len(ap['demands'])==3 and all(type(v) is int for v in ap['demands']) and 0<ap['demands'][0]<ap['demands'][1]<ap['demands'][2]<=100,'Three reviewed ordered pump demands required')
         lines += ['#define GAGGIA_REVIEWED_AUTOMATED_PUMP 1','inline bool loadReviewedPumpWizard(gaggia::target::wizard::OperationalPumpPolicy& out){','    out={};']
-        for field,kind in PUMP_FIELDS.items():lines.append(f'    out.{field}={literal(ap[field],kind,"automatedPump."+field)};')
+        for field,kind in PUMP_FIELDS.items():
+            value='0u' if field=='edgeRate' and not edge else literal(ap[field],kind,"automatedPump."+field)
+            lines.append(f'    out.{field}={value};')
         lines += ['    out.demands={'+','.join(literal(v,'u32','demand') for v in ap['demands'])+'};','    out.reviewed=true;out.estimatorReviewed=true;return true;','}']
     # Review references are explicit inputs, not verified by this generator.
     digest = hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(',',':')).encode()).hexdigest()

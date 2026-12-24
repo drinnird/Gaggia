@@ -10,16 +10,19 @@ namespace gaggia::target::wizard {
 struct OperationalPumpPolicy {
     bool reviewed=false,estimatorReviewed=false;
     Policy evidence{};
-    unsigned edgeRate=0;
+    unsigned edgeRate=0; // 0: use the existing qualified line detector
     std::array<unsigned,3> demands{};
     unsigned primeDemand=0;
     uint64_t primeClicks=0,hardClicks=0,stageUs=0,primeUs=0,sampleUs=0,settleUs=0,waitUs=0,sessionUs=0;
     float maxTemperature=0,referencePressure=0;
     static constexpr size_t StageCapacity=64;
+    bool acceptsRate(unsigned detected,unsigned mainsHz)const{
+        return (detected==mainsHz||detected==2*mainsHz)&&(!edgeRate||edgeRate==detected);
+    }
     bool valid(const MachineSettings& m)const{
         const auto& p=m.policy;
         return reviewed&&estimatorReviewed&&p.valid()&&evidence.valid(m.calibration)&&
-            (edgeRate==m.calibration.mainsHz||edgeRate==2*m.calibration.mainsHz)&&
+            (!edgeRate||acceptsRate(edgeRate,m.calibration.mainsHz))&&
             primeDemand&&primeDemand<=100&&demands[0]&&demands[0]<demands[1]&&demands[1]<demands[2]&&demands[2]<=100&&
             primeClicks&&primeClicks<=hardClicks&&hardClicks>=evidence.minClicks&&hardClicks<=evidence.maxClicks&&
             stageUs&&primeUs&&stageUs<=evidence.maxRunUs&&primeUs<=stageUs&&stageUs<=p.maxSession&&
@@ -30,9 +33,11 @@ struct OperationalPumpPolicy {
             finite(referencePressure)&&referencePressure>=evidence.lowPressure&&referencePressure<=evidence.highPressure&&
             settleUs&&waitUs&&sessionUs>stageUs&&settleUs<sessionUs&&waitUs<=sessionUs;
     }
-    bool makePlan(bool advanced,const PumpCalibration& base,const PumpCalibrationRegistry& registry,SequencePlan& p,bool verify=false)const{
+    bool makePlan(bool advanced,const PumpCalibration& base,const PumpCalibrationRegistry& registry,SequencePlan& p,bool verify=false,unsigned detected=0)const{
+        const unsigned rate=detected?detected:edgeRate;
+        if(!acceptsRate(rate,base.mainsHz)||!registry.matchesConfiguration(base,1,rate))return false;
         p={};p.mode=verify?Mode::VerifyVolume:advanced?Mode::GuidedVolume:Mode::QuickVolume;p.prime={primeDemand,primeClicks,primeClicks,primeUs};
-        p.edgeRate=edgeRate;p.baselineRevision=1;p.existingRevision=registry.observationRevision();p.settleUs=settleUs;p.waitUs=waitUs;p.maxSessionUs=sessionUs;p.verificationHardClicks=hardClicks;
+        p.edgeRate=rate;p.baselineRevision=1;p.existingRevision=registry.observationRevision();p.settleUs=settleUs;p.waitUs=waitUs;p.maxSessionUs=sessionUs;p.verificationHardClicks=hardClicks;
         if(advanced){for(size_t i=0;i<3;++i){p.demands[i]=demands[i];p.volumeTraining[i]={demands[i],0,hardClicks,stageUs};p.holdouts[i].id=101+i;p.holdouts[i].hardClicks=hardClicks;p.holdouts[i].maxUs=stageUs;}return configureGuidedVolumes(p,base,evidence,referencePressure);}
         p.demands[0]=demands[1];p.training={demands[1],0,hardClicks,stageUs};p.holdouts[0].id=101;p.holdouts[0].hardClicks=hardClicks;p.holdouts[0].maxUs=stageUs;
         return verify?configureVerifyVolume(p,base,registry.observationModel(),evidence,referencePressure):configureQuickVolume(p,base,registry.observationModel(),evidence,referencePressure);
@@ -49,9 +54,9 @@ struct PhysicalWizardStatus {
 };
 class OperationalPumpLink {
 public:
-    explicit OperationalPumpLink(const OperationalPumpPolicy& policy):p_(policy){}
+    explicit OperationalPumpLink(const OperationalPumpPolicy& policy,unsigned mainsHz):p_(policy),mainsHz_(mainsHz){}
     // Service only. Session key is never reused during a boot.
-    void engage(uint32_t id){desired_.store(id,std::memory_order_release);heartbeat();}
+    void engage(uint32_t id,unsigned rate){desiredRate_.store(rate,std::memory_order_relaxed);desired_.store(id,std::memory_order_release);heartbeat();}
     void release(){desired_.store(0,std::memory_order_release);}
     void heartbeat(){heartbeat_.fetch_add(1,std::memory_order_release);}
     bool stage(const PhysicalWizardStage& c){return stages_.put(c);}
@@ -63,14 +68,15 @@ public:
                                const ShadowStats& st,bool physical,bool outputsOff){
         const auto desired=desired_.load(std::memory_order_acquire),beat=heartbeat_.load(std::memory_order_acquire);
         if(beat!=lastBeat_){lastBeat_=beat;beatAt_=now;}
-        if(desired!=session_){session_=desired;failed_=false;running_=finishing_=false;lastTicket_=0;started_=now;}
+        if(desired!=session_){session_=desired;sessionRate_=desiredRate_.load(std::memory_order_relaxed);failed_=false;running_=finishing_=false;lastTicket_=0;started_=now;}
+        const bool rateOk=p_.acceptsRate(st.rate,mainsHz_)&&(!session_||st.rate==sessionRate_);
         const bool healthy=physical&&!in.brew&&!in.steam&&!in.stop&&!in.inputFault&&in.selection==Selection::None&&in.rinse==RinseState::Disarmed&&
-            view.fault==MachineFault::None&&st.fault==ShadowFault::None&&st.rate==p_.edgeRate&&
+            view.fault==MachineFault::None&&st.fault==ShadowFault::None&&rateOk&&
             control::usable(in.temperature,now,limits.maxTempAge,limits.minTemperature,p_.maxTemperature)&&
             control::usable(in.pressure,now,std::min(limits.maxPressureAge,p_.evidence.maxPressureAgeUs),float(p_.evidence.lowPressure),float(p_.evidence.highPressure));
         const bool modeOk=view.mode==MachineMode::Idle||view.mode==MachineMode::PumpMaintenance||view.mode==MachineMode::Storage;
         const bool off=outputsOff&&!st.pending&&!st.logicalGate;
-        const CountSnapshot count{now,st.activations,physical&&st.rate==p_.edgeRate&&st.fault==ShadowFault::None,st.rate};
+        const CountSnapshot count{now,st.activations,physical&&rateOk&&st.fault==ShadowFault::None,st.rate};
         if(session_&&(!healthy||!modeOk||now<started_||now-started_>=p_.sessionUs||now<beatAt_||now-beatAt_>500000))fail();
         PhysicalWizardStage cmd{};
         if(stages_.take(cmd)&&session_&&!failed_){
@@ -113,9 +119,9 @@ public:
     }
 private:
     void fail(){failed_=true;running_=finishing_=false;}
-    const OperationalPumpPolicy p_;std::atomic<uint32_t> desired_{0},heartbeat_{0};
+    const OperationalPumpPolicy p_;const unsigned mainsHz_;std::atomic<uint32_t> desired_{0},desiredRate_{0},heartbeat_{0};
     HmiSlot<PhysicalWizardStage> stages_;HmiSlot<PhysicalWizardStatus> status_;HmiSlot<PhysicalWizardReceipt> receipts_;
-    uint32_t session_=0,lastBeat_=0;uint64_t beatAt_=0,started_=0,lastTicket_=0;
+    uint32_t session_=0,lastBeat_=0;unsigned sessionRate_=0;uint64_t beatAt_=0,started_=0,lastTicket_=0;
     bool failed_=false,running_=false,finishing_=false;
     PhysicalWizardStage current_{};PhysicalWizardReceipt capture_{};CountSnapshot previous_{};
 };

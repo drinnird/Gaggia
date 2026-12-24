@@ -15,7 +15,7 @@ class OperationalPumpService {
         explicit Work(WizardUiApi& api):session(api){}
     };
 public:
-    OperationalPumpService(const OperationalPumpPolicy& p,const PumpCalibration& base):p_(p),base_(base),registry_(base,1,p.edgeRate,p.evidence),link_(p){}
+    OperationalPumpService(const OperationalPumpPolicy& p,const PumpCalibration& base):p_(p),base_(base),registry_(base,1,p.edgeRate,p.evidence),link_(p,base.mainsHz){}
     static bool handles(std::string_view path){return path==path_||path.substr(0,path_.size()+1)=="/api/v1/calibration/automated/";}
     OperationalPumpLink& link(){return link_;}
     template<class Io> JournalResult boot(Io& io,const BootStoragePermit& permit){auto r=journal_.boot(io,registry_,permit);ready_=r==JournalResult::Ok||r==JournalResult::Empty;return r;}
@@ -105,9 +105,9 @@ public:
             if(active()||!canStart(now,available)||serial_==UINT32_MAX)return {409,0};
             const bool restore=action=="/restore";
             if(restore){char generation[16]{};std::snprintf(generation,sizeof generation,"%u",registry_.generation());if(!registry_.canRollback()||req.body!=generation)return {409,0};}
-            else if((req.body!="quick"&&req.body!="advanced"&&req.body!="verify")||!p_.makePlan(req.body=="advanced",base_,registry_,plan_,req.body=="verify"))return {409,0};
+            else if((req.body!="quick"&&req.body!="advanced"&&req.body!="verify")||!p_.makePlan(req.body=="advanced",base_,registry_,plan_,req.body=="verify",status_.count.edgeRate))return {409,0};
             work_.reset(new(std::nothrow) Work(api_));if(!work_)return {503,0};
-            restore_=restore;restoreGeneration_=registry_.generation();++serial_;contact_=startedAt_=now;lastTick_=0;outcome_="starting";link_.engage(serial_);
+            restore_=restore;restoreGeneration_=registry_.generation();++serial_;contact_=startedAt_=now;lastTick_=0;outcome_="starting";link_.engage(serial_,status_.count.edgeRate);
         }else{
             if(!active()||save_)return {409,0};
             const auto s=snapshot();

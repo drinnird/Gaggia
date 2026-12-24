@@ -120,13 +120,18 @@ extern "C" __attribute__((noinline)) unsigned gaggia_https_listener_link_check(u
     if(op==5)return fixture==nullptr; // exclusive local enrollment admission
     if(op==0){if(fixture||!permitted)return 0;auto* f=new(std::nothrow) EspHttpsFixture;if(!f)return 0;if(!f->endpoint.configure(cert,certLen,key,keyLen)){delete f;return 0;}fixture=f;return 1;}
     if(!fixture)return 0;
-    if(op==1){const bool started=fixture->service.start(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());
+#if defined(GAGGIA_OPERATIONAL_HTTP)
+    const bool loginReady=true; // existing same-origin passwordless HTTP transport
+#else
+    const bool loginReady=localOwnerLogin().ready();
+#endif
+    if(op==1){const bool started=fixture->service.start(now,permitted&&loginReady&&fixture->endpoint.linkReady());
 #if defined(GAGGIA_OPERATIONAL_HTTP)
         if(started){const auto ip=fixture->endpoint.localHttpAddress();profileWebSessionsForLocalAuth().setLocalHttpAddress(ip);fixture->connection.setInterfaceOnly(operationalInterfaceOnly());std::printf("URL=http://%.*s\n",int(ip.size()),ip.data());}
 #endif
         return started;}
 
-    if(op==2){const bool active=fixture->service.step(now,permitted&&localOwnerLogin().ready()&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}
+    if(op==2){const bool active=fixture->service.step(now,permitted&&loginReady&&fixture->endpoint.linkReady());if(!active)profileWebSessionsForLocalAuth().revokeAll();return active;}
     if(op==3){delete fixture;fixture=nullptr;profileWebSessionsForLocalAuth().revokeAll();return 1;}
     if(op==4){fixture->service.stop();profileWebSessionsForLocalAuth().revokeAll();return 1;}
     return 0;

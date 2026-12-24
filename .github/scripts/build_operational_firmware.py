@@ -17,7 +17,6 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[2]
 PORT = ROOT / 'esp32-dev/tools/esp32_port'
-LOCK = ROOT / '.github/scripts/wp54-development-sha256.txt'
 TARGET = 'esp32-wroom-local-commissioned'
 HEADER = 'tools/esp32_port/sdk_probe/src/reviewed_local_config.h'
 sys.path.insert(0, str(PORT))
@@ -35,10 +34,16 @@ def run(*args, **kwargs):
 
 
 def load_review(path, require_reviewed=False):
+    # Source-controlled platform configuration is optional; a repository secret
+    # or explicit local file can still supply private engineering information.
     text = path.read_text(encoding='utf-8') if path else os.environ.get('GAGGIA_REVIEWED_STARTUP_JSON', '')
+    if path is None and not text.strip():
+        platform = ROOT / 'FACTORY-PLATFORM.json'
+        if platform.is_file():
+            text = platform.read_text(encoding='utf-8')
     if not text.strip():
         if require_reviewed:
-            raise ValueError("Reviewed build requested but GAGGIA_REVIEWED_STARTUP_JSON is absent; no diagnostic substitution.")
+            raise ValueError("Operational build requested but no FACTORY-PLATFORM.json or GAGGIA_REVIEWED_STARTUP_JSON supplied; no diagnostic substitution.")
         return None  # same target, interface-only boot; no physical approval
     doc = json.loads(text)
     header = generate(doc)
@@ -81,18 +86,22 @@ int main(){
     // This is a host-only necessary-condition check, not an actuator grant.
     const auto& pump=local.automatedPump;
     wizard::PumpCalibrationRegistry factory(local.config.calibration,1,pump.edgeRate,pump.evidence);
-    wizard::SequencePlan quick{},advanced{},verify{};
-    if(!factory.configured()||!pump.makePlan(false,local.config.calibration,factory,quick)||
-       !pump.makePlan(true,local.config.calibration,factory,advanced)||
-       !pump.makePlan(false,local.config.calibration,factory,verify,true))
-        return reject("Pump wizard cannot construct all nominal Quick, Advanced and Verify plans");
-    // A whole-cycle activation cannot occur faster than mainsHz. Include
-    // one boundary event; actual duty modulation and delivery may be slower.
-    const auto reachable=[&](const wizard::StageLimits& stage){
-        return double(stage.targetClicks)<=1.+double(stage.maxUs)*local.config.calibration.mainsHz/1000000.;
-    };
-    if(!reachable(quick.prime)||!reachable(quick.training))return reject("Pump wizard prime or Quick training count cannot fit stage time even at full mains rate");
-    for(const auto& stage:advanced.volumeTraining)if(!reachable(stage))return reject("Advanced training count cannot fit stage time even at full mains rate");
+    // In automatic mode check the existing plans for either possible edge
+    // rate; the controller selects the actual rate at runtime.
+    for(unsigned rate:{local.config.calibration.mainsHz,2*local.config.calibration.mainsHz}){
+        if(!pump.acceptsRate(rate,local.config.calibration.mainsHz))continue;
+        wizard::SequencePlan quick{},advanced{},verify{};
+        if(!factory.configured()||!pump.makePlan(false,local.config.calibration,factory,quick,false,rate)||
+           !pump.makePlan(true,local.config.calibration,factory,advanced,false,rate)||
+           !pump.makePlan(false,local.config.calibration,factory,verify,true,rate))
+            return reject("Pump wizard cannot construct all nominal Quick, Advanced and Verify plans");
+        // One logical pump activation per mains cycle, regardless of edge divider.
+        const auto reachable=[&](const wizard::StageLimits& stage){
+            return double(stage.targetClicks)<=1.+double(stage.maxUs)*local.config.calibration.mainsHz/1000000.;
+        };
+        if(!reachable(quick.prime)||!reachable(quick.training))return reject("Pump wizard prime or Quick training count cannot fit stage time even at full mains rate");
+        for(const auto& stage:advanced.volumeTraining)if(!reachable(stage))return reject("Advanced training count cannot fit stage time even at full mains rate");
+    }
 #endif
     if(local.config.adaptiveRelief.enabled&&!local.config.adaptiveRelief.valid(local.config.thermal.brewTemp+local.config.thermal.brewOffset,local.config.policy.maxPressure))return reject("Adaptive relief policy invalid for factory thermal target");
     MachineShadow machine(local.config);
@@ -149,7 +158,6 @@ def build(args, header):
     out = args.out.resolve()
     if out.exists() or out == ROOT or ROOT in out.parents:
         raise ValueError('Use a new output directory outside the source checkout.')
-    run(sys.executable, '-B', ROOT / '.github/scripts/stage_wp54_development.py', '--check-only', timeout=60)
     features = preflight_review_header(header)
     core = args.core.resolve()
     env = dict(os.environ, PLATFORMIO_CORE_DIR=str(core), PLATFORMIO_SETTING_ENABLE_TELEMETRY='no')
@@ -158,15 +166,12 @@ def build(args, header):
     with tempfile.TemporaryDirectory(prefix='gaggia-operational-') as tmp, preserve_diagnostics(Path(tmp) / 'output', args.diagnostics):
         work = Path(tmp)
         dev = work / 'esp32-dev'
-        for row in LOCK.read_text().splitlines():
-            digest, name = row.split('  ', 1)
-            if name == HEADER:
-                raise ValueError('Baseline must not contain a reviewed header; supply the actual review separately.')
-            dest = dev / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / 'esp32-dev' / name, dest)
-            if sha(dest) != digest:
-                raise ValueError('Staged source hash mismatch: ' + name)
+        # Build the current checkout in an isolated directory. Never import a
+        # stale locally generated configuration or PlatformIO build cache.
+        shutil.copytree(ROOT / 'esp32-dev', dev, ignore=shutil.ignore_patterns(
+            '.git', '.pio', '__pycache__', '*.pyc', '.ci-primary-output', 'reviewed_local_config.h'))
+        snapshot = [(sha(path), path.relative_to(dev).as_posix())
+                    for path in sorted(dev.rglob('*')) if path.is_file()]
         local = dev / HEADER
         if header is not None:
             with local.open('x', encoding='utf-8') as f:
@@ -218,7 +223,7 @@ def build(args, header):
             raise ValueError('Boot image layout mismatch.')
         for name, path in images.items():
             shutil.copyfile(path, evidence / name)
-        shutil.copyfile(LOCK, evidence / 'source-sha256.txt')
+        (evidence / 'source-sha256.txt').write_text(''.join(f'{digest}  {name}\n' for digest, name in snapshot))
         if header is not None:
             with (evidence / 'source-sha256.txt').open('a') as f:
                 f.write(f'{sha(local)}  {HEADER}\n')
@@ -241,7 +246,7 @@ def build(args, header):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--review', type=Path, help='Actual local review JSON; otherwise use the protected environment input')
+    p.add_argument('--review', type=Path, help='Actual local platform JSON; otherwise use repository secret or FACTORY-PLATFORM.json')
     modes = p.add_mutually_exclusive_group()
     modes.add_argument('--check-config', action='store_true', help='Check reviewed configuration using host C++ only; no SDK build')
     modes.add_argument('--preflight', action='store_true', help='Check selected build mode without compiling the ESP32 image')

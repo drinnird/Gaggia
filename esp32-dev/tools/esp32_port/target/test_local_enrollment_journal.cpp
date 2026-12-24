@@ -27,5 +27,31 @@ int main(){
     assert(LocalEnrollmentJournal::access(io,permit,nullptr,out)==JournalResult::Ok);
     assert(decoded.decodeAuthenticated(out.data(),out.Size,true,restored)&&restored.offline&&restored.ssid.empty()&&restored.verifier.valid());
     assert(LocalEnrollmentJournal::access(io,BootStoragePermit{},&record,out)==JournalResult::Busy);
-    std::cout<<"PASS: empty, identity import, network save, failed write rollback, identity-preserving forget, denied write\n";
+    Io native;StoredEnrollmentInput http{};http.httpOnly=true;http.offline=true;
+    assert(!validStoredEnrollment(http)&&validStoredEnrollment(http,true));
+    assert(LocalEnrollmentJournal::access(native,permit,&http,out)==JournalResult::Corrupt);
+    assert(LocalEnrollmentJournal::access(native,permit,nullptr,out,true)==JournalResult::Empty);
+    assert(LocalEnrollmentJournal::access(native,permit,&http,out,true)==JournalResult::Ok);
+    assert(!decoded.decodeAuthenticated(out.data(),out.Size,true,restored));
+    assert(decoded.decodeAuthenticated(out.data(),out.Size,true,restored,true)&&restored.offline&&restored.httpOnly&&!restored.cert&&!restored.key&&!restored.verifier.valid());
+    http.offline=false;http.ssid="Native HTTP";http.wifiPassword="local-test-pass";
+    assert(LocalEnrollmentJournal::access(native,permit,&http,out,true)==JournalResult::Ok);
+    assert(LocalEnrollmentJournal::access(native,permit,nullptr,out,true)==JournalResult::Ok);
+    assert(decoded.decodeAuthenticated(out.data(),out.Size,true,restored,true)&&restored.httpOnly&&!restored.offline&&restored.ssid=="Native HTTP");
+    assert(!decoded.decodeAuthenticated(out.data(),out.Size,false,restored,true));
+    std::array<uint8_t,StoredEnrollmentPayload::Size> malformed{};
+    std::memcpy(malformed.data(),out.data(),malformed.size());malformed[5227]=1;
+    assert(!decoded.decodeAuthenticated(malformed.data(),malformed.size(),true,restored,true));
+    http.offline=true;http.ssid={};http.wifiPassword={};native.fail=true;
+    assert(LocalEnrollmentJournal::access(native,permit,&http,out,true)==JournalResult::IoError);
+    assert(LocalEnrollmentJournal::access(native,permit,nullptr,out,true)==JournalResult::Ok);
+    assert(decoded.decodeAuthenticated(out.data(),out.Size,true,restored,true)&&!restored.offline);
+    native.fail=false;assert(LocalEnrollmentJournal::access(native,permit,&http,out,true)==JournalResult::Ok);
+    assert(LocalEnrollmentJournal::access(native,permit,nullptr,out,true)==JournalResult::Ok);
+    assert(decoded.decodeAuthenticated(out.data(),out.Size,true,restored,true)&&restored.offline);
+    assert(LocalEnrollmentJournal::access(native,BootStoragePermit{},&http,out,true)==JournalResult::Busy);
+    // Existing TLS identity records remain readable in native mode without migration.
+    const auto prior=io.slots[0];assert(LocalEnrollmentJournal::access(io,permit,nullptr,out,true)==JournalResult::Ok);
+    assert(decoded.decodeAuthenticated(out.data(),out.Size,true,restored,true)&&!restored.httpOnly&&restored.verifier.valid());assert(io.slots[0]==prior);
+    std::cout<<"PASS: legacy and native HTTP journal, offline first boot, save/restore/forget, strict format and failed write rollback\n";
 }

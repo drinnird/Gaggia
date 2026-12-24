@@ -9,7 +9,7 @@ int main(){
     assert(c.thermal.brewTemp==93&&c.thermal.steamTemp==140&&c.thermal.brewDelta&&c.fill.waitUs==3000000&&c.fill.timeoutUs==8000000&&c.fill.settleUs==1000000&&c.fill.skipTemp==85);
     const auto factory=factoryPlatformDefaults();
     assert(factory.calibration.mainsHz==60&&factory.calibration.zeroFlowPerClick==.2225f&&factory.thermal.brewOffset==8&&factory.requireLocalFill);
-    assert(factory.phaseLimits.pressure==9&&factory.phaseLimits.flow==12&&factory.phaseLimits.timeMs==180000);
+    assert(factory.phaseLimits.pressure==9&&factory.phaseLimits.flow==12&&factory.phaseLimits.timeMs==180000&&factory.flowPeriod==50000);
     for(const auto& r:NativeFactoryProfiles)assert(LegacyProgram::validate(r.program,factory.phaseLimits));
     assert(!reviewedStartupConsistent(factory)); // operating limits are separate
     const auto ui=diagnosticInterfaceDefaults();
@@ -36,7 +36,8 @@ int main(){
     invalid=c;invalid.maxFlowInterval=1;assert(!reviewedStartupConsistent(invalid));
     invalid=c;invalid.policy.maxTemperature=139;assert(!reviewedStartupConsistent(invalid));
     invalid=c;invalid.policy.maxSession=60000000;assert(!reviewedStartupConsistent(invalid));
-    invalid=c;invalid.calibration.maxPressure=11.5f;assert(!reviewedStartupConsistent(invalid));
+    invalid=c;invalid.calibration.maxPressure=10.f;assert(reviewedStartupConsistent(invalid)&&usablePumpDomain(invalid.calibration));
+    assert(!PumpRegulation(invalid.calibration).perClick(11.f).valid);
     invalid=c;invalid.calibration.maxPressure=8;assert(!reviewedStartupConsistent(invalid));
     ProfileLibrary bank({12,12,100,200,180000,85,98},NativeFactoryProfiles,NativeFactoryCount);
     assert(bank.configureLimits(c.phaseLimits)&&bank.factoryCount()==5);

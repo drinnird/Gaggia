@@ -196,7 +196,7 @@ public:
         if(s_.adaptiveRelief.enabled){
             const bool idle=view_.mode==MachineMode::Idle||view_.mode==MachineMode::ShotComplete||view_.mode==MachineMode::WaitBrewRelease||view_.mode==MachineMode::WaitRelease;
             const float target=idleTemperature()+brewOffset_;
-            view_.relief=adaptive_.step(now,idle,released_&&idle,in.pressure.value,haveReliefPressure_?reliefFilter_.value():in.pressure.value,in.temperature.value,target,p.maxPressure,in.pressure.time);
+            view_.relief=adaptive_.step(now,idle,released_&&idle,in.pressure.value,haveReliefPressure_?reliefFilter_.value():in.pressure.value,in.temperature.value,target,p.maxPressure,in.pressure.time,brewOffset_);
             if(view_.relief.inputInvalid){critical(MachineFault::Planner);off(now,pump);return;}
             if(idle&&view_.relief.inhibitHeat&&!released_){view_.mode=MachineMode::WaitRelease;off(now,pump);return;}
         }

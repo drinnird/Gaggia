@@ -23,7 +23,13 @@ public:
             const BootStoragePermit permit{true,true,true};
             auto plain=std::unique_ptr<EnrollmentPlaintext>(new(std::nothrow) EnrollmentPlaintext);
             auto record=std::unique_ptr<StoredEnrollmentPayload>(new(std::nothrow) StoredEnrollmentPayload);StoredEnrollmentInput in{};
-            if(plain&&record&&restore(nullptr,permit,*plain)==JournalResult::Ok&&record->decodeAuthenticated(plain->data(),plain->Size,true,in)){
+            if(plain&&record&&restore(nullptr,permit,*plain)==JournalResult::Ok&&record->decodeAuthenticated(plain->data(),plain->Size,true,in,
+#if defined(GAGGIA_OPERATIONAL_HTTP)
+                true
+#else
+                false
+#endif
+            )){
                 in.offline=false;in.ssid={ssid.data(),sh.size()/2};in.wifiPassword={pass.data(),ph.size()/2};
                 ok=restore(&in,permit,*plain)==JournalResult::Ok;
             }

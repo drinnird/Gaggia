@@ -299,7 +299,13 @@ JournalResult flushOperationalWifiSave(const MaintenanceStoragePermit& permit){
     if(result==JournalResult::Ok){
         std::unique_ptr<StoredEnrollmentPayload> record(new(std::nothrow) StoredEnrollmentPayload);
         StoredEnrollmentInput input{};
-        if(record&&record->decodeAuthenticated(plain->data(),plain->Size,true,input)){
+        if(record&&record->decodeAuthenticated(plain->data(),plain->Size,true,input,
+#if defined(GAGGIA_OPERATIONAL_HTTP)
+            localEnrollmentStore
+#else
+            false
+#endif
+        )){
             input.offline=forget;input.ssid=forget?std::string_view{}:wifiSaveCandidate.ssid();input.wifiPassword=forget?std::string_view{}:wifiSaveCandidate.pass();
             result=localEnrollmentStore?accessLocalEnrollment(&input,permit,*plain):writeCommissionedEnrollment(credentialAuthority,&input,false,permit,*plain);
         }else result=JournalResult::Corrupt;
@@ -326,7 +332,13 @@ bool stageOperationalEnrollment(const EnrollmentInput& in,bool trustedLocal){
 bool stageOperationalStoredEnrollment(const uint8_t* authenticatedPayload,size_t size,bool trustedLocal,bool authenticated){
     if(!trustedLocal||!authenticated||shadowLaunchState()!=LaunchState::Dormant||serviceBooted||bool(pendingEnrollment)||pendingStoredReady)return false;
     pendingStored.reset(new(std::nothrow) StoredEnrollmentPayload);
-    if(!pendingStored||!pendingStored->decodeAuthenticated(authenticatedPayload,size,authenticated,pendingStoredInput)){clearPendingStored();return false;}
+    if(!pendingStored||!pendingStored->decodeAuthenticated(authenticatedPayload,size,authenticated,pendingStoredInput,
+#if defined(GAGGIA_OPERATIONAL_HTTP)
+        true
+#else
+        false
+#endif
+    )){clearPendingStored();return false;}
     pendingStoredReady=true;operationalNetworkAllowed.store(true,std::memory_order_release);return true;
 }
 void cancelOperationalEnrollmentBeforeService(){pendingEnrollment.reset();clearPendingStored();operationalNetworkAllowed.store(false,std::memory_order_release);}
@@ -386,7 +398,15 @@ void pollOperationalServices(uint64_t now){
     const bool allowed=operationalNetworkAllowed.load(std::memory_order_acquire);
     if(!serviceBooted){
         serviceBooted=true;
-        if(allowed&&pendingStoredReady){const auto& r=pendingStoredInput;if(r.offline)(void)enrollment.restoreOffline(now,true,true,true,r.cert,r.certLen,r.key,r.keyLen,r.verifier);else (void)enrollment.restore(now,true,true,true,r.ssid,r.wifiPassword,r.cert,r.certLen,r.key,r.keyLen,r.verifier);}
+        if(allowed&&pendingStoredReady){const auto& r=pendingStoredInput;
+#if defined(GAGGIA_OPERATIONAL_HTTP)
+            // Existing trusted-LAN HTTP mode does not use TLS or owner login.
+            // Existing legacy records remain readable and are not rewritten.
+            (void)enrollment.restoreHttp(now,true,true,r.offline,r.ssid,r.wifiPassword);
+#else
+            if(r.offline)(void)enrollment.restoreOffline(now,true,true,true,r.cert,r.certLen,r.key,r.keyLen,r.verifier);else (void)enrollment.restore(now,true,true,true,r.ssid,r.wifiPassword,r.cert,r.certLen,r.key,r.keyLen,r.verifier);
+#endif
+        }
         else if(bool(pendingEnrollment)&&allowed)(void)enrollment.start(now,true,true,pendingEnrollment->input());
         pendingEnrollment.reset();clearPendingStored();
     }

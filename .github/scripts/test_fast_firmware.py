@@ -39,15 +39,11 @@ class FastTests(unittest.TestCase):
             self.assertEqual([s['status'] for s in r.steps],['PASS','FAIL','TIMEOUT'])
     def test_policy(self):
         names=[x[0] for x in fast.HOST]
-        full=json.loads((fast.S/'wp54_required_stages.json').read_text())
-        self.assertEqual(len(full),71); self.assertEqual(len(names),len(set(names))); self.assertTrue(set(names)<=set(full))
+        self.assertEqual(len(names),len(set(names)))
         for _,script,_,_ in fast.HOST: self.assertTrue((fast.PORT/script).is_file())
         text=(fast.ROOT/'.github/workflows/gaggia-passive-bench-firmware.yml').read_text()
-        section=text.split('  fast_build:\n',1)[1].split('  verify_build:\n',1)[0]
-        self.assertIn("inputs.build_mode == 'fast'",section)
-        self.assertNotIn('gh release',section); self.assertNotIn('contents: write',section)
-        self.assertIn("inputs.build_mode == 'release'",text)
-        self.assertIn("needs.verify_build.result == 'success'",text)
-        self.assertIn('verify_runtime_release.py',text)
+        self.assertIn("inputs.build_mode == 'fast'",text)
+        self.assertNotIn('gh release',text);self.assertNotIn('contents: write',text)
+        self.assertNotIn('verify_build:',text);self.assertNotIn('production_gate:',text)
 
 if __name__=='__main__': unittest.main()

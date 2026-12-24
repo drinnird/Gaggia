@@ -29,7 +29,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p nextion-build/diagnostics
-          python3 .github/scripts/stage_wp54_development.py --check-only | tee nextion-build/diagnostics/firmware-manifest.log
           cd nextion/native/editor_package
           sha256sum -c SHA256SUMS.txt
           python3 verify_package.py --source ../../../esp32-dev/tools/esp32_port | tee ../../../nextion-build/diagnostics/source-validation.log

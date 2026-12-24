@@ -112,6 +112,12 @@ private:
 template<class Io> JournalResult restoreDeliveryCalibration(Io& io,PumpCalibration& config,const DeliveryBootInput& input,const BootStoragePermit& permit,DeliveryPreview& preview){
     preview={};if(!permit.allowed()||!input.startupAllowed())return JournalResult::Busy;
     if(input.useLocalImport||bool(input.runs)!=bool(input.count)||bool(input.captureBundle)!=bool(input.captureBundleSize)||(input.runs&&input.captureBundle))return JournalResult::Corrupt;
+    // An explicitly selected factory-only platform does not use the retired
+    // six-run GFD1 journal at all. Old files are left untouched, never applied
+    // to the factory baseline, and can still be restored by a measured build.
+    // Quick/Advanced corrections live in their own journal and are unaffected.
+    if(input.allowFactoryBaseline&&!input.review.allowed())
+        return usablePumpDomain(config)?JournalResult::Empty:JournalResult::Corrupt;
     DeliveryEvidenceImport imported;
     if(input.captureBundle&&!imported.decode(input.captureBundle,input.captureBundleSize))return JournalResult::Corrupt;
     const auto* runs=input.captureBundle?imported.runs():input.runs;const auto count=input.captureBundle?DeliveryRuns:input.count;

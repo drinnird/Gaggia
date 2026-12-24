@@ -1,35 +1,54 @@
-# Build and verification
+# Build Gaggia ESP32 v1.1
 
-## GitHub Actions
+The previous GitHub fast verification run 51482262808 passed all 21 stages, including compilation of the real controller target. Do not repeat that suite for routine edits. This revision has not yet been compiled by the ESP32 SDK.
 
-**Next build checkpoint:** run **Gaggia ESP32 Production Verification** with `build_mode: fast` on `esp32-firmware` now. It has no machine-commissioning environment dependency, compiles the actual operational setup call graph using the existing always-denied compile-only header, checks that the operational symbol survives linking and uploads `Gaggia-fast-diagnostics-<run>-<attempt>`. It does not export a deployable image. Share that artifact or the failed step log. This can run before the independent operating configuration is completed; it is more informative than a generic interface-only link.
+## Normal build
 
+1. Use one complete source archive on the `esp32-firmware` branch. Replace the tracked source rather than overlaying older releases.
+2. Provide the actual platform settings once at build time: copy `FACTORY-PLATFORM-REVIEW-TEMPLATE.json` to `FACTORY-PLATFORM.json` at repository root and complete it with reviewed machine limits and evidence. It is not a per-installation calibration or a user setup wizard. Alternatively use the repository Actions secret `GAGGIA_REVIEWED_STARTUP_JSON`. Do not commit private references or credentials; an existing environment-scoped secret must be migrated to a repository secret if used. Explicit local `--review` file takes precedence, then repository secret, then the root JSON. The template is intentionally not a completed device configuration.
+3. Push to `esp32-firmware`. **Gaggia Operational Firmware Build** automatically compiles only the operational target, with pinned PlatformIO 6.1.18. It no longer uses the protected `machine-commissioning` GitHub environment. Existing firmware-side output approval and fault checks remain unchanged. Missing actual configuration stops the build before the SDK install instead of generating another interface-only image.
+4. Download `Gaggia-operational-<run>-<attempt>` and inspect `operational-build.json`. The inner `Gaggia-operational-firmware.zip` contains the four flash images, manifest and checksums. A build is not evidence of physical output correctness. Native Nextion TFT compilation is deferred; it is not part of the ESP32 workflow.
+5. On failure download `Gaggia-build-diagnostics-<run>-<attempt>` and the failed step log. No partial images are exported.
 
-1. Replace the old source tree on the `esp32-firmware` branch with this complete archive (including `.github`). Commit deletions as well as additions; do not merge the old and new ZIP contents.
-2. Use **Gaggia Operational Firmware Build** (push to that branch or manual dispatch on it). Manual dispatch defaults to `require_reviewed: true`, so a missing reviewed configuration fails before installing PlatformIO instead of silently producing an interface-only image. For an intentional compile/link diagnostic with no reviewed configuration, uncheck `require_reviewed`. The protected GitHub environment may still require repository-side approval. The workflow validates source hashes and portable startup policies, installs PlatformIO 6.1.18, builds the pinned ESP32 target, inspects image/partition/ISR composition as applicable, and uploads `Gaggia-operational-<run>-<attempt>`.
-3. Download the Actions artifact and inspect `operational-build.json`, `compile.txt`, and the partition/ISR reports. The inner `Gaggia-operational-firmware.zip` retains the original flat image layout for the existing flasher. Generic builds are **interface-only**, not operational releases; automatic public publishing is disabled in this development workflow.
-4. For a genuine reviewed candidate, use the existing protected `machine-commissioning` environment secret `GAGGIA_REVIEWED_STARTUP_JSON`. `FACTORY-PLATFORM-REVIEW-TEMPLATE.json` now contains only the 14 independently supplied machine fields (down from 26). Twelve omitted or null factory fields inherit the existing profile envelope, original steam preferences and the supplied pressure/session bounds. Unknown physical limits, timing and review evidence remain unset. No mandatory measured pump or pressure records are needed on the reviewed factory path. Leave `runtimeCalibration` null for the built-in fixed-sensitivity pressure tare; an explicit multipoint policy is optional. Leave `automatedPump` or `adaptiveRelief` null unless their corresponding policies are supplied. Optional adaptive relief and pump wizard policies still require compatible reviewed limits. Never use synthetic test fixtures as physical machine input.
-5. If a build fails, download `Gaggia-build-diagnostics-<run>-<attempt>` from Actions artifacts when available. It contains preflight, policy regression, toolchain installation and available full compile/inspection logs, but no partial firmware images or generated review header. Also save the failed Actions step log. The ESP32 SDK build has not been run locally because the pinned toolchain is unavailable. The manual **Gaggia ESP32 Production Verification** workflow is optional for wider regression coverage; native Nextion build remains separate.
+No new owner password, HTTPS requirement or commissioning wizard is introduced. On a qualified ordinary local controller, empty network storage initializes a native HTTP offline record without a certificate, private key, password verifier or USB identity provisioning. The Nextion can then select a Wi-Fi network through the existing UI. The legacy TLS record formats remain readable. Corrupt network storage is not overwritten. HTTP remains for trusted-LAN access; existing session controls remain. Older firmware may not understand the new HTTP-only record format. Network storage and machine operation remain independent. Factory pressure tare and pump calibration are not mandatory to boot. Factory-only builds never use obsolete six-run delivery files; they leave those files untouched. The Quick/Advanced pump journal is separate and not erased.
 
-## Local host checks
+## Proposed factory platform configuration
 
-From the repository root:
+The root `FACTORY-PLATFORM-REVIEW-TEMPLATE.json` now contains a complete numeric proposal for the machine, optional pump wizard and adaptive relief. `flowPeriod: null` inherits the original Blackpill 50 ms flow refresh; explicit overrides remain supported. Thirteen other independent machine values are explicit. These are engineering starting values, not validated electrical, hydraulic or thermal limits. The file is deliberately not named `FACTORY-PLATFORM.json`, and its actual review references are blank. Do not treat it as physical approval or an operational image.
+
+| Field | Proposed value | Basis / distinction |
+|---|---:|---|
+| policy.minTemperature | 1 C | Reject zero/invalid cold reading; ESP32 uses sensor temperature rather than offset-corrected display value. |
+| policy.maxTemperature | 170 C | Blackpill fault threshold is 170 C on its corrected temperature; 170 C raw here is a conservative proposal, not a thermal fuse rating. |
+| policy.minPressure | -0.2 bar | Small zero-reading tolerance, subject to sensor verification. |
+| policy.maxPressure | 11 bar (proposal only) | Independent of the factory model ceiling of 10 bar and 9-bar profile limit; requires actual hydraulic review. |
+| policy.maxTempAge | 150 ms | Two 70 ms temperature periods plus 10 ms scheduling margin. |
+| policy.maxPressureAge | 30 ms | Three 10 ms pressure periods. |
+| policy.maxControlGap | 20 ms | Four 5 ms controller periods. |
+| policy.maxLease | 20 ms | Equal to proposed gap, below existing 30 ms actuator ceiling. |
+| policy.maxSession | 180 s | Existing maximum factory extraction program duration. |
+| flowPeriod | 50 ms | Original Blackpill REFRESH_FLOW_EVERY, inherited in factoryPlatformDefaults(). |
+| maxFlowInterval | 120 ms | Two flow periods plus one proposed control-gap allowance. |
+| recoveryUs | 500 ms | Proposed healthy-sensor recovery dwell. |
+| fill.maxPressure | 2 bar | Proposed low-pressure open-path fill boundary; must be reviewed on actual hydraulics. |
+| thermal.maxSteamPressure | 4 bar | Proposed above existing 2/3 bar active/passive steam thresholds, below global pressure cap. Not copied from legacy 11-bar steam threshold. |
+
+The pump wizard proposal retains PSM and the 0.2225 factory coefficient. Quick uses 60 mL training and 30 mL independent verification; Advanced uses existing 20/40/60 mL training and 30 mL holdouts. Candidate demand levels are 25/50/75%, with heater inhibited and existing local maintenance checks. The factory proposal omits the zero-cross edge-rate field: the existing qualified timing-owner snapshot selects 60 or 120 edges/s on the 60 Hz platform. The selected rate remains fixed during each optional calibration session. Explicit older manifests retain their fixed-rate behavior. Both rates pass the existing portable plan preflight and host calibration lifecycle. A stored correction is not applied to a different rate; use the existing rollback to factory before learning at a different rate. No manual rate selection is required. Measurement entry is now 300 s and the overall session 1800 s; stage duration remains 40 s and cold calibration limit remains 40 C. The duplicate activation ceilings may be omitted together: the generator derives the lower of the prior 1500 ceiling and the full-mains activation bound for the stage. Explicit older manifests still work. Existing count and timing termination remain. Other restrictions and tolerances are explicit in the JSON. The software check is not a pump characterization.
+
+Adaptive relief proposal uses the Blackpill 0.7-bar adaptive trigger and a 100 C offset-corrected temperature threshold for normal adaptive relief. The ESP32 high-pressure guard retains its existing raw 100 C discharge restriction and immediate heater inhibition. For the 93 C brew setting and 8 C offset, the planner readiness target is 101 C raw; a 1 C band and 5-second hold imply readiness at >=100 C raw. Normal adaptive relief is eligible at 101 C raw (93 C corrected), without intentional cooling, once the pressure and other existing conditions are met. This changes the normal adaptive discharge temperature envelope and is not physical validation of it. The three-second countdown, existing valve pulse and settling limits, steam restrictions and independent controller protections remain unchanged. The proposed hydraulic and thermal policy still requires hardware review. Legacy idle relief remains absent.
+
+The existing `Pcbv3aOutputApproval` fields represent engineering prerequisites, not an end-user wizard. They require evidence of existing native protections, reset and electrical off-state/polarity, output deadline/timer behavior including cache-off paths, independent thermal and pressure safeguards, and verification of the controller's nominal sensor interpretation. A single genuine local engineering report can cover multiple references; no measured pump correction or per-installation multipoint calibration is required. Existing evidence fields and `reviewConfirmed` remain unchanged. There is no new build gate. The existing cold-fill confirmation and runtime safety protections remain. Complete the references only after the corresponding checks have actually been performed; do not copy test-only references. Keep private evidence out of Git if needed by using the existing repository secret.
+
+For an operational build, the reviewed root `FACTORY-PLATFORM.json` or existing repository secret is still required. Existing preflight runs once. Local preflight, if wanted (not an additional build requirement):
 
 ```sh
-python -B .github/scripts/stage_wp54_development.py --check-only
-python -B .github/scripts/test_operational_config_preflight.py
-python -B esp32-dev/tools/esp32_port/web/embed_dashboard.py --check
-python -B esp32-dev/tools/esp32_port/run_wp15_adaptive.py
+python -B .github/scripts/build_operational_firmware.py --review FACTORY-PLATFORM.json --check-config
 ```
 
-For the complete existing host diagnostic suite, use `.github/scripts/local_preflight.py --full --out <new-directory-outside-source>`. Tests do not establish physical qualification. Optional browser checks need Playwright and Chromium.
+Normal builder stages and hashes current source automatically. No historical lockfile, mandatory regression run, owner password, HTTPS or first-start calibration is added. No physical review or new ESP32/TFT build has been performed in this revision.
 
-## Existing device behavior and installation boundary
+## Optional diagnostics, not prerequisites for a normal build
 
-Do not flash an interface-only artifact expecting pump/heater/valve authority. Reviewed builds require independent safe output behavior, operating limits and runtime interlocks. Keep the original independent pressure and thermal protections. Preserve user data for routine firmware updates. Wi-Fi provisioning is separate from reviewed machine startup; the WebUI uses trusted-LAN HTTP, not owner authentication. The new dashboard opens on the extraction panel. A native matching TFT is built separately; legacy TFT files have been removed to avoid mixing display protocols. No physical machine testing or new TFT compilation has been performed here.
-
-## Factory feature verification
-
-The operational workflow now executes the optional-pump lifecycle regression with the actual factory coefficient (0.2225) at 60 Hz, for both 60 and 120 zero-cross edges per second. The host-only simulation tests nominal warm startup without a correction record, optional Quick and Advanced calibration, durable save and reboot. The existing failure cases remain. The configuration preflight constructs Quick, Advanced and Verify plans against the nominal registry, and rejects impossible stage counts even at the maximum whole-cycle mains rate. These are necessary conditions only, not measurements of physical delivery.
-
-The build manifest includes `configured_features` (`factory_nominal`, `pressure_zero_adjustment`, `pump_wizard`, `adaptive_relief`). These flags report the generated configuration, not live hardware or readiness. No physical operating limits or evidence were inferred. A build with optional policies absent is not claimed to include those features; the build summary makes this visible. The actual hardware approval and cold-start local fill gesture are unchanged.
+- Manual dispatch: set `run_regressions` if the existing host policy and pump tests are needed. A diagnostic compile is allowed by unchecking `require_reviewed` or using `[diagnostic-build]` in a push commit, when no actual platform configuration is present. Diagnostic images have no actuator authority.
+- `[fast-build]` in a push commit runs the optional fast-only compile verification workflow (no full_regression input) and skips the normal operational workflow on that push. This is useful for investigating a compiler issue; the successful prior run need not be repeated now.
+- Existing host checks may also be run locally using `.github/scripts/test_operational_config_preflight.py`, `esp32-dev/tools/esp32_port/run_wp42_delivery.py` and the other retained scripts. The SDK and TFT toolchains are unavailable in the current local environment.

@@ -10,7 +10,7 @@ struct Rig {
     static MachineSettings settings(unsigned rate){return {{1,170,-.2f,12,150000,30000,20000,20000,180000000},{rate==50||rate==100?50u:60u,.27f,-.2f,12},50000,120000,{12,12,100,200,180000},{93,140,11,2,3,100,2,4,true,true,200000},{3000000,8000000,1000000,85,4},50000};}
     LineTiming timing{};ShadowPump pump;MachineShadow machine;LocalInputs switches{10000};
     uint64_t now=0,edge=0,alarm=UINT64_MAX,control=0,cycles=0;bool brew=false,steam=false,display=false,network=false,saveWindow=false,invalid=false,transport=false;float temperature=30,pressure=0;
-    explicit Rig(unsigned rate,bool adaptive=false,bool localFill=false):machine([&](){auto s=settings(rate);s.requireLocalFill=localFill;if(adaptive)s.adaptiveRelief={true,.7f,.4f,2.f,1.f,100.f,0.f,10000,12000,20000,2,0};return s;}()){
+    explicit Rig(unsigned rate,bool adaptive=false,bool localFill=false,float offset=0):machine([&](){auto s=settings(rate);s.thermal.brewOffset=offset;s.requireLocalFill=localFill;if(adaptive)s.adaptiveRelief={true,.7f,.4f,2.f,1.f,100.f,0.f,10000,12000,20000,2,0};return s;}()){
         assert(timingFor(rate,timing));assert(pump.reset(0));auto arm=[](uint64_t){return true;};for(int i=0;i<33;++i){now+=timing.nominalUs;pump.edge(now,arm);}
         edge=now+timing.nominalUs;control=now;
         Program p{};p.count=2;p.phases[0].end=2;p.phases[0].stop.timeMs=500;p.phases[1].end=3;p.phases[1].stop.timeMs=1000;assert(machine.load(p));
@@ -39,6 +39,9 @@ static void adaptiveIntegration(){
         r.temperature=93;r.run(15000);assert(r.view().relief.active&&r.demand().valve&&!r.demand().heat&&!r.demand().pump);
         assert(r.view().grant.expires-r.view().grant.issued<=r.view().relief.remainingUs);
         r.brew=true;r.run(5000);assert(!r.view().relief.active&&!r.demand().valve);r.until(MachineMode::Brew);r.run(20000);assert(r.view().mode==MachineMode::Brew&&!r.view().relief.active);
+        Rig corrected(rate,true,false,8);corrected.temperature=90;corrected.pressure=1;corrected.until(MachineMode::Idle);corrected.run(50000);
+        assert(!corrected.view().relief.active&&!corrected.demand().valve);
+        corrected.temperature=101;corrected.run(15000);assert(corrected.view().relief.active&&corrected.demand().valve&&!corrected.demand().pump&&!corrected.demand().heat);
         Rig routine(rate,true);routine.temperature=93;routine.pressure=1;routine.until(MachineMode::Idle);routine.run(150000);assert(routine.view().relief.routineExhausted&&!routine.view().relief.inhibitHeat&&!routine.demand().valve);
         assert(!popupFrame(routine.view()).size&&routine.view().reliefDiagnostics.routineExhaustions==1);
         routine.brew=true;routine.until(MachineMode::Brew);routine.run(20000);assert(routine.view().mode==MachineMode::Brew&&routine.demand().pump>0);

@@ -121,7 +121,11 @@ static void durable(const std::string& dir){
     assert(empty.fitAndCommit(io,f.runs,DeliveryRuns,factoryOnly.review,boot,result)==JournalResult::Busy);
     assert(!std::ifstream(a).good()&&!std::ifstream(b).good());
     {std::ofstream broken(a);broken<<"invalid";}
-    assert(restoreDeliveryCalibration(io,nominal,factoryOnly,boot,result)==JournalResult::Unavailable);
+    assert(restoreDeliveryCalibration(io,nominal,factoryOnly,boot,result)==JournalResult::Empty);
+    assert(nominal.zeroFlowPerClick==unchanged.zeroFlowPerClick);
+    {std::ifstream preserved(a);std::string content;preserved>>content;assert(content=="invalid");}
+    nominal.maxPressure=12;assert(restoreDeliveryCalibration(io,nominal,factoryOnly,boot,result)==JournalResult::Corrupt);
+    nominal=unchanged;
     assert(::unlink(a.c_str())==0);
 
 
@@ -129,7 +133,8 @@ static void durable(const std::string& dir){
     assert(c.minPressure==f.baseline.minPressure&&c.maxPressure==f.baseline.maxPressure&&c.mainsHz==f.baseline.mainsHz);
     c=f.baseline;assert(restoreDeliveryCalibration(io,c,noEvidence,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.285f)<.000001f);
     c=f.baseline;assert(restoreDeliveryCalibration(io,c,factory,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.285f)<.000001f);
-    c=f.baseline;assert(restoreDeliveryCalibration(io,c,factoryOnly,boot,result)==JournalResult::Unavailable&&c.zeroFlowPerClick==f.baseline.zeroFlowPerClick);
+    nominal=unchanged;assert(restoreDeliveryCalibration(io,nominal,factoryOnly,boot,result)==JournalResult::Empty&&nominal.zeroFlowPerClick==unchanged.zeroFlowPerClick);
+    c=f.baseline;assert(restoreDeliveryCalibration(io,c,noEvidence,boot,result)==JournalResult::Ok&&std::fabs(c.zeroFlowPerClick-.285f)<.000001f); // ignored, not erased
     nominal=unchanged;assert(restoreDeliveryCalibration(io,nominal,factory,boot,result)==JournalResult::Corrupt); // incompatible stored record, not a fallback.
 
     auto denied=noEvidence;denied.review.reviewedForController=false;c=f.baseline;assert(restoreDeliveryCalibration(io,c,denied,boot,result)==JournalResult::Busy);

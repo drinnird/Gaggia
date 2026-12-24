@@ -10,4 +10,5 @@ with tempfile.TemporaryDirectory(prefix='gaggia-station-rejoin-') as tmp:
     subprocess.run(['g++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fno-fast-math','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',str(HERE/'target/test_station_rejoin.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True,timeout=60)
 subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-fsyntax-only','-I',str(HERE/'runtime_bench_tests/station_sdk_stubs'),str(HERE/'sdk_probe/src/target_station.cpp')],check=True)
-print('PASS: actual station service host syntax audit (SDK declarations only).')
+subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-fsyntax-only','-DGAGGIA_OPERATIONAL_HTTP=1','-I',str(HERE/'runtime_bench_tests/station_sdk_stubs'),str(HERE/'sdk_probe/src/target_station.cpp')],check=True)
+print('PASS: actual station service host syntax audit, TLS and native HTTP (SDK declarations only).')

@@ -148,7 +148,7 @@ OperationalBootResult startOperationalShadowInterfaces(const BootStoragePermit& 
         if(delivery&&usable(r.profiles)&&usable(r.settings)){
             const auto d=restoreBootDelivery(bootRuntimeConfig(),*delivery,permit,*deliveryPreview);
             const bool factory=d==JournalResult::Empty&&delivery->allowFactoryBaseline;
-            if(factory)Serial.println("Delivery: factory nominal model; no measured correction.");
+            if(factory)Serial.println(delivery->review.allowed()?"Delivery: factory nominal model; no measured correction.":"Delivery: factory nominal model; legacy six-run journal not selected.");
             if(d!=JournalResult::Ok&&!factory){Serial.println("Machine locked: accepted delivery calibration unavailable.");if(allowInterfaceFallback)interfaceOnly=true;else r.settings=d;}
         }
         if(!interfaceOnly&&automatedPump&&usable(r.profiles)&&usable(r.settings)&&!restoreOperationalPump(*automatedPump,bootRuntimeConfig(),permit)){if(allowInterfaceFallback)interfaceOnly=true;else r.settings=JournalResult::Unavailable;}
@@ -158,7 +158,13 @@ OperationalBootResult startOperationalShadowInterfaces(const BootStoragePermit& 
         }
         if((protectedInput||enrollmentAuthority||ordinaryEnrollment)&&usable(r.profiles)&&usable(r.settings)){
             protectedPayload.reset(new(std::nothrow) EnrollmentPlaintext);
-            const auto e=!protectedPayload?JournalResult::Unavailable:ordinaryEnrollment?restoreLocalEnrollment(initialEnrollment,permit,*protectedPayload):enrollmentAuthority?restoreCommissionedEnrollment(*enrollmentAuthority,initialEnrollment,permit,*protectedPayload):restoreProtectedEnrollment(*protectedInput,permit,*protectedPayload);
+            auto e=!protectedPayload?JournalResult::Unavailable:ordinaryEnrollment?restoreLocalEnrollment(initialEnrollment,permit,*protectedPayload):enrollmentAuthority?restoreCommissionedEnrollment(*enrollmentAuthority,initialEnrollment,permit,*protectedPayload):restoreProtectedEnrollment(*protectedInput,permit,*protectedPayload);
+#if defined(GAGGIA_OPERATIONAL_HTTP)
+            if(ordinaryEnrollment&&protectedPayload&&e==JournalResult::Empty&&!initialEnrollment){
+                StoredEnrollmentInput offline{};offline.offline=true;offline.httpOnly=true;
+                e=restoreLocalEnrollment(&offline,permit,*protectedPayload);
+            }
+#endif
             const auto network=networkBootDecision(e,ordinaryEnrollment);
             if(network!=NetworkBootDecision::Restore){
                 protectedPayload.reset();
