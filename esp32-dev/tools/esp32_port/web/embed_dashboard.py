@@ -44,6 +44,8 @@ header=header.replace('<section id="settingsPanel" hidden>','<section id="settin
 passwordless=passwordless.replace('<section id="settingsPanel" hidden>','<section id="settingsPanel" hidden>'+thermal_markup,1)
 header=header.replace('<section id="settingsPanel" hidden>','<section id="settingsPanel" hidden><fieldset id="brewingPrefs" data-brewing-service="enabled"><legend>Brewing preferences</legend><label for="startupRecipe">Startup profile</label><select id="startupRecipe" disabled></select><label><input id="basketPrefill" type="checkbox" disabled> Basket prefill</label><button id="readBrewing" type="button">Read / refresh</button><button id="applyBrewing" type="button" disabled>Apply when idle</button><p id="brewingStatus" role="status"></p></fieldset>',1)
 header=header.replace('<form id="login">','<form id="login" data-local-http-auto="true" hidden>',1)
+# Operational LAN access has no visible sign-in screen, even on connection failure.
+header=header.replace('Sign in to view the machine.</p>','Connecting to dashboard…</p><button id="dashboardRetry" type="button" hidden>Reconnect dashboard</button>',1)
 header=header.replace('id="onlineCommunity" hidden','id="onlineCommunity"',1).replace("connect-src 'self';","connect-src 'self' https://api.github.com;",1)
 header=header.replace('data-select-service="disabled" hidden disabled','data-select-service="enabled" disabled',1)
 header=header.replace('data-delivery-capture="disabled"','data-delivery-capture="enabled"',1)
